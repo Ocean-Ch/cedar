@@ -1,0 +1,84 @@
+# Budget App — Project Roadmap
+
+> **Note:** This is a high-level overview for orientation purposes — for AI agents, collaborators, and future reference. All phases, decisions, and scope are preliminary and subject to change. Do not treat anything here as locked in.
+
+---
+
+## Guiding Principles
+
+- **Local-first, cloud-ready** — app works fully offline; sync is additive, not required
+- **Contract-driven** — a clean service layer is the single point of interaction for UI, tests, and AI agents
+- **Platform-first, not platform-only** — start macOS, expand to iOS without a rewrite
+- **Defer complexity** — don't build what you don't need yet, but don't design yourself into a corner
+
+---
+
+## Phase 0 — Foundation & Architecture
+*Goal: Make decisions that won't need to be undone later.*
+
+- Define the core domain model (accounts, transactions, categories, budgets, rules)
+- Design the service layer contract
+- Choose and validate the database
+- Set up project structure, folder layout, basic CI
+- Define coding conventions and error handling patterns
+
+**Deliverable:** A running app that can write and read a single transaction from local storage.
+
+---
+
+## Phase 1 — Core App (macOS)
+*Goal: A genuinely useful budgeting app on one platform.*
+
+- **1A — Data Layer:** Full schema + migrations, all CRUD via service layer, unit tests
+- **1B — Core UI:** Dashboard, accounts, transaction list + detail, manual entry, categories
+- **1C — Budgeting Logic:** Budget creation, spend tracking, rollover, alerts, reports
+- **1D — Import & Export:** CSV import/export, basic receipt image attachment
+
+**Deliverable:** A complete, usable macOS budgeting app — no server required.
+
+---
+
+## Phase 2 — iOS Port
+*Goal: Same app, new form factor — minimal logic rewrite.*
+
+- Add iOS target to the same Xcode project
+- Adapt UI for mobile (navigation, touch targets, smaller screen)
+- Shared service layer and database — no duplication of business logic
+- Platform-specific features: Face ID, haptics, widgets (optional)
+
+**Deliverable:** App running on iPhone, sharing all logic with the macOS version.
+
+---
+
+## Phase 3 — Cloud Sync & Backend
+*Goal: Data lives on all your devices, not just one.*
+
+- **Option A (Apple path):** CloudKit integration, conflict resolution, iCloud backup
+- **Option B (cross-platform path):** Lightweight backend, PostgreSQL, REST/GraphQL sync API, offline queue
+
+**Deliverable:** Changes on Mac appear on iPhone and vice versa.
+
+---
+
+## Phase 4 — Agent Contract & AI Readiness
+*Goal: Expose the service layer so external actors (including AI) can drive the app.*
+
+- Formalize the service layer as a typed command/query interface
+- Embed a local HTTP server or define an RPC/tool-call interface
+- Define the full action vocabulary (CreateTransaction, CategorizeTransaction, QueryTransactions, etc.)
+- Auth/permission model for external callers
+- Logging and audit trail for agent actions
+
+**Deliverable:** A documented, testable contract that any system — including an LLM — can talk to.
+
+---
+
+## Phase 5 — AI Integration
+*Goal: Agents and automation that feel native.*
+
+- **5A — Receipt Processing:** Camera/photo picker, OCR (Apple Vision), LLM-based extraction with confidence scoring
+- **5B — Intent-Based Actions:** Natural language input → service layer commands, ambiguity handling
+- **5C — Proactive Insights:** Anomaly detection, budget forecasting, recurring transaction detection, rule suggestions
+- **5D — Agent API:** Expose Phase 4 contract to external LLM orchestration, webhook support
+
+**Deliverable:** App can be driven by voice, text, photo, or external agent.
