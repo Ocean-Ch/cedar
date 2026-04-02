@@ -16,10 +16,11 @@
 ## Phase 0 — Foundation & Architecture
 *Goal: Make decisions that won't need to be undone later.*
 
-- Define the core domain model (accounts, transactions, categories, budgets, rules)
-- Design the service layer contract
-- Choose and validate the database
-- Set up project structure, folder layout, basic CI
+- Define the core domain model (Account, Transaction, Category, Tag, Budget, Rule, Asset, Liability)
+- Choose architecture pattern: use cases + thin repositories (no service-to-service dependencies)
+- Define the service layer contract — repository protocols and use case list
+- Choose and validate the database (leaning GRDB, not yet locked in)
+- Set up project structure and folder layout
 - Define coding conventions and error handling patterns
 
 **Deliverable:** A running app that can write and read a single transaction from local storage.
@@ -29,7 +30,7 @@
 ## Phase 1 — Core App (macOS)
 *Goal: A genuinely useful budgeting app on one platform.*
 
-- **1A — Data Layer:** Full schema + migrations, all CRUD via service layer, unit tests
+- **1A — Data Layer:** Full schema + migrations (including TransactionTag join table), all CRUD via use case + repository layer, unit tests
 - **1B — Core UI:** Dashboard, accounts, transaction list + detail, manual entry, categories
 - **1C — Budgeting Logic:** Budget creation, spend tracking, rollover, alerts, reports
 - **1D — Import & Export:** CSV import/export, basic receipt image attachment
