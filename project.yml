@@ -1,0 +1,44 @@
+name: BudgetApp
+options:
+  bundleIdPrefix: com.oceanchen
+  deploymentTarget:
+    macOS: "15.0"
+  xcodeVersion: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  GRDB:
+    url: https://github.com/groue/GRDB.swift
+    from: "7.0.0"
+
+targets:
+  BudgetApp:
+    type: application
+    platform: macOS
+    sources:
+      - path: BudgetApp
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: GRDB
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.BudgetApp
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+
+  BudgetAppTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - target: BudgetApp
+      - package: GRDB
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.BudgetAppTests
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES

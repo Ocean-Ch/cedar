@@ -1,0 +1,603 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		10BE5C43D7E7AFEE7729C848 /* DependencyContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16B43829322AA305FE0161A /* DependencyContainer.swift */; };
+		562EBB7D493C3A2CFB2030CC /* Migration_001_InitialSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = E25EAD62B11AD45642D1618E /* Migration_001_InitialSchema.swift */; };
+		663D9A6C3156C6ED406DEE89 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 140FCF96C0892ACC1FE33CA5 /* ContentView.swift */; };
+		67BE8385714CA0855E79CBCD /* TransactionRepositoryProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57700F0AF37BA0EE7AEFACED /* TransactionRepositoryProtocol.swift */; };
+		8DD724D701AFCC956AD0C594 /* GRDBTransactionRepositoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E4B3D5C37CE1FDA7452D37 /* GRDBTransactionRepositoryTests.swift */; };
+		9D1314B87EE39C42B2964A3E /* MockTransactionRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = F61320314B58355309C858AC /* MockTransactionRepository.swift */; };
+		A9982E058D1A1B61DFA52ED8 /* GRDBTransactionRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7FB90B98449082AB032C361 /* GRDBTransactionRepository.swift */; };
+		AC41E0E3BE26A737CFE36DD3 /* AppDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066BE934C4087E0FE08A1448 /* AppDatabase.swift */; };
+		B28C3465E26E4B7D8509F02D /* CreateTransactionUseCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD16969C8211284E1941C80A /* CreateTransactionUseCase.swift */; };
+		C0AC8177B21294B558016D6B /* Transaction.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50D41CBAFA096B2CCF8699A /* Transaction.swift */; };
+		D721D8BA7C0FEBAEA4D6A733 /* AppError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D402C818A0764C1F40DC229 /* AppError.swift */; };
+		E114DCFA8AA39F765015CD3C /* BudgetAppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A112D85B22772802A41309 /* BudgetAppApp.swift */; };
+		EDE2F76D4FC3C4F524640DA1 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 66C2F1E448C2C707FECDD820 /* GRDB */; };
+		F0833B92C2DD7E0E372FB3FE /* CreateTransactionUseCaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA04EF83B4EB3D59DBA8F5BF /* CreateTransactionUseCaseTests.swift */; };
+		F128ADD16D17853B38557FAB /* TransactionFilter.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB90F183268591AD38B0E9B1 /* TransactionFilter.swift */; };
+		FC598035510D385E41E7FBC8 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = 4EA6DEC73A13F80DE97348B2 /* GRDB */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A3CD3E08C7B85D0DE2E3A332 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = AD37C1DD4FBCA4DC6B085CD1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DE51103439BB9A5389F0B595;
+			remoteInfo = BudgetApp;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		066BE934C4087E0FE08A1448 /* AppDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDatabase.swift; sourceTree = "<group>"; };
+		140FCF96C0892ACC1FE33CA5 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		1B486F81EC877C3437C19C5C /* BudgetAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BudgetAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		4D402C818A0764C1F40DC229 /* AppError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppError.swift; sourceTree = "<group>"; };
+		57700F0AF37BA0EE7AEFACED /* TransactionRepositoryProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionRepositoryProtocol.swift; sourceTree = "<group>"; };
+		5D4070DC93D13B19958B946B /* BudgetApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BudgetApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A16B43829322AA305FE0161A /* DependencyContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DependencyContainer.swift; sourceTree = "<group>"; };
+		A50D41CBAFA096B2CCF8699A /* Transaction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transaction.swift; sourceTree = "<group>"; };
+		A5A112D85B22772802A41309 /* BudgetAppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BudgetAppApp.swift; sourceTree = "<group>"; };
+		AB90F183268591AD38B0E9B1 /* TransactionFilter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionFilter.swift; sourceTree = "<group>"; };
+		BA04EF83B4EB3D59DBA8F5BF /* CreateTransactionUseCaseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateTransactionUseCaseTests.swift; sourceTree = "<group>"; };
+		BD16969C8211284E1941C80A /* CreateTransactionUseCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CreateTransactionUseCase.swift; sourceTree = "<group>"; };
+		C7FB90B98449082AB032C361 /* GRDBTransactionRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GRDBTransactionRepository.swift; sourceTree = "<group>"; };
+		D7E4B3D5C37CE1FDA7452D37 /* GRDBTransactionRepositoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GRDBTransactionRepositoryTests.swift; sourceTree = "<group>"; };
+		E25EAD62B11AD45642D1618E /* Migration_001_InitialSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migration_001_InitialSchema.swift; sourceTree = "<group>"; };
+		F61320314B58355309C858AC /* MockTransactionRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockTransactionRepository.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		32B48C46C55E631622718C8B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				EDE2F76D4FC3C4F524640DA1 /* GRDB in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D6DED3BCCF79007F356BAEA7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FC598035510D385E41E7FBC8 /* GRDB in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1A72CDBAC16CC535E583E8C5 /* UseCases */ = {
+			isa = PBXGroup;
+			children = (
+				4C65E7D7E6758457CA35E0B4 /* Transaction */,
+			);
+			path = UseCases;
+			sourceTree = "<group>";
+		};
+		236395581D0000B389CDA088 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				A82B787D8AB96EBA5C519E38 /* Mocks */,
+				50355A9B7CC1B641736C41DA /* RepositoryTests */,
+				F9481AB959C69656090BCA6F /* UseCaseTests */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		36371C9564C94C951F7B7DE9 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		39BEE4F20E6BB48510316B98 /* GRDB */ = {
+			isa = PBXGroup;
+			children = (
+				C7FB90B98449082AB032C361 /* GRDBTransactionRepository.swift */,
+			);
+			path = GRDB;
+			sourceTree = "<group>";
+		};
+		4C65E7D7E6758457CA35E0B4 /* Transaction */ = {
+			isa = PBXGroup;
+			children = (
+				BD16969C8211284E1941C80A /* CreateTransactionUseCase.swift */,
+			);
+			path = Transaction;
+			sourceTree = "<group>";
+		};
+		50355A9B7CC1B641736C41DA /* RepositoryTests */ = {
+			isa = PBXGroup;
+			children = (
+				D7E4B3D5C37CE1FDA7452D37 /* GRDBTransactionRepositoryTests.swift */,
+			);
+			path = RepositoryTests;
+			sourceTree = "<group>";
+		};
+		57F785105A3E16BE29FE4152 = {
+			isa = PBXGroup;
+			children = (
+				E7B3E1F17E00FB7963AA3BF8 /* BudgetApp */,
+				236395581D0000B389CDA088 /* Tests */,
+				D022D078AB2D1CC929A0E9B5 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		676ECF8CAB1C3DFBFBB55236 /* Repositories */ = {
+			isa = PBXGroup;
+			children = (
+				39BEE4F20E6BB48510316B98 /* GRDB */,
+				695577305073C6C9CE53DDF3 /* Protocols */,
+			);
+			path = Repositories;
+			sourceTree = "<group>";
+		};
+		695577305073C6C9CE53DDF3 /* Protocols */ = {
+			isa = PBXGroup;
+			children = (
+				57700F0AF37BA0EE7AEFACED /* TransactionRepositoryProtocol.swift */,
+			);
+			path = Protocols;
+			sourceTree = "<group>";
+		};
+		86E9A5AE5962EB98D02F301A /* Transaction */ = {
+			isa = PBXGroup;
+			children = (
+				BA04EF83B4EB3D59DBA8F5BF /* CreateTransactionUseCaseTests.swift */,
+			);
+			path = Transaction;
+			sourceTree = "<group>";
+		};
+		A4CD368F36DA9A7BBA14C62C /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A5A112D85B22772802A41309 /* BudgetAppApp.swift */,
+				140FCF96C0892ACC1FE33CA5 /* ContentView.swift */,
+				A16B43829322AA305FE0161A /* DependencyContainer.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A82B787D8AB96EBA5C519E38 /* Mocks */ = {
+			isa = PBXGroup;
+			children = (
+				F61320314B58355309C858AC /* MockTransactionRepository.swift */,
+			);
+			path = Mocks;
+			sourceTree = "<group>";
+		};
+		B657A4E378016B0BB7EF7D76 /* Migrations */ = {
+			isa = PBXGroup;
+			children = (
+				E25EAD62B11AD45642D1618E /* Migration_001_InitialSchema.swift */,
+			);
+			path = Migrations;
+			sourceTree = "<group>";
+		};
+		BEB6C51932FC3DC97BB638E5 /* Database */ = {
+			isa = PBXGroup;
+			children = (
+				066BE934C4087E0FE08A1448 /* AppDatabase.swift */,
+				B657A4E378016B0BB7EF7D76 /* Migrations */,
+			);
+			path = Database;
+			sourceTree = "<group>";
+		};
+		D022D078AB2D1CC929A0E9B5 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5D4070DC93D13B19958B946B /* BudgetApp.app */,
+				1B486F81EC877C3437C19C5C /* BudgetAppTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		E4C6EA18B3C6A6C09EAB137E /* Domain */ = {
+			isa = PBXGroup;
+			children = (
+				A50D41CBAFA096B2CCF8699A /* Transaction.swift */,
+				FFEE7816312A3FC2938F0C72 /* Supporting */,
+			);
+			path = Domain;
+			sourceTree = "<group>";
+		};
+		E7B3E1F17E00FB7963AA3BF8 /* BudgetApp */ = {
+			isa = PBXGroup;
+			children = (
+				A4CD368F36DA9A7BBA14C62C /* App */,
+				BEB6C51932FC3DC97BB638E5 /* Database */,
+				E4C6EA18B3C6A6C09EAB137E /* Domain */,
+				676ECF8CAB1C3DFBFBB55236 /* Repositories */,
+				36371C9564C94C951F7B7DE9 /* UI */,
+				1A72CDBAC16CC535E583E8C5 /* UseCases */,
+			);
+			path = BudgetApp;
+			sourceTree = "<group>";
+		};
+		F9481AB959C69656090BCA6F /* UseCaseTests */ = {
+			isa = PBXGroup;
+			children = (
+				86E9A5AE5962EB98D02F301A /* Transaction */,
+			);
+			path = UseCaseTests;
+			sourceTree = "<group>";
+		};
+		FFEE7816312A3FC2938F0C72 /* Supporting */ = {
+			isa = PBXGroup;
+			children = (
+				4D402C818A0764C1F40DC229 /* AppError.swift */,
+				AB90F183268591AD38B0E9B1 /* TransactionFilter.swift */,
+			);
+			path = Supporting;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4852D5FBC10BDDC4D7231FCE /* BudgetAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A60C1A4E5DAB7DF9E7A5748E /* Build configuration list for PBXNativeTarget "BudgetAppTests" */;
+			buildPhases = (
+				4BD683A8D415D1003CD8EC49 /* Sources */,
+				D6DED3BCCF79007F356BAEA7 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				58BD6BA5896DA4CCF88F1A2F /* PBXTargetDependency */,
+			);
+			name = BudgetAppTests;
+			packageProductDependencies = (
+				4EA6DEC73A13F80DE97348B2 /* GRDB */,
+			);
+			productName = BudgetAppTests;
+			productReference = 1B486F81EC877C3437C19C5C /* BudgetAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		DE51103439BB9A5389F0B595 /* BudgetApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3AEA90FA53A09785181AAB36 /* Build configuration list for PBXNativeTarget "BudgetApp" */;
+			buildPhases = (
+				99EB62D84F2C312B4DC5C0BC /* Sources */,
+				32B48C46C55E631622718C8B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BudgetApp;
+			packageProductDependencies = (
+				66C2F1E448C2C707FECDD820 /* GRDB */,
+			);
+			productName = BudgetApp;
+			productReference = 5D4070DC93D13B19958B946B /* BudgetApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AD37C1DD4FBCA4DC6B085CD1 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = EDEA1E200035DB87626E68D9 /* Build configuration list for PBXProject "BudgetApp" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 57F785105A3E16BE29FE4152;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				59E1C77B3646BA498A90E0D9 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D022D078AB2D1CC929A0E9B5 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				DE51103439BB9A5389F0B595 /* BudgetApp */,
+				4852D5FBC10BDDC4D7231FCE /* BudgetAppTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4BD683A8D415D1003CD8EC49 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F0833B92C2DD7E0E372FB3FE /* CreateTransactionUseCaseTests.swift in Sources */,
+				8DD724D701AFCC956AD0C594 /* GRDBTransactionRepositoryTests.swift in Sources */,
+				9D1314B87EE39C42B2964A3E /* MockTransactionRepository.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		99EB62D84F2C312B4DC5C0BC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AC41E0E3BE26A737CFE36DD3 /* AppDatabase.swift in Sources */,
+				D721D8BA7C0FEBAEA4D6A733 /* AppError.swift in Sources */,
+				E114DCFA8AA39F765015CD3C /* BudgetAppApp.swift in Sources */,
+				663D9A6C3156C6ED406DEE89 /* ContentView.swift in Sources */,
+				B28C3465E26E4B7D8509F02D /* CreateTransactionUseCase.swift in Sources */,
+				10BE5C43D7E7AFEE7729C848 /* DependencyContainer.swift in Sources */,
+				A9982E058D1A1B61DFA52ED8 /* GRDBTransactionRepository.swift in Sources */,
+				562EBB7D493C3A2CFB2030CC /* Migration_001_InitialSchema.swift in Sources */,
+				C0AC8177B21294B558016D6B /* Transaction.swift in Sources */,
+				F128ADD16D17853B38557FAB /* TransactionFilter.swift in Sources */,
+				67BE8385714CA0855E79CBCD /* TransactionRepositoryProtocol.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		58BD6BA5896DA4CCF88F1A2F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DE51103439BB9A5389F0B595 /* BudgetApp */;
+			targetProxy = A3CD3E08C7B85D0DE2E3A332 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		16D099F03B584F1B882FCFE8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oceanchen.BudgetAppTests;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BudgetApp.app/Contents/MacOS/BudgetApp";
+			};
+			name = Release;
+		};
+		780E591594E0D950055B6213 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oceanchen.BudgetAppTests;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BudgetApp.app/Contents/MacOS/BudgetApp";
+			};
+			name = Debug;
+		};
+		7C2647C2DEC68A6FA740A621 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oceanchen.BudgetApp;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		C64B2F3D0BFA69E2DEEF78BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		EED9580D3231581FFC9B93D3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.oceanchen.BudgetApp;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		F7F73AD2E5860F442EDE1D93 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		3AEA90FA53A09785181AAB36 /* Build configuration list for PBXNativeTarget "BudgetApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7C2647C2DEC68A6FA740A621 /* Debug */,
+				EED9580D3231581FFC9B93D3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A60C1A4E5DAB7DF9E7A5748E /* Build configuration list for PBXNativeTarget "BudgetAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				780E591594E0D950055B6213 /* Debug */,
+				16D099F03B584F1B882FCFE8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		EDEA1E200035DB87626E68D9 /* Build configuration list for PBXProject "BudgetApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C64B2F3D0BFA69E2DEEF78BD /* Debug */,
+				F7F73AD2E5860F442EDE1D93 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		59E1C77B3646BA498A90E0D9 /* XCRemoteSwiftPackageReference "GRDB.swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/groue/GRDB.swift";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 7.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		4EA6DEC73A13F80DE97348B2 /* GRDB */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 59E1C77B3646BA498A90E0D9 /* XCRemoteSwiftPackageReference "GRDB.swift" */;
+			productName = GRDB;
+		};
+		66C2F1E448C2C707FECDD820 /* GRDB */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 59E1C77B3646BA498A90E0D9 /* XCRemoteSwiftPackageReference "GRDB.swift" */;
+			productName = GRDB;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = AD37C1DD4FBCA4DC6B085CD1 /* Project object */;
+}

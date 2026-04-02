@@ -1,0 +1,157 @@
+import Foundation
+import GRDB
+
+// GRDB conformances live here — the domain model itself stays clean.
+extension Transaction: FetchableRecord, PersistableRecord {
+    static let databaseTableName = "transaction"
+
+    enum Columns {
+        static let id = Column("id")
+        static let createdAt = Column("createdAt")
+        static let accountId = Column("accountId")
+        static let amount = Column("amount")
+        static let date = Column("date")
+        static let merchant = Column("merchant")
+        static let note = Column("note")
+        static let categoryId = Column("categoryId")
+        static let receiptImagePath = Column("receiptImagePath")
+        static let isRecurring = Column("isRecurring")
+        static let recurrenceRule = Column("recurrenceRule")
+        static let transferPairId = Column("transferPairId")
+        static let isPending = Column("isPending")
+    }
+
+    init(row: Row) throws {
+        id = UUID(uuidString: row["id"])!
+        createdAt = row["createdAt"]
+        accountId = UUID(uuidString: row["accountId"])!
+        let amountString: String = row["amount"]
+        amount = Decimal(string: amountString) ?? 0
+        date = row["date"]
+        merchant = row["merchant"]
+        note = row["note"]
+        categoryId = (row["categoryId"] as String?).flatMap(UUID.init(uuidString:))
+        receiptImagePath = row["receiptImagePath"]
+        isRecurring = row["isRecurring"]
+        recurrenceRule = row["recurrenceRule"]
+        transferPairId = (row["transferPairId"] as String?).flatMap(UUID.init(uuidString:))
+        isPending = row["isPending"]
+    }
+
+    func encode(to container: inout PersistenceContainer) throws {
+        container["id"] = id.uuidString
+        container["createdAt"] = createdAt
+        container["accountId"] = accountId.uuidString
+        container["amount"] = "\(amount)"
+        container["date"] = date
+        container["merchant"] = merchant
+        container["note"] = note
+        container["categoryId"] = categoryId?.uuidString
+        container["receiptImagePath"] = receiptImagePath
+        container["isRecurring"] = isRecurring
+        container["recurrenceRule"] = recurrenceRule
+        container["transferPairId"] = transferPairId?.uuidString
+        container["isPending"] = isPending
+    }
+}
+
+/// GRDB-backed implementation of TransactionRepositoryProtocol.
+class GRDBTransactionRepository: TransactionRepositoryProtocol {
+    private let db: AppDatabase
+
+    init(db: AppDatabase) {
+        self.db = db
+    }
+
+    func fetchAll(filter: TransactionFilter) throws -> [Transaction] {
+        do {
+            return try db.queue.read { dbConn in
+                var request = Transaction.all()
+                if let accountId = filter.accountId {
+                    request = request.filter(Transaction.Columns.accountId == accountId.uuidString)
+                }
+                if let categoryId = filter.categoryId {
+                    request = request.filter(Transaction.Columns.categoryId == categoryId.uuidString)
+                }
+                if let isPending = filter.isPending {
+                    request = request.filter(Transaction.Columns.isPending == isPending)
+                }
+                if let isRecurring = filter.isRecurring {
+                    request = request.filter(Transaction.Columns.isRecurring == isRecurring)
+                }
+                return try request.fetchAll(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func fetch(id: UUID) throws -> Transaction? {
+        do {
+            return try db.queue.read { dbConn in
+                try Transaction.filter(Transaction.Columns.id == id.uuidString).fetchOne(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func save(_ transaction: Transaction) throws {
+        do {
+            try db.queue.write { dbConn in
+                try transaction.save(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func saveAll(_ transactions: [Transaction]) throws {
+        do {
+            try db.queue.write { dbConn in
+                for transaction in transactions {
+                    try transaction.save(dbConn)
+                }
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func delete(id: UUID) throws {
+        do {
+            try db.queue.write { dbConn in
+                try Transaction.filter(Transaction.Columns.id == id.uuidString).deleteAll(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func sumSpending(categoryId: UUID, interval: DateInterval) throws -> Decimal {
+        do {
+            return try db.queue.read { dbConn in
+                let rows = try Transaction
+                    .filter(Transaction.Columns.categoryId == categoryId.uuidString)
+                    .filter(Transaction.Columns.date >= interval.start)
+                    .filter(Transaction.Columns.date <= interval.end)
+                    .fetchAll(dbConn)
+                return rows.reduce(Decimal.zero) { sum, t in
+                    t.amount < 0 ? sum + t.amount : sum
+                }
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func fetchTransfer(pairId: UUID) throws -> [Transaction] {
+        do {
+            return try db.queue.read { dbConn in
+                try Transaction.filter(Transaction.Columns.transferPairId == pairId.uuidString).fetchAll(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+}
