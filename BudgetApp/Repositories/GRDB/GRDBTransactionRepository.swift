@@ -79,6 +79,19 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
                 if let isRecurring = filter.isRecurring {
                     request = request.filter(Transaction.Columns.isRecurring == isRecurring)
                 }
+                if let interval = filter.interval {
+                    request = request
+                        .filter(Transaction.Columns.date >= interval.start)
+                        .filter(Transaction.Columns.date <= interval.end)
+                }
+                if let tagId = filter.tagId {
+                    let tagged = try Row.fetchAll(
+                        dbConn,
+                        sql: "SELECT transactionId FROM transaction_tag WHERE tagId = ?",
+                        arguments: [tagId.uuidString]
+                    ).map { row -> String in row["transactionId"] }
+                    request = request.filter(tagged.contains(Transaction.Columns.id))
+                }
                 return try request.fetchAll(dbConn)
             }
         } catch {

@@ -4,9 +4,87 @@ import Foundation
 class DependencyContainer {
     let db: AppDatabase
 
+    // MARK: - Repositories
+
+    lazy var accountRepo: AccountRepositoryProtocol = GRDBAccountRepository(db: db)
     lazy var transactionRepo: TransactionRepositoryProtocol = GRDBTransactionRepository(db: db)
+    lazy var categoryRepo: CategoryRepositoryProtocol = GRDBCategoryRepository(db: db)
+    lazy var tagRepo: TagRepositoryProtocol = GRDBTagRepository(db: db)
+    lazy var budgetRepo: BudgetRepositoryProtocol = GRDBBudgetRepository(db: db)
+    lazy var ruleRepo: RuleRepositoryProtocol = GRDBRuleRepository(db: db)
+    lazy var assetRepo: AssetRepositoryProtocol = GRDBAssetRepository(db: db)
+    lazy var liabilityRepo: LiabilityRepositoryProtocol = GRDBLiabilityRepository(db: db)
+
+    // MARK: - Account Use Cases
+
+    lazy var createAccount = CreateAccountUseCase(accounts: accountRepo)
+    lazy var updateAccount = UpdateAccountUseCase(accounts: accountRepo)
+    lazy var deleteAccount = DeleteAccountUseCase(accounts: accountRepo, transactions: transactionRepo)
+    lazy var getAccounts = GetAccountsUseCase(accounts: accountRepo)
+    lazy var getAccountBalance = GetAccountBalanceUseCase(accounts: accountRepo, transactions: transactionRepo)
+
+    // MARK: - Transaction Use Cases
 
     lazy var createTransaction = CreateTransactionUseCase(transactions: transactionRepo)
+    lazy var updateTransaction = UpdateTransactionUseCase(transactions: transactionRepo, tags: tagRepo)
+    lazy var deleteTransaction = DeleteTransactionUseCase(transactions: transactionRepo)
+    lazy var getTransaction = GetTransactionUseCase(transactions: transactionRepo)
+    lazy var getTransactions = GetTransactionsUseCase(transactions: transactionRepo)
+    lazy var createTransfer = CreateTransferUseCase(transactions: transactionRepo)
+    lazy var importTransactions = ImportTransactionsUseCase(transactions: transactionRepo, rules: ruleRepo, tags: tagRepo)
+    lazy var exportTransactions = ExportTransactionsUseCase(transactions: transactionRepo)
+
+    // MARK: - Category Use Cases
+
+    lazy var createCategory = CreateCategoryUseCase(categories: categoryRepo)
+    lazy var updateCategory = UpdateCategoryUseCase(categories: categoryRepo)
+    lazy var deleteCategory = DeleteCategoryUseCase(categories: categoryRepo, transactions: transactionRepo)
+    lazy var getCategories = GetCategoriesUseCase(categories: categoryRepo)
+
+    // MARK: - Tag Use Cases
+
+    lazy var createTag = CreateTagUseCase(tags: tagRepo)
+    lazy var updateTag = UpdateTagUseCase(tags: tagRepo)
+    lazy var deleteTag = DeleteTagUseCase(tags: tagRepo, transactions: transactionRepo)
+    lazy var getTags = GetTagsUseCase(tags: tagRepo)
+
+    // MARK: - Budget Use Cases
+
+    lazy var createBudget = CreateBudgetUseCase(budgets: budgetRepo)
+    lazy var updateBudget = UpdateBudgetUseCase(budgets: budgetRepo)
+    lazy var deleteBudget = DeleteBudgetUseCase(budgets: budgetRepo)
+    lazy var getBudgetSummary = GetBudgetSummaryUseCase(budgets: budgetRepo, transactions: transactionRepo)
+    lazy var getAllBudgetSummaries = GetAllBudgetSummariesUseCase(budgets: budgetRepo, transactions: transactionRepo)
+
+    // MARK: - Rule Use Cases
+
+    lazy var createRule = CreateRuleUseCase(rules: ruleRepo)
+    lazy var updateRule = UpdateRuleUseCase(rules: ruleRepo)
+    lazy var deleteRule = DeleteRuleUseCase(rules: ruleRepo)
+    lazy var getRules = GetRulesUseCase(rules: ruleRepo)
+    lazy var reorderRules = ReorderRulesUseCase(rules: ruleRepo)
+
+    // MARK: - Asset Use Cases
+
+    lazy var createAsset = CreateAssetUseCase(assets: assetRepo)
+    lazy var updateAsset = UpdateAssetUseCase(assets: assetRepo)
+    lazy var deleteAsset = DeleteAssetUseCase(assets: assetRepo)
+    lazy var getAssets = GetAssetsUseCase(assets: assetRepo)
+    lazy var updateAssetValuation = UpdateAssetValuationUseCase(assets: assetRepo)
+
+    // MARK: - Liability Use Cases
+
+    lazy var createLiability = CreateLiabilityUseCase(liabilities: liabilityRepo)
+    lazy var updateLiability = UpdateLiabilityUseCase(liabilities: liabilityRepo)
+    lazy var deleteLiability = DeleteLiabilityUseCase(liabilities: liabilityRepo)
+    lazy var getLiabilities = GetLiabilitiesUseCase(liabilities: liabilityRepo)
+
+    // MARK: - Report Use Cases
+
+    lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, assets: assetRepo, liabilities: liabilityRepo)
+    lazy var getSpendingByCategory = GetSpendingByCategoryUseCase(transactions: transactionRepo, categories: categoryRepo)
+    lazy var getSpendingOverTime = GetSpendingOverTimeUseCase(transactions: transactionRepo)
+    lazy var getBudgetVsActual = GetBudgetVsActualUseCase(budgets: budgetRepo, transactions: transactionRepo, categories: categoryRepo)
 
     init(db: AppDatabase) {
         self.db = db
