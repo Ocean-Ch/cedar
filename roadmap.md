@@ -14,6 +14,7 @@
 ---
 
 ## Phase 0 — Foundation & Architecture
+
 *Goal: Make decisions that won't need to be undone later.*
 
 - Define the core domain model (Account, Transaction, Category, Tag, Budget, Rule, Asset, Liability)
@@ -28,9 +29,10 @@
 ---
 
 ## Phase 1 — Core App (macOS)
+
 *Goal: A genuinely useful budgeting app on one platform.*
 
-- **1A — Data Layer:** Full schema + migrations (including TransactionTag join table), all CRUD via use case + repository layer, unit tests
+- **1A — Data Layer:** Full schema + migrations, all CRUD via use case + repository layer, unit tests
 - **1B — Core UI:** Dashboard, accounts, transaction list + detail, manual entry, categories
 - **1C — Budgeting Logic:** Budget creation, spend tracking, rollover, alerts, reports
 - **1D — Import & Export:** CSV import/export, basic receipt image attachment
@@ -40,6 +42,7 @@
 ---
 
 ## Phase 2 — iOS Port
+
 *Goal: Same app, new form factor — minimal logic rewrite.*
 
 - Add iOS target to the same Xcode project
@@ -52,6 +55,7 @@
 ---
 
 ## Phase 3 — Cloud Sync & Backend
+
 *Goal: Data lives on all your devices, not just one.*
 
 - **Option A (Apple path):** CloudKit integration, conflict resolution, iCloud backup
@@ -62,6 +66,7 @@
 ---
 
 ## Phase 4 — Agent Contract & AI Readiness
+
 *Goal: Expose the service layer so external actors (including AI) can drive the app.*
 
 - Formalize the service layer as a typed command/query interface
@@ -75,6 +80,7 @@
 ---
 
 ## Phase 5 — AI Integration
+
 *Goal: Agents and automation that feel native.*
 
 - **5A — Receipt Processing:** Camera/photo picker, OCR (Apple Vision), LLM-based extraction with confidence scoring
