@@ -42,6 +42,8 @@ struct GetBudgetSummaryUseCase {
         )
     }
 
+    // currentInterval returns the spending window for this budget
+    // Either a full calendar month or week containing `asOf`, or the custom start/end range.
     private func currentInterval(for budget: Budget, asOf: Date) -> DateInterval {
         let calendar = Calendar.current
         switch budget.period {

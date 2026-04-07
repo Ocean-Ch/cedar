@@ -27,6 +27,10 @@ Follow the [Swift API Design Guidelines](https://www.swift.org/documentation/api
 - Use case `execute()` methods are `public`-facing; internal helpers within a use case are `private`
 - Repository protocol methods are `internal` (default); GRDB implementations keep internals `private`
 
+### Line length
+- Prefer lines **≤ 90 characters** — a soft limit; wrap or break expressions when it keeps code readable
+- It is fine to exceed the limit for long string literals, URLs, or when breaking would harm clarity
+
 ---
 
 ## File Conventions
