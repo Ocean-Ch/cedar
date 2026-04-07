@@ -84,7 +84,7 @@ class GRDBRuleRepository: RuleRepositoryProtocol {
 
     func save(_ rule: Rule) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try rule.save(dbConn)
             }
         } catch {
@@ -94,7 +94,7 @@ class GRDBRuleRepository: RuleRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try Rule.filter(Rule.Columns.id == id.uuidString).deleteAll(dbConn)
             }
         } catch {
@@ -104,7 +104,7 @@ class GRDBRuleRepository: RuleRepositoryProtocol {
 
     func updatePriorities(_ orderedIds: [UUID]) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 for (index, id) in orderedIds.enumerated() {
                     try dbConn.execute(
                         sql: "UPDATE rule SET priority = ? WHERE id = ?",

@@ -72,7 +72,7 @@ class GRDBTagRepository: TagRepositoryProtocol {
 
     func save(_ tag: Tag) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try tag.save(dbConn)
             }
         } catch {
@@ -82,7 +82,7 @@ class GRDBTagRepository: TagRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try dbConn.execute(
                     sql: "DELETE FROM transaction_tag WHERE tagId = ?",
                     arguments: [id.uuidString]
@@ -111,7 +111,7 @@ class GRDBTagRepository: TagRepositoryProtocol {
 
     func setTags(_ tagIds: [UUID], for transactionId: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try dbConn.execute(
                     sql: "DELETE FROM transaction_tag WHERE transactionId = ?",
                     arguments: [transactionId.uuidString]

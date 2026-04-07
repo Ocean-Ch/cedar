@@ -85,7 +85,7 @@ class GRDBBudgetRepository: BudgetRepositoryProtocol {
 
     func save(_ budget: Budget) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try budget.save(dbConn)
             }
         } catch {
@@ -95,7 +95,7 @@ class GRDBBudgetRepository: BudgetRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try Budget.filter(Budget.Columns.id == id.uuidString).deleteAll(dbConn)
             }
         } catch {

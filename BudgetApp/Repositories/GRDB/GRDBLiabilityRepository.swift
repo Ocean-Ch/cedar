@@ -79,7 +79,7 @@ class GRDBLiabilityRepository: LiabilityRepositoryProtocol {
 
     func save(_ liability: Liability) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try liability.save(dbConn)
             }
         } catch {
@@ -89,7 +89,7 @@ class GRDBLiabilityRepository: LiabilityRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try Liability.filter(Liability.Columns.id == id.uuidString).deleteAll(dbConn)
             }
         } catch {
@@ -99,7 +99,7 @@ class GRDBLiabilityRepository: LiabilityRepositoryProtocol {
 
     func updateBalance(id: UUID, newBalance: Decimal) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try dbConn.execute(
                     sql: "UPDATE liability SET currentBalance = ? WHERE id = ?",
                     arguments: ["\(newBalance)", id.uuidString]

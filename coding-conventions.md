@@ -115,6 +115,7 @@ struct CreateTransactionUseCase {
 - `fetch(id:)` returns `Optional` — never throws `notFound` for a single fetch; callers decide if missing is an error
 - `fetchAll()` returns an empty array if nothing exists — never throws for empty results
 - Batch operations (e.g. `saveAll`) wrap in a single database transaction — all succeed or all fail
+- `DatabaseQueue.write` returns the closure’s result; when it is not needed (e.g. `deleteAll` returns a row count), assign with `_ = try db.queue.write { ... }` so the compiler does not warn about an unused result
 
 ---
 

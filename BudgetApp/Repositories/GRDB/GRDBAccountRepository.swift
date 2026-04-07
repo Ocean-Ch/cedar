@@ -65,7 +65,7 @@ class GRDBAccountRepository: AccountRepositoryProtocol {
 
     func save(_ account: Account) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try account.save(dbConn)
             }
         } catch {
@@ -75,7 +75,7 @@ class GRDBAccountRepository: AccountRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try Account.filter(Account.Columns.id == id.uuidString).deleteAll(dbConn)
             }
         } catch {
@@ -85,7 +85,7 @@ class GRDBAccountRepository: AccountRepositoryProtocol {
 
     func updateBalance(id: UUID, newBalance: Decimal) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try dbConn.execute(
                     sql: "UPDATE account SET balance = ? WHERE id = ?",
                     arguments: ["\(newBalance)", id.uuidString]

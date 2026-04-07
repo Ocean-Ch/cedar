@@ -76,7 +76,7 @@ class GRDBCategoryRepository: CategoryRepositoryProtocol {
 
     func save(_ category: Category) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try category.save(dbConn)
             }
         } catch {
@@ -86,7 +86,7 @@ class GRDBCategoryRepository: CategoryRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try Category.filter(Category.Columns.id == id.uuidString).deleteAll(dbConn)
             }
         } catch {

@@ -111,7 +111,7 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
 
     func save(_ transaction: Transaction) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try transaction.save(dbConn)
             }
         } catch {
@@ -121,7 +121,7 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
 
     func saveAll(_ transactions: [Transaction]) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 for transaction in transactions {
                     try transaction.save(dbConn)
                 }
@@ -133,7 +133,7 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try Transaction.filter(Transaction.Columns.id == id.uuidString).deleteAll(dbConn)
             }
         } catch {

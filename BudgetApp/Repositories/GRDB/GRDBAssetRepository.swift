@@ -86,7 +86,7 @@ class GRDBAssetRepository: AssetRepositoryProtocol {
 
     func save(_ asset: Asset) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try asset.save(dbConn)
             }
         } catch {
@@ -96,7 +96,7 @@ class GRDBAssetRepository: AssetRepositoryProtocol {
 
     func delete(id: UUID) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try Asset.filter(Asset.Columns.id == id.uuidString).deleteAll(dbConn)
             }
         } catch {
@@ -106,7 +106,7 @@ class GRDBAssetRepository: AssetRepositoryProtocol {
 
     func updateValuation(id: UUID, value: Decimal, source: ValuationSource) throws {
         do {
-            try db.queue.write { dbConn in
+            _ = try db.queue.write { dbConn in
                 try dbConn.execute(
                     sql: "UPDATE asset SET currentValue = ?, valuationSource = ?, valuedAt = ? WHERE id = ?",
                     arguments: ["\(value)", source.rawValue, Date(), id.uuidString]
