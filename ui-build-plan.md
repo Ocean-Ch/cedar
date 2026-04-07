@@ -1,72 +1,25 @@
 # Phase 1B — UI Build Plan
 
-> This document is the ground truth for building the UI layer. It is written for Claude Code / Cursor — follow it step by step, in order. Do not skip steps or combine them. Each step has a clear deliverable and a definition of done.
+> This document describes **what to build and in what order**. It does not describe how things should look — all visual decisions live in `designs/design-philosophy.md`. Read that document first, then return here.
 
 ---
 
-## Context: What Already Exists
+## Before You Start
 
-- **Backend is complete (Phase 1A).** All repositories, use cases, and domain models exist and work. The UI only needs to call Use Cases — never repositories directly.
-- **Architecture rule:** `View → ViewModel → UseCase → Repository → Database`. ViewModels own the Use Cases. Views own nothing except their ViewModel and local UI state.
-- **Design system source of truth:** `designs/pocket_slate/DESIGN.md` (philosophy), `designs/*/code.html` (exact token values — colors, radii, fonts), `designs/*/screen.png` (visual reference).
-- **App name / brand:** "Pocket" — personal finance. Logo: `designs/cedar-logo.png`.
+**Always read these files before touching any screen:**
+1. `designs/design-philosophy.md` — color tokens, typography rules, component rules
+2. `designs/<screen>/screen.png` — visual reference for the screen you're building
+3. `designs/dashboard/code.html` — exact token hex values and HTML layout patterns
 
----
+**Architecture rule:** `View → ViewModel → UseCase → Repository → Database`. ViewModels own Use Cases. Views own nothing except their ViewModel and local UI state. Never call a repository directly from a View or ViewModel.
 
-## Design System Reference
-
-Before writing any UI code, internalize these key values extracted from `designs/dashboard/code.html`:
-
-### Colors (hex → use as SwiftUI Color extensions)
-| Token | Hex |
-|---|---|
-| `primary` | `#545f73` |
-| `primary-dim` | `#485367` |
-| `primary-container` | `#d8e3fb` |
-| `on-primary` | `#f6f7ff` |
-| `surface` | `#f7f9fb` |
-| `surface-container-lowest` | `#ffffff` |
-| `surface-container-low` | `#f0f4f7` |
-| `surface-container` | `#e8eff3` |
-| `surface-container-high` | `#e1e9ee` |
-| `surface-dim` | `#cfdce3` |
-| `on-surface` | `#2a3439` |
-| `on-surface-variant` | `#566166` |
-| `outline-variant` | `#a9b4b9` |
-| `error` | `#9f403d` |
-| `inverse-surface` | `#0b0f10` |
-
-### Typography
-| Role | Font | Size | Weight |
-|---|---|---|---|
-| Display | Manrope | 56pt / 3.5rem | SemiBold (600) |
-| Headline | Manrope | 24pt / 1.5rem | Medium (500) |
-| Title | Inter | 18pt / 1.125rem | SemiBold (600) |
-| Body | Inter | 14pt / 0.875rem | Regular (400) |
-| Label | Inter | 11pt / 0.6875rem | Bold (700), ALL CAPS, +0.05em tracking |
-
-### Border Radius
-| Token | Value |
-|---|---|
-| Default | 2pt |
-| `lg` | 4pt |
-| `xl` | 8pt |
-| `full` | 12pt |
-
-### Core Design Rules (enforce these across all files)
-1. **No divider lines.** Use background color shifts to separate sections.
-2. **No drop shadows on buttons.** Color shift on hover only.
-3. **No pure black.** Use `on-surface` (#2a3439) for maximum darkness.
-4. **No 1px borders for layout.** Borders are only for accessibility ghost hints at 15% opacity.
-5. **Primary CTA gradient:** linear, 15°, from `primary` (#545f73) to `primary-container` (#d8e3fb).
-6. **Floating menus:** 64px blur, `on-surface` at 4% opacity ambient shadow.
-7. **Glassmorphic overlays:** `surface-container-lowest` at 80% opacity + 20px backdrop blur.
+**The backend (Phase 1A) is complete.** All repositories and use cases exist and work. Ask before inventing new data calls — if a screen needs data that doesn't seem covered by any existing Use Case, stop and flag it.
 
 ---
 
 ## UI Folder Structure
 
-Before writing any code, create the following folder structure under `BudgetApp/UI/`:
+Create the following structure under `BudgetApp/UI/` before writing any component or screen code:
 
 ```
 BudgetApp/UI/
@@ -88,7 +41,8 @@ BudgetApp/UI/
 │       ├── AccountCard.swift
 │       ├── CategoryCard.swift
 │       ├── BudgetProgressBar.swift
-│       └── SpendingChart.swift
+│       ├── TreeRingChart.swift
+│       └── SpendingBarChart.swift
 ├── Screens/
 │   ├── Dashboard/
 │   │   ├── DashboardView.swift
@@ -114,250 +68,263 @@ BudgetApp/UI/
 
 ## Step 1B-i — Design System & App Shell
 
-**Goal:** Every subsequent step imports from this file. Get it right first.
-
 ### Task 1: AppColors.swift
-- Define a `Color` extension with a static property for every token in the table above.
-- Example pattern: `static let primary = Color(hex: "#545f73")`
-- Include a `Color(hex:)` initializer if one doesn't exist in the project yet.
-- Do NOT use system colors like `.blue` or `.gray` anywhere in the UI layer.
+- Define a `Color` extension with a static property for every token in `designs/design-philosophy.md §2`.
+- Use a `Color(hex:)` initializer (add one to the project if it doesn't exist).
+- No hardcoded hex values anywhere else in the codebase — all color references go through this file.
 
 ### Task 2: AppFonts.swift
-- Define a `Font` extension with static properties for each typography level.
-- Custom fonts (Manrope, Inter) must be added to the Xcode project and registered in `Info.plist`. If not yet added, do that first — download from Google Fonts.
-- Fallback: if custom fonts fail, use `.system` with matching weights until they're registered.
-- Example: `static var headline: Font { Font.custom("Manrope", size: 24).weight(.medium) }`
+- Define a `Font` extension with static properties for each typography level in `designs/design-philosophy.md §3`.
+- **Custom fonts required:** Cormorant Garamond (serif) and Inter (sans-serif). Download from Google Fonts, add to the Xcode project, and register in `Info.plist` before writing any font code.
+- Fallback: if font registration fails during setup, use `.system` with matching weights as a temporary stand-in.
+- Example pattern: `static var displayLg: Font { Font.custom("Cormorant Garamond", size: 56).weight(.light) }`
 
 ### Task 3: AppSpacing.swift
-- Define a `CGFloat`-based spacing scale as a `struct AppSpacing` with static constants.
-- Values: `xs = 4`, `sm = 8`, `md = 16`, `lg = 24`, `xl = 32`, `xxl = 48`.
+- Define a `struct AppSpacing` with static `CGFloat` constants: `xs = 4`, `sm = 8`, `md = 16`, `lg = 24`, `xl = 32`, `xxl = 48`.
 
-### Task 4: ContentView.swift + SidebarView.swift (App Shell)
-- `ContentView` should be a `NavigationSplitView` with a sidebar column and a detail column.
-- Sidebar width: ~220pt. Background: `Color.surfaceContainerLow`.
-- Sidebar items (in order): Dashboard, Accounts, Transactions, Categories. Separator. Settings, Help.
-- Each sidebar item is a `SidebarNavItem` component (to be built in Step 2, stub it for now).
-- The selected item drives the content area. Use an enum `SidebarDestination` to model selection.
-- At the top of the sidebar: the "Pocket" logo + "Personal Finance" subtitle.
-- At the bottom of the sidebar: user avatar + name (hardcode a placeholder for now).
-- Visual reference: left column of `designs/dashboard/screen.png`.
+### Task 4: ContentView.swift + SidebarView.swift
+- `ContentView` is a `NavigationSplitView` with a sidebar column (~220pt) and a detail column.
+- Sidebar background: `Color.surfaceContainerLow`. No border — background shift separates it from content.
+- `SidebarDestination` enum drives the content column. Cases: `.dashboard`, `.accounts`, `.transactions`, `.categories`.
+- Sidebar items (top group): Dashboard, Accounts, Transactions, Categories. Separator. Settings, Help.
+- Active item: right-edge 2px `Color.primary` bar, no background fill. Inactive: `Color.onSurfaceVariant` at 70% opacity.
+- Sidebar header: "Cedar" in `AppFonts.headlineSm`, "THE LIVING LEDGER" as `AppFonts.label` (uppercase, tracked).
+- Sidebar footer: user avatar circle + name + role subtitle. Hardcode placeholder for now.
+- Each sidebar item is a `SidebarNavItem` component (stubbed until Step 2).
 
-**Definition of done for 1B-i:** The app launches showing a two-column layout. Sidebar has labeled items. Content area is empty/placeholder. No crashes.
+**Definition of done:** App launches showing a two-column layout. Sidebar renders with labeled items. Content area shows a placeholder. No crashes.
 
 ---
 
 ## Step 1B-ii — Atomic Components
 
-Build each component below in its own file. Every component **must** include an Xcode `#Preview` block so you can verify it visually before wiring it to any screen. Do not move to the next component until the current one previews correctly.
+Build each component in its own file with an Xcode `#Preview`. Do not move to the next component until the current one previews correctly. No component may contain hardcoded colors, fonts, or spacing values — everything goes through `AppColors`, `AppFonts`, `AppSpacing`.
 
 ### AppButton
-- **Primary variant:** Filled with `Color.primary`. Text: `Color.onPrimary`. Radius: `AppRadius.xl` (8pt). On hover: `Color.primaryDim`. No shadow.
-- **Secondary variant:** No fill. Border: `Color.outlineVariant` at 20% opacity. Text: `Color.onSurface`. Same radius.
-- **Gradient variant (for main CTAs):** Linear gradient 15°, from `Color.primary` to `Color.primaryContainer`.
-- Accepts a `label: String` and `action: () -> Void`. Optional `isDestructive` flag uses `Color.error`.
+Three variants (use an enum parameter):
+- **Primary:** Gradient fill per `designs/design-philosophy.md §5`. Text: `Color.onPrimary`. Radius: `AppRadius.lg`.
+- **Secondary:** No fill, `Color.onSurface` text, `Color.primary` icon. Ghost style.
+- **Tertiary:** `Color.surfaceContainerHigh` fill, `Color.onSurface` text.
+Accepts `label: String`, `variant: ButtonVariant`, `action: () -> Void`. Optional `isDestructive` flag uses `Color.error`.
 
 ### AppTextField
-- No background fill. Bottom border only: `Color.outlineVariant` at 30% opacity, 1pt.
-- On focus: bottom border transitions to `Color.primary`, 1.5pt.
-- Vertical padding: 16pt. No horizontal padding (aligns to editorial grid).
-- Accepts a `placeholder: String` and a `Binding<String>`.
+- No background fill. Bottom-only border: `Color.outlineVariant`, 1pt.
+- On focus: border transitions to `Color.primary`, 2pt.
+- Vertical padding: `AppSpacing.md`. No horizontal padding.
+- Accepts `placeholder: String`, `Binding<String>`.
 
 ### SidebarNavItem
-- Displays an SF Symbol icon + label text side by side.
-- Inactive: icon and label in `Color.onSurfaceVariant`.
-- Active/selected: background `Color.surfaceContainerHigh`, icon and label in `Color.onSurface`. Left edge accent: 2pt bar in `Color.primary`.
-- Radius: `AppRadius.lg` (4pt).
+- Icon (SF Symbol, thin weight) + uppercase label, side by side.
+- Inactive: `Color.onSurfaceVariant` at 70% opacity.
+- Active: right-edge 2pt bar in `Color.primary`. Icon and label in `Color.onSurface` at full opacity.
+- Accepts `icon: String` (SF Symbol name), `label: String`, `isActive: Bool`.
 
 ### StatCard
-- Used on the Transactions screen for the 4 summary stats at the top.
-- Displays: a label (uppercase, `AppFonts.label`), a value (large, `AppFonts.title`), and an optional delta badge.
-- Background: `Color.surfaceContainerLowest`. Radius: `AppRadius.xl`.
-- No border. No shadow.
+- Used on Transactions screen — summary stats at top.
+- Shows: uppercase label (`AppFonts.label`), a large value (`AppFonts.title`), optional delta badge.
+- Two visual variants: light (`Color.surfaceContainerLowest` background) and dark (`Color.primary` background, `Color.onPrimary` text).
+- Radius: `AppRadius.xl`. No border, no shadow.
 
 ### TagChip
-- Small pill showing a tag name.
-- Background: `Color.surfaceContainerHigh`. Text: `Color.onSurfaceVariant`, `AppFonts.label`.
-- Radius: `AppRadius.full` (12pt).
-- Optional `onRemove` closure — shows an "×" button if provided.
+- Small pill. Background: `Color.surfaceContainerHigh`. Text: `Color.onSurfaceVariant`, `AppFonts.label`.
+- Radius: `AppRadius.full`.
+- Optional `onRemove: (() -> Void)?` — shows "×" if provided.
 
 ### FilterPill
-- Used above the transaction list for date range, category, and tag filters.
-- Inactive: ghost style (outline at 20% opacity).
-- Active: filled with `Color.surfaceContainerHigh`.
-- Shows a small disclosure chevron. Tappable.
+- Date/category/tag filter controls above the transaction list.
+- Inactive: ghost style, `Color.outlineVariant` border at 20% opacity.
+- Active: `Color.surfaceContainerHigh` fill.
+- Trailing disclosure chevron. Tappable.
 
 ### SectionHeader
-- A two-element row: left title (`AppFonts.label`, ALL CAPS, `Color.onSurfaceVariant`) + optional right action link.
-- Bottom padding of `AppSpacing.sm`. No border below it — the section content handles separation via background shift.
+- Left: title string as `AppFonts.label` (uppercase, `Color.onSurfaceVariant`).
+- Right: optional action label string with a tap handler.
+- No border below — section content handles visual separation via background.
 
-**Definition of done for 1B-ii:** Every component has a working preview in Xcode. No component references hardcoded colors or fonts.
+**Definition of done:** Every atomic component previews correctly in Xcode with mock inputs.
 
 ---
 
 ## Step 1B-iii — Composite Components
 
-Build each below. Each composite uses only the Atomic components from Step 2. Each must have a `#Preview`.
+Each composite uses only Atomic components from Step 2 and data from Domain models. Each must have a `#Preview` with hardcoded mock data.
 
 ### TransactionRow
-Visual reference: `designs/transactions/screen.png` (the list rows), `designs/dashboard/screen.png` (Recent Transactions section).
-
-- Displays: merchant icon/initial avatar, merchant name, category badge, tags (as `TagChip`s), date, and amount.
-- Amount: green for income (`+`), `Color.onSurface` for expenses (`-`).
-- Background: `Color.surfaceContainerLowest`. No divider below — use `AppSpacing.sm` vertical gap between rows.
+Visual reference: `designs/transactions/screen.png`, `designs/dashboard/screen.png`.
+- Displays: small category icon badge (circle, colored), description/payee name, category label + account label on second line, date, amount.
+- Amount: `Color.primary` for income, `Color.onSurface` for expenses.
+- No divider below — rows are separated by `AppSpacing.sm` vertical gap.
 - Accepts a `Transaction` domain model.
 
 ### AccountCard
-Visual reference: `designs/accounts/screen.png` (the card grid at top).
-
-- Displays: account type label, bank name, last-4 (for credit/chequing), balance, and a small status badge.
-- Background: `Color.surfaceContainerLowest`. Radius: `AppRadius.xl`.
-- The "Add New Account" card variant: dashed border `Color.outlineVariant` at 30%, center-aligned `+` icon.
-- Accepts an `Account` domain model (or nil for the add-new variant).
+Visual reference: `designs/accounts/screen.png`.
+- Type tag (DAILY / GROWTH / MARKET) top-right in `AppFonts.label`.
+- Balance in `AppFonts.headlineSm` (serif).
+- Progress bar below balance showing % of monthly budget used.
+- Add-new variant: dashed `Color.outlineVariant` border at 30%, centered `+`, no balance content.
+- Accepts `Account?` (nil = add-new variant).
 
 ### CategoryCard
-Visual reference: `designs/categories/screen.png` (Active Allocations section).
-
-- Displays: category name, icon, budget amount, spent amount, and a `BudgetProgressBar`.
-- Subtitle shows "X% used" in `AppFonts.label`.
-- Background: `Color.surfaceContainerLowest`. Radius: `AppRadius.xl`.
-- Accepts a `Category` plus a budget/spend summary value object.
+Visual reference: `designs/categories/screen.png` (Allocation Ledger section).
+- Shows: category icon, name, budget amount, spent amount, a `BudgetProgressBar`, "X% utilized / $Y left" footer line.
+- Overspent state: bar in `Color.secondary`, "OVERSPENT" badge in `Color.secondaryContainer`.
+- Radius: `AppRadius.xl`. Background: `Color.surfaceContainerLowest`.
+- Accepts a `Category` plus a spend summary value struct.
 
 ### BudgetProgressBar
-- A segmented bar showing percentage spent of budget.
-- Under 80%: fill `Color.primary`.
-- 80–99%: fill amber/warning (define a `warning` color: `#b5832a`).
-- 100%+: fill `Color.error`.
-- Height: 4pt. Radius: `AppRadius.full`. Background track: `Color.surfaceContainerHigh`.
-- Accepts `spent: Double` and `total: Double`.
+- Thin bar (4pt height) showing spent/total ratio.
+- Under 80%: `Color.primary` fill.
+- 80–99%: a warning amber (define `Color.warning = Color(hex: "#a07820")`).
+- 100%+: `Color.secondary` fill (terracotta overspend signal).
+- Track background: `Color.surfaceContainerHigh`.
+- Radius: `AppRadius.full`.
+- Accepts `spent: Double`, `total: Double`.
 
-### SpendingChart
-Visual reference: `designs/dashboard/screen.png` (Spending Trajectory chart).
+### TreeRingChart
+Visual reference: `designs/dashboard/screen.png` (Budget Health), `designs/categories/screen.png` (hero chart).
 
-- A line chart using **Swift Charts** (import Charts).
-- Shows current period and previous period as two separate lines.
-- Current: `Color.primary`. Previous: `Color.outlineVariant`.
-- No Y-axis labels. Minimal X-axis labels (just dates). No grid lines — background provides the grid feel.
-- Accepts `[SpendingDataPoint]` where `SpendingDataPoint` is a simple struct with `date: Date` and `amount: Double`.
+This is the signature component. Implementation approach:
+- Use SwiftUI `Canvas` or a `ZStack` of `Circle().trim(from:to:).stroke(style: StrokeStyle(lineWidth: X, lineCap: .round))` views.
+- Each ring represents one category. Rings are concentric — outermost is the first category.
+- Ring colors cycle through `Color.primary`, `Color.secondary`, `Color.tertiary`, then their containers.
+- Center: total aggregate value in `AppFonts.displayLg` (Cormorant Garamond, weight 300).
+- Optional: apply the tree-ring radial gradient texture as a background behind the rings (from `designs/dashboard/code.html` `.tree-ring` CSS pattern).
+- Accepts `[TreeRingSlice]` where `TreeRingSlice` is `{ label: String, value: Double, color: Color }`.
 
-**Definition of done for 1B-iii:** All composites preview in Xcode with hardcoded mock data. No screen code yet.
+### SpendingBarChart
+Visual reference: `designs/dashboard/screen.png` (Spending Trajectory).
+- A bar chart using **Swift Charts** (`import Charts`).
+- Two bar series: Current Period (`Color.primary`) and Projected (`Color.surfaceContainerHigh`).
+- No Y-axis labels. Minimal X-axis: month abbreviations only.
+- No grid lines — background provides depth.
+- Subtle tree-ring radial texture behind the chart area (same pattern as TreeRingChart background).
+- Accepts `[SpendingDataPoint]` where `SpendingDataPoint` is `{ date: Date, amount: Double, isProjected: Bool }`.
+
+**Definition of done:** All composites preview in Xcode with mock data. No screen code yet.
 
 ---
 
 ## Step 1B-iv — Screens + ViewModels
 
-Build one screen at a time. The pattern is always the same:
+Build one screen at a time. Pattern:
 
-1. Create `XxxViewModel.swift` — `@Observable` class, owns the relevant Use Cases, exposes `@Published`-equivalent state.
+1. Create `XxxViewModel.swift` — `@Observable` class (use the iOS 17+ `@Observable` macro, not the old `ObservableObject` + `@Published` pattern). Owns the relevant Use Cases. Exposes state the View binds to.
 2. Create `XxxView.swift` — uses `@State var viewModel = XxxViewModel()` (or injected). Layout uses only components from Steps 2 and 3.
-3. Add a `#Preview` with mock data.
-4. Do not wire to the real shell until all screens are done.
+3. Add a `#Preview` with mock data or a mock ViewModel.
+4. Do not wire into the navigation shell until all screens are done (Step 5).
 
-### Screen order (build in this sequence):
+### Build order:
 
-#### 1. DashboardView
+#### 1. DashboardView + DashboardViewModel
 Visual reference: `designs/dashboard/screen.png`.
 
-Layout (right column, top to bottom):
-- Page header: "PORTFOLIO" label + "Net Worth" headline + total balance + delta badge.
-- Two-column row: Spending Trajectory chart (left, ~60% width) + Budget Health list (right, ~40% width).
-  - Budget Health: list of categories, each showing a label + `BudgetProgressBar` + percentage.
-- Two-column row: Recent Transactions (`TransactionRow` list, ~60%) + Top Spending Categories (right, ~40%).
-  - Recent Transactions has a "VIEW LEDGER" link that navigates to TransactionsView.
-- Bottom left corner (sidebar footer area): "Portfolio Growth" stat with delta.
+Layout (content column, top to bottom):
+- "AGGREGATE VALUE" label + Display-weight balance + delta pill.
+- Descriptive body text below the balance (one or two lines).
+- Two-column row (~60/40 split):
+  - Left: `SpendingBarChart` inside a `surface-container-lowest` card with "Spending Trajectory" serif title, "MONTHLY FLOW OBSERVATION" label, QUARTERLY VIEW / FILTER ASSETS / REPORT tab bar at bottom.
+  - Right: `TreeRingChart` inside a card with "Budget Health" serif title, "RESOURCE ALLOCATION" label, then a list of category rows (label + percentage).
+- "Recent Activity" section: `SectionHeader` ("THE DAILY LEDGER ENTRIES" subtitle) + "EXPORT CSV" link + `TransactionRow` list.
 
-ViewModel connects to: `GetNetWorthUseCase` (or equivalent), `GetRecentTransactionsUseCase`, `GetBudgetSummaryUseCase`, `GetTopCategoriesUseCase`.
+ViewModel connects to: aggregate net worth, recent transactions (last 5), budget category summary (for TreeRingChart), spending by month (for SpendingBarChart).
 
-#### 2. AccountsView
+#### 2. AccountsView + AccountsViewModel
 Visual reference: `designs/accounts/screen.png`.
 
 Layout:
-- Page header: "PORTFOLIO OVERVIEW" label + total balance headline + filter buttons (USD TOTAL, delta).
-- Account card grid: 3 columns, `AccountCard` for each account + one add-new card.
-- Recent Activity section: `SectionHeader` + filterable `TransactionRow` list + Financial Insight panel (right sidebar panel).
-- Financial Insight panel: a `surface-container-high` panel with a short AI-style insight text and a savings rate stat. (Hardcode placeholder text for now — this gets real data in Phase 5.)
+- Date label at top (e.g., "October 24, 2023") — use current date.
+- "TOTAL NET WORTH" label + Display-weight balance + delta pill.
+- Editorial quote below balance — italic serif. Hardcode: *"Wealth is the ability to fully experience life." — Henry David Thoreau*.
+- Three-column account card row (`AccountCard` × 3) + no add-new card here (add-new goes in a separate flow later).
+- "Recent Movement" section: `SectionHeader` + `TransactionRow` list (richer metadata than Dashboard — show account name and relative timestamp).
+- "The Sapling Report" panel (right side, ~30% width): dark `Color.primaryContainer` background, `AppFonts.headlineSm` serif title, Inter body insight text, "REFINE STRATEGY" tertiary button. Hardcode placeholder text for Phase 1B.
+- Below Sapling Report: "ASSET ALLOCATION" section with three items (Equities, Fixed Income, Liquidity) each with a `BudgetProgressBar`. Liquidity bar uses `Color.secondary` to suggest caution.
 
-ViewModel connects to: `GetAccountsUseCase`, `GetRecentTransactionsUseCase`.
+ViewModel connects to: all accounts (for cards + net worth), recent transactions (for Recent Movement list), asset allocation percentages.
 
-#### 3. TransactionsView
+#### 3. TransactionsView + TransactionsViewModel
 Visual reference: `designs/transactions/screen.png`.
 
 Layout:
-- Page header: "WORKSPACE / FINANCIAL LOG" breadcrumb + "Transactions" headline.
-- Stats row: 4 `StatCard`s — Net Cashflow, Total Deposits, Total Balance, Budget Health %.
-- Filter row: date range `FilterPill`, category `FilterPill`, tags `FilterPill`, Export CSV button, Filters button.
-- Sortable column-header row: Date, Payee, Category, Tags, Amount.
-- Transaction list: `TransactionRow` for each, grouped or flat (start flat).
-- Pagination footer: "Showing X–Y of Z transactions" with previous/next.
-- Bottom toolbar: tab bar icons for list / chart / trend / export views (stub the non-list tabs for now).
+- "Transactions" in `AppFonts.headline` serif.
+- Top row: two dark `StatCard`s (Net Outflow, Total Deposits) on the left + "EXPORT CSV" and "Generate PDF Report" buttons clustered on the right.
+- Filter row: date `FilterPill`, category `FilterPill`, tags `FilterPill`. Right side: "SHOWING X TRANSACTIONS" label.
+- Table with column headers: DATE, DESCRIPTION, CATEGORY, AMOUNT. Sortable headers (add a sort indicator chevron, but full sort is stretch — start with default order).
+- `TransactionRow` list. Rows are separated by `AppSpacing.sm`, no dividers.
+- "LOAD MORE ENTRIES" ghost `AppButton` centered at the bottom (loads next page). Show entry count below it ("Showing X of Y").
 
-ViewModel connects to: `GetTransactionsUseCase` (with filter/sort/pagination parameters), `GetTransactionSummaryUseCase`.
+ViewModel connects to: `GetTransactionsUseCase` with filter/sort/pagination parameters. `GetTransactionSummaryUseCase` for the stat cards.
 
-#### 4. CategoriesView
+#### 4. CategoriesView + CategoriesViewModel
 Visual reference: `designs/categories/screen.png`.
 
 Layout:
-- Page header: "Categories" headline + subtitle.
-- Two-column hero section: Monthly Spending Trends bar chart (left, ~60%) + "Tailor Your Pocket" panel (right, ~40%). The right panel has descriptive text + "Edit Bill" and "Create Category" buttons.
-- Active Allocations: `SectionHeader` + 3-column grid of `CategoryCard`s.
-- Workspace Insight: full-width panel with AI-style summary text. (Hardcode placeholder — Phase 5.)
-- Footer: tiny legal/attribution line (can omit for now).
+- "Monthly Growth" in `AppFonts.headline` serif (not "Categories").
+- Hero two-column section (~40/60 split):
+  - Left: large `TreeRingChart` with total spend in the core.
+  - Right: editorial copy — *"Your financial forest is deepening."* (body text uses italic serif for emphasis word). Health Score + Growth Index stats below.
+- "Allocation Ledger" section: `SectionHeader` + "Manage Budget →" action link + grid of `CategoryCard`s (3 columns). Last card is the add-new variant (dashed border, `+`).
+- "Growth Archetype" panel: full-width dark card (`Color.primaryContainer` background). "GROWTH ARCHETYPE" label. "You are a" in body text + "Steady Oak." in Display italic serif. Descriptive paragraph below. Hardcode all text for Phase 1B.
 
-ViewModel connects to: `GetCategoriesUseCase`, `GetBudgetSummaryUseCase`, `GetSpendingByPeriodUseCase`.
+ViewModel connects to: all categories, current period budget/spend summary per category, tree ring data.
 
-#### 5. NewTransactionView
+#### 5. NewTransactionView + NewTransactionViewModel
 Visual reference: `designs/new_transaction/screen.png`.
 
-This is a modal sheet (not a full NavigationSplitView column). It slides up over the current screen.
+This is a modal sheet (`.sheet` modifier), not a full column. Presented over the current screen.
 
 Layout:
-- Breadcrumb: "TRANSACTIONS / NEW ENTRY"
-- Headline: "New Transaction" + subtitle.
-- Amount input: large display-size `AppTextField` prefixed with "$". Center-aligned.
-- Form grid (2 columns below amount):
-  - Date picker (left)
-  - Account dropdown (right)
-  - Merchant/payee field (left) — "Where did you spend?"
-  - Category dropdown (right)
-- Tags section: existing tags shown as `TagChip`s + "Add tag..." input.
-- Receipt Attachment: upload zone with drag-and-drop hint, camera/upload/photo icons.
-- Bottom action bar: Quick Add, Approval, Upload, Reports tab icons.
+- "Record Entry" in `AppFonts.headline` serif top-left.
+- "Save Transaction" primary `AppButton` top-right.
+- Decorative quote top-right (italic serif, smaller than the heading). Hardcode: *"Wealth consists not in having great possessions, but in having few wants." — Epictetus*.
+- "TRANSACTION AMOUNT" label + large Display `AppTextField` prefixed with "$". Bottom-border-only input.
+- Two-column form grid:
+  - Row 1: Date of Record (native `DatePicker`) | Source Account (dropdown `Menu`).
+  - Row 2: Payee / Entity (`AppTextField`, placeholder "e.g. Hudson Coffee Roasters") | Category (dropdown `Menu` with icon).
+- Identifiers (Tags): existing `TagChip`s + `AppTextField` for adding new tags (pressing Enter adds a chip).
+- Reflections / Memo: `AppTextField` (multiline `TextEditor`), placeholder "Add a personal note about this allocation..."
+- Digital Proof (Receipt): right-side panel with dashed `Color.outlineVariant` border (30% opacity). "Archive Receipt" label + file icon + "Drag and drop scan or click to browse local files" hint. Tapping opens file picker. Radius: `AppRadius.xl`.
 
 ViewModel connects to: `CreateTransactionUseCase`, `GetAccountsUseCase`, `GetCategoriesUseCase`, `GetTagsUseCase`.
 
-**Definition of done for 1B-iv:** All 5 screens preview in Xcode with mock data. ViewModels compile and connect to use cases. No navigation wired yet.
+**Definition of done for 1B-iv:** All 5 screens preview in Xcode with mock data. ViewModels compile and call real Use Cases without crashing.
 
 ---
 
 ## Step 1B-v — Navigation & Wiring
 
-**Goal:** Make everything work together.
-
 ### Task 1: Wire SidebarDestination to screens
-- `ContentView` switches the detail pane based on `SidebarDestination` selection.
-- Each case maps to its screen: `.dashboard → DashboardView()`, `.accounts → AccountsView()`, etc.
-- The sidebar highlights the active item via `SidebarNavItem`'s selected state.
+- `ContentView` switches the detail column based on the selected `SidebarDestination`.
+- Each case maps to its view: `.dashboard → DashboardView()`, `.accounts → AccountsView()`, etc.
+- Sidebar highlights the active `SidebarNavItem`.
 
-### Task 2: Wire the "New Transaction" button
-- The `+ New Transaction` button in the top-right toolbar (visible on all screens) triggers a `.sheet` presenting `NewTransactionView`.
-- On successful submission, the sheet dismisses and the active screen refreshes.
+### Task 2: Wire the "+ New Transaction" button
+- A persistent "+ New Transaction" primary `AppButton` appears in the top-right toolbar on all screens (add it to `ContentView`'s toolbar).
+- Tapping it presents `NewTransactionView` as a `.sheet`.
+- On successful submission, the sheet dismisses. The active screen should refresh automatically if the ViewModel observes the data source (verify this works end-to-end).
 
-### Task 3: "VIEW LEDGER" deep link
-- The Recent Transactions section on Dashboard has a "VIEW LEDGER" link.
-- Tapping it should set `SidebarDestination` to `.transactions`.
+### Task 3: "VIEW ALL STATEMENT" / "EXPORT CSV" deep links
+- "VIEW ALL STATEMENT" on the Accounts screen sets `SidebarDestination` to `.transactions`.
+- Pass any pre-set filters (e.g., selected account) via the ViewModel or a shared navigation state object.
 
-### Task 4: Real data pass-through check
-- At this point, do a single end-to-end sanity check: create a transaction via `NewTransactionView`, then confirm it appears in `TransactionsView` and is reflected in `DashboardView`'s net worth and recent transactions. Fix any data-flow gaps.
+### Task 4: End-to-end smoke test
+Create a transaction via `NewTransactionView`, then confirm:
+1. It appears in `TransactionsView`.
+2. It appears in `DashboardView`'s Recent Activity.
+3. The net worth and stat cards update to reflect it.
 
-**Definition of done for 1B-v:** App launches, you can tap through all 5 screens via the sidebar, open and submit the New Transaction modal, and see the data reflected live. Phase 1B is complete.
+Fix any data-flow gaps before marking Phase 1B complete.
+
+**Definition of done for 1B-v:** App launches, all 5 screens are reachable via the sidebar, the New Transaction modal opens and submits successfully, and data updates propagate to all screens. Phase 1B is complete.
 
 ---
 
-## Notes for Claude Code
+## General Rules for Claude Code
 
-- **Read the designs before writing each screen.** Always open `designs/<screen>/screen.png` and `designs/<screen>/code.html` before generating code for that screen.
-- **Never write a color as a hex literal in a View file.** Always use `Color.<token>` from `AppColors.swift`.
-- **Never write a font size as a raw number in a View file.** Always use `Font.appHeadline` etc. from `AppFonts.swift`.
-- **Use `@Observable` (iOS 17+ / macOS 14+).** Do not use the old `ObservableObject` + `@Published` pattern unless you have a reason.
+- **Read the design files before writing each screen.** Always open `designs/<screen>/screen.png` before generating code for that screen.
+- **No hardcoded colors.** Use `Color.<token>` from `AppColors.swift` exclusively.
+- **No hardcoded font sizes.** Use `Font.app<Level>` from `AppFonts.swift` exclusively.
+- **Use `@Observable` (macOS 14+).** Do not use `ObservableObject` + `@Published` unless there is a specific reason.
 - **One file per component or screen.** No mega-files.
-- **Xcode Previews are mandatory** for every component and screen. They are the fastest feedback loop — use them.
-- **Ask before inventing.** If a screen requires data that doesn't seem to be covered by any existing Use Case, stop and flag it rather than making up a new repository call.
+- **Xcode Previews are mandatory** for every component and screen. They are the fastest feedback loop.
+- **Ask before inventing.** If a screen seems to need data not covered by existing Use Cases, stop and flag it rather than calling repositories directly.
