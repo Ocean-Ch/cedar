@@ -1,4 +1,4 @@
-# Budget App — Coding Conventions
+# Cedar — Coding Conventions
 
 > **Note:** Preliminary. These conventions exist to keep the codebase consistent across human and AI contributors. AI agents should follow these exactly unless a specific file or PR explicitly overrides a rule.
 

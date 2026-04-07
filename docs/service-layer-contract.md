@@ -1,4 +1,4 @@
-# Budget App — Service Layer Contract
+# Cedar — Service Layer Contract
 
 > **Note:** This is a living document. All interfaces, method signatures, and types are preliminary and subject to change. AI agents and collaborators should treat this as the current agreed-upon contract between the UI layer and the data layer — not a finalized API.
 

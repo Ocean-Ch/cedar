@@ -1,4 +1,4 @@
-# Budget App — Project Structure
+# Cedar — Project Structure
 
 > **Note:** Preliminary. Structure may evolve as the project grows. AI agents should use this as a map for where to find and place files.
 

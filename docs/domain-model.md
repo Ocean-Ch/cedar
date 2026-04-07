@@ -1,4 +1,4 @@
-# Budget App — Domain Model
+# Cedar — Domain Model
 
 > **Note:** This is a living document. All fields, types, and relationships are preliminary and subject to change. AI agents and collaborators should treat this as the current best understanding of the data model, not a finalized schema.
 

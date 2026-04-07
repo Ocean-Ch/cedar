@@ -1,13 +1,13 @@
 # Phase 1B — UI Build Plan
 
-> This document describes **what to build and in what order**. It does not describe how things should look — all visual decisions live in `designs/design-philosophy.md`. Read that document first, then return here.
+> This document describes **what to build and in what order**. It does not describe how things should look — all visual decisions live in `design-philosophy.md`. Read that document first, then return here.
 
 ---
 
 ## Before You Start
 
 **Always read these files before touching any screen:**
-1. `designs/design-philosophy.md` — color tokens, typography rules, component rules
+1. `design-philosophy.md` — color tokens, typography rules, component rules
 2. `designs/<screen>/screen.png` — visual reference for the screen you're building
 3. `designs/dashboard/code.html` — exact token hex values and HTML layout patterns
 
@@ -79,12 +79,12 @@ BudgetApp/UI/
 ## Step 1B-i — Design System & App Shell
 
 ### Task 1: AppColors.swift
-- Define a `Color` extension with a static property for every token in `designs/design-philosophy.md §2`.
+- Define a `Color` extension with a static property for every token in `design-philosophy.md §2`.
 - Use a `Color(hex:)` initializer (add one to the project if it doesn't exist).
 - No hardcoded hex values anywhere else in the codebase — all color references go through this file.
 
 ### Task 2: AppFonts.swift
-- Define a `Font` extension with static properties for each typography level in `designs/design-philosophy.md §3`.
+- Define a `Font` extension with static properties for each typography level in `design-philosophy.md §3`.
 - **Custom fonts required:** Cormorant Garamond (serif) and Inter (sans-serif). Download from Google Fonts, add to the Xcode project, and register in `Info.plist` before writing any font code.
 - Fallback: if font registration fails during setup, use `.system` with matching weights as a temporary stand-in.
 - Example pattern: `static var displayLg: Font { Font.custom("Cormorant Garamond", size: 56).weight(.light) }`
@@ -112,7 +112,7 @@ Build each component in its own file with an Xcode `#Preview`. Do not move to th
 
 ### AppButton
 Three variants (use an enum parameter):
-- **Primary:** Gradient fill per `designs/design-philosophy.md §5`. Text: `Color.onPrimary`. Radius: `AppRadius.lg`.
+- **Primary:** Gradient fill per `design-philosophy.md §5`. Text: `Color.onPrimary`. Radius: `AppRadius.lg`.
 - **Secondary:** No fill, `Color.onSurface` text, `Color.primary` icon. Ghost style.
 - **Tertiary:** `Color.surfaceContainerHigh` fill, `Color.onSurface` text.
 Accepts `label: String`, `variant: ButtonVariant`, `action: () -> Void`. Optional `isDestructive` flag uses `Color.error`.

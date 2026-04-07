@@ -1,4 +1,4 @@
-# Budget App — Feature List
+# Cedar — Feature List
 
 > **Note:** This document is a living reference, not a contract. Everything here is preliminary and subject to change as the project evolves. Features may be added, removed, reprioritized, or redesigned at any point. AI agents and collaborators should treat this as a starting point for understanding intent, not a final spec.
 

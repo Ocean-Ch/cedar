@@ -1,4 +1,4 @@
-# Budget App — Project Roadmap
+# Cedar — Project Roadmap
 
 > **Note:** This is a high-level overview for orientation purposes — for AI agents, collaborators, and future reference. All phases, decisions, and scope are preliminary and subject to change. Do not treat anything here as locked in.
 
