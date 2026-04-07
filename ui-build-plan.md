@@ -15,6 +15,16 @@
 
 **The backend (Phase 1A) is complete.** All repositories and use cases exist and work. Ask before inventing new data calls — if a screen needs data that doesn't seem covered by any existing Use Case, stop and flag it.
 
+### Consistency Rule — Screens Are Content Only
+
+The sidebar, top toolbar, and "New Transaction" button live in **`ContentView.swift` and `SidebarView.swift` only**. Individual screen Views (DashboardView, AccountsView, etc.) contain **only their content area** — they have no knowledge of navigation chrome. This is how consistency is enforced structurally: there is one sidebar, one toolbar, and they cannot diverge across screens.
+
+Concretely: if you are implementing `AccountsView` and feel the urge to add a sidebar or a top bar inside that file, stop — you are in the wrong place. The shell handles it.
+
+The Stitch-generated screen images show the full app frame (sidebar + content) for reference. When implementing an individual screen View, only implement what lives to the right of the sidebar. The shell wraps it.
+
+Visual inconsistencies between the Stitch screens (slightly different spacing, font rendering, card shades) are irrelevant. The implementation is driven by `AppColors`, `AppFonts`, and `AppSpacing` — not by pixel-matching the images. If a token says `Color.surfaceContainerLowest`, every card using that token is identical by definition.
+
 ---
 
 ## UI Folder Structure
