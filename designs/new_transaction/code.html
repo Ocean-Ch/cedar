@@ -3,312 +3,309 @@
 <html class="light" lang="en"><head>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>Pocket - New Transaction</title>
+<title>Cedar | New Transaction</title>
 <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Manrope:wght@500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&amp;family=Inter:wght@300;400;500;600;700&amp;family=Newsreader:ital,opsz,wght@0,6..72,200..800;1,6..72,200..800&amp;display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
 <script id="tailwind-config">
-        tailwind.config = {
-            darkMode: "class",
-            theme: {
-                extend: {
-                    "colors": {
-                        "primary-container": "#d8e3fb",
-                        "surface-container-highest": "#d9e4ea",
-                        "surface-dim": "#cfdce3",
-                        "background": "#f7f9fb",
-                        "on-primary": "#f6f7ff",
-                        "on-tertiary-fixed": "#373f54",
-                        "secondary-container": "#d5e3fc",
-                        "on-secondary-container": "#455367",
-                        "on-surface": "#2a3439",
-                        "primary-fixed": "#d8e3fb",
-                        "tertiary-container": "#dae2fd",
-                        "primary-fixed-dim": "#cad5ed",
-                        "on-surface-variant": "#566166",
-                        "on-secondary-fixed-variant": "#4e5c71",
-                        "secondary-fixed-dim": "#c7d5ed",
-                        "surface-variant": "#d9e4ea",
-                        "on-primary-container": "#475266",
-                        "on-background": "#2a3439",
-                        "error-dim": "#4e0309",
-                        "outline": "#717c82",
-                        "error-container": "#fe8983",
-                        "on-secondary-fixed": "#324053",
-                        "surface-container-low": "#f0f4f7",
-                        "tertiary-fixed": "#dae2fd",
-                        "inverse-surface": "#0b0f10",
-                        "inverse-on-surface": "#9a9d9f",
-                        "secondary-fixed": "#d5e3fc",
-                        "surface-container": "#e8eff3",
-                        "secondary-dim": "#465468",
-                        "tertiary-dim": "#4b5369",
-                        "on-tertiary": "#f9f8ff",
-                        "on-primary-fixed-variant": "#515c70",
-                        "surface": "#f7f9fb",
-                        "tertiary-fixed-dim": "#ccd4ee",
-                        "primary": "#545f73",
-                        "surface-tint": "#545f73",
-                        "outline-variant": "#a9b4b9",
-                        "surface-bright": "#f7f9fb",
-                        "on-error-container": "#752121",
-                        "on-tertiary-fixed-variant": "#535b71",
-                        "surface-container-high": "#e1e9ee",
-                        "surface-container-lowest": "#ffffff",
-                        "tertiary": "#575f75",
-                        "on-error": "#fff7f6",
-                        "primary-dim": "#485367",
-                        "secondary": "#526074",
-                        "error": "#9f403d",
-                        "on-primary-fixed": "#354053",
-                        "on-secondary": "#f8f8ff",
-                        "inverse-primary": "#dae6fe",
-                        "on-tertiary-container": "#4a5167"
-                    },
-                    "borderRadius": {
-                        "DEFAULT": "0.125rem",
-                        "lg": "0.25rem",
-                        "xl": "0.5rem",
-                        "full": "0.75rem"
-                    },
-                    "fontFamily": {
-                        "headline": ["Manrope"],
-                        "body": ["Inter"],
-                        "label": ["Inter"]
-                    }
-                },
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "secondary-container": "#fed3c7",
+                    "on-secondary": "#ffffff",
+                    "on-error": "#ffffff",
+                    "on-secondary-fixed": "#2c160e",
+                    "tertiary-fixed-dim": "#b7cbbc",
+                    "primary-fixed": "#ccead6",
+                    "secondary-fixed": "#ffdbd0",
+                    "on-secondary-container": "#795950",
+                    "on-error-container": "#93000a",
+                    "primary": "#173124",
+                    "on-surface": "#1c1c19",
+                    "inverse-surface": "#31302d",
+                    "on-primary-fixed-variant": "#324c3e",
+                    "on-surface-variant": "#424844",
+                    "on-tertiary": "#ffffff",
+                    "tertiary": "#1f3025",
+                    "surface-tint": "#496455",
+                    "secondary-fixed-dim": "#e7bdb1",
+                    "tertiary-container": "#34463a",
+                    "on-tertiary-fixed-variant": "#394b3f",
+                    "surface-container-low": "#f6f3ee",
+                    "surface-container": "#f0ede8",
+                    "error-container": "#ffdad6",
+                    "tertiary-fixed": "#d3e8d7",
+                    "primary-fixed-dim": "#b0cdbb",
+                    "surface-container-highest": "#e5e2dd",
+                    "background": "#fcf9f4",
+                    "on-primary-container": "#98b5a3",
+                    "inverse-on-surface": "#f3f0eb",
+                    "on-secondary-fixed-variant": "#5d4037",
+                    "surface-container-lowest": "#ffffff",
+                    "secondary": "#77574d",
+                    "surface-container-high": "#ebe8e3",
+                    "error": "#ba1a1a",
+                    "inverse-primary": "#b0cdbb",
+                    "surface-dim": "#dcdad5",
+                    "outline-variant": "#c2c8c2",
+                    "on-background": "#1c1c19",
+                    "primary-container": "#2d4739",
+                    "surface-bright": "#fcf9f4",
+                    "on-tertiary-container": "#a0b3a4",
+                    "on-primary": "#ffffff",
+                    "surface": "#fcf9f4",
+                    "on-primary-fixed": "#062014",
+                    "surface-variant": "#e5e2dd",
+                    "outline": "#727973",
+                    "on-tertiary-fixed": "#0e1f15"
             },
-        }
+            "borderRadius": {
+                    "DEFAULT": "0.125rem",
+                    "lg": "0.25rem",
+                    "xl": "0.5rem",
+                    "full": "0.75rem"
+            },
+            "fontFamily": {
+                    "headline": ["Cormorant Garamond", "serif"],
+                    "body": ["Inter", "sans-serif"],
+                    "label": ["Inter", "sans-serif"]
+            }
+          },
+        },
+      }
     </script>
-<style>
-        .material-symbols-outlined {
-            font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
-            font-size: 20px;
-        }
-        input:focus { outline: none !important; }
-        select:focus { outline: none !important; }
-        ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: #cfdce3; border-radius: 10px; }
-    </style>
+<style>body {
+    font-family: "Inter", sans-serif
+    }
+.font-serif-display {
+    font-family: "Cormorant Garamond", serif
+    }
+.material-symbols-outlined {
+    font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24
+    }
+.wood-grain-overlay {
+    position: relative
+    }
+.wood-grain-overlay::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    opacity: 0.02;
+    pointer-events: none;
+    background-image: url(https://lh3.googleusercontent.com/aida-public/AB6AXuDZb2ZZPhAYt0CiMtsNU_bBlI9ttXEnHjv6I-XuLYzdWK7iSD56tqV_D5IUTg021feTZsmxK2rJFnZsKlMYQm1wS9Sunb4NTxp-tSiRtDVj42sxSdopyyhT50vmsovUpY9VDfDzd9dBqlBSZIvzloZbVzLbVQU0vppv9vc6tfXqSeoiGBkmj7MgauGCUB7t-MXKG6bFCUKQQJ-bGaPIrb60oCUB6gSYkciDsvoo6aKtiyWWv-1ZEKe16yiCh9e9NvvB1Mc5Gw5_IdU)
+    }
+input:focus {
+    outline: none !important
+    }
+.tapered-divider {
+    height: 1px;
+    background: linear-gradient(to right, transparent, #e7bdb1, transparent)
+    }</style>
 </head>
-<body class="bg-background text-on-surface font-body antialiased flex overflow-hidden h-screen">
-<!-- SideNavBar Shell -->
-<aside class="flex flex-col h-screen py-8 px-4 bg-slate-100 dark:bg-slate-900 h-full w-64 border-r-0 shrink-0">
-<div class="mb-10 px-2 flex items-center gap-3">
-<div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-on-primary">
-<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
+<body class="bg-surface text-on-surface min-h-screen flex">
+<!-- SideNavBar (Shared Component) -->
+<aside class="hidden md:flex flex-col h-screen w-64 bg-[#fcf9f4] py-8 px-6 transition-all duration-300">
+<div class="mb-12">
+<h1 class="font-serif-display text-2xl tracking-tight text-[#173124]">Cedar</h1>
+<p class="text-[11px] uppercase tracking-widest font-medium text-[#5c5c5c] mt-1">The Living Ledger</p>
 </div>
-<div>
-<h1 class="text-xl font-semibold tracking-tight text-slate-800 dark:text-slate-100 font-headline">Pocket</h1>
-<p class="text-[10px] tracking-widest uppercase font-bold text-slate-500">Personal Finance</p>
-</div>
-</div>
-<nav class="flex-1 space-y-1">
-<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
-<span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
-<span class="tracking-widest uppercase text-[11px] font-bold">Dashboard</span>
+<nav class="flex-1 flex flex-col gap-4">
+<a class="flex items-center gap-3 px-4 py-2 rounded-md transition-colors hover:bg-[#f2eee5] text-[#5c5c5c] opacity-70" href="#">
+<span class="material-symbols-outlined text-lg">dashboard</span>
+<span class="text-[11px] uppercase tracking-widest font-medium">DASHBOARD</span>
 </a>
-<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
-<span class="material-symbols-outlined" data-icon="account_balance">account_balance</span>
-<span class="tracking-widest uppercase text-[11px] font-bold">Accounts</span>
+<a class="flex items-center gap-3 px-4 py-2 rounded-md transition-colors hover:bg-[#f2eee5] text-[#5c5c5c] opacity-70" href="#">
+<span class="material-symbols-outlined text-lg">account_balance</span>
+<span class="text-[11px] uppercase tracking-widest font-medium">ACCOUNTS</span>
 </a>
-<a class="flex items-center gap-3 px-3 py-2 text-slate-900 dark:text-white font-semibold bg-white/50 dark:bg-slate-800/50 rounded-md transition-transform scale-[0.99]" href="#">
-<span class="material-symbols-outlined" data-icon="receipt_long">receipt_long</span>
-<span class="tracking-widest uppercase text-[11px] font-bold">Transactions</span>
+<a class="flex items-center gap-3 px-4 py-2 rounded-md bg-[#fcf9f4] border-r-2 border-[#173124] text-[#173124] font-bold" href="#">
+<span class="material-symbols-outlined text-lg">receipt_long</span>
+<span class="text-[11px] uppercase tracking-widest font-medium">TRANSACTIONS</span>
 </a>
-<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
-<span class="material-symbols-outlined" data-icon="category">category</span>
-<span class="tracking-widest uppercase text-[11px] font-bold">Categories</span>
+<a class="flex items-center gap-3 px-4 py-2 rounded-md transition-colors hover:bg-[#f2eee5] text-[#5c5c5c] opacity-70" href="#">
+<span class="material-symbols-outlined text-lg">category</span>
+<span class="text-[11px] uppercase tracking-widest font-medium">CATEGORIES</span>
 </a>
-<div class="pt-8 pb-2">
-<span class="px-3 tracking-widest uppercase text-[10px] font-bold text-slate-400">System</span>
-</div>
-<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
-<span class="material-symbols-outlined" data-icon="settings">settings</span>
-<span class="tracking-widest uppercase text-[11px] font-bold">Settings</span>
-</a>
-<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
-<span class="material-symbols-outlined" data-icon="help">help</span>
-<span class="tracking-widest uppercase text-[11px] font-bold">Help</span>
+<a class="flex items-center gap-3 px-4 py-2 rounded-md transition-colors hover:bg-[#f2eee5] text-[#5c5c5c] opacity-70" href="#">
+<span class="material-symbols-outlined text-lg">settings</span>
+<span class="text-[11px] uppercase tracking-widest font-medium">SETTINGS</span>
 </a>
 </nav>
-<div class="mt-auto p-3 bg-white/30 rounded-xl">
-<div class="flex items-center gap-3">
-<img alt="User Profile" class="w-8 h-8 rounded-full object-cover" data-alt="Close-up portrait of a professional woman with a minimalist background, soft natural lighting, high-end editorial style" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBhUw4gdxYf5BF1ZgeU1c4_tP-do9B1h4J-GNoVjANdKHpShUHFszplTXIaB7L75moteOgHNteYlGjEnVI3gnz9vD-Jls7UiOf-yAwOZY8R8GFpUJb_ukmgv3FHDcMpQPiep9fuRWYRr1YLXygbj--F6OaYOwPzMCK4KUtlYNh_DQgIiOVg4jLKW9Id-6axntExQWnzpOhffesg2d7E73kszbpsHlM2X4aPIBw5qGFLdEKFscLMGL78H8B5FUpSFBRl6gY8hYiK60I"/>
-<div class="overflow-hidden">
-<p class="text-xs font-semibold text-slate-800 truncate">Julianne Moore</p>
-<p class="text-[10px] text-slate-500">Premium Plan</p>
-</div>
-</div>
+<div class="mt-auto">
+<a class="flex items-center gap-3 px-4 py-2 rounded-md transition-colors hover:bg-[#f2eee5] text-[#5c5c5c] opacity-70" href="#">
+<span class="material-symbols-outlined text-lg">help_outline</span>
+<span class="text-[11px] uppercase tracking-widest font-medium">HELP</span>
+</a>
 </div>
 </aside>
-<!-- Main Content Canvas -->
-<main class="flex-1 flex flex-col min-w-0 bg-surface overflow-y-auto">
-<!-- TopNavBar Shell (Suppressed Brand Logo as per JSON) -->
-<header class="flex items-center justify-between px-8 w-full h-16 sticky top-0 z-40 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md shadow-[0_4px_20px_-10px_rgba(0,0,0,0.04)]">
-<div class="flex items-center gap-4 flex-1">
-<span class="material-symbols-outlined text-slate-400">search</span>
-<input class="bg-transparent border-none focus:ring-0 text-sm w-64 placeholder-slate-400" placeholder="Search transactions..." type="text"/>
+<main class="flex-1 flex flex-col h-screen overflow-y-auto">
+<!-- TopAppBar (Shared Component) -->
+<header class="sticky top-0 z-30 flex justify-between items-center w-full px-8 py-4 bg-[#fcf9f4]/80 backdrop-blur-md">
+<div class="flex items-center gap-4">
+<button class="md:hidden p-2 rounded-full hover:bg-surface-container-low transition-colors">
+<span class="material-symbols-outlined">menu</span>
+</button>
+<h2 class="font-serif-display text-xl text-primary italic">Record Entry</h2>
 </div>
 <div class="flex items-center gap-6">
-<div class="flex items-center gap-4 px-4 py-1.5 border border-outline-variant/10 rounded-full bg-surface-container-low text-xs font-medium text-on-surface-variant">
-<span class="w-2 h-2 rounded-full bg-green-500"></span>
-                    Syncing: Just now
-                </div>
-<button class="material-symbols-outlined text-slate-500 hover:text-primary transition-colors">notifications</button>
+<div class="hidden sm:flex items-center bg-surface-container-low rounded-md px-3 py-1.5 border-b border-outline-variant/30">
+<span class="material-symbols-outlined text-sm text-outline mr-2">search</span>
+<input class="bg-transparent border-none text-sm font-label focus:ring-0 placeholder:text-outline/60 w-48" placeholder="Search ledger..." type="text"/>
+</div>
+<button class="bg-gradient-to-r from-[#173124] to-[#2d4739] text-white rounded-md px-5 py-2.5 text-sm font-label tracking-wide shadow-lg shadow-primary/10 transition-transform active:scale-95">
+                    Save Transaction
+                </button>
 </div>
 </header>
-<div class="max-w-4xl w-full mx-auto px-12 py-12">
-<!-- Breadcrumbs -->
-<nav class="flex items-center gap-2 mb-8 text-[10px] tracking-widest uppercase font-bold text-slate-400">
-<a class="hover:text-primary transition-colors" href="#">Transactions</a>
-<span class="material-symbols-outlined !text-[12px]">chevron_right</span>
-<span class="text-primary-dim">New Entry</span>
-</nav>
-<header class="mb-12">
-<h2 class="font-headline text-3xl font-semibold tracking-tight text-on-surface mb-2">New Transaction</h2>
-<p class="text-on-surface-variant text-sm">Add a new financial event to your atelier workspace.</p>
-</header>
-<div class="space-y-12">
-<!-- Amount Section -->
-<section class="group">
-<label class="block text-[10px] tracking-widest uppercase font-bold text-slate-400 mb-4">Amount</label>
-<div class="flex items-baseline gap-2 pb-4 border-b-[1.5px] border-outline-variant/30 focus-within:border-primary transition-colors">
-<span class="font-headline text-4xl text-slate-300 font-medium">$</span>
-<input class="font-headline text-6xl font-semibold bg-transparent border-none focus:ring-0 p-0 placeholder-slate-200 text-slate-700 w-full" placeholder="0.00" type="text"/>
+<!-- Main Content Area -->
+<div class="p-8 max-w-5xl mx-auto w-full">
+<!-- Hero Amount Section -->
+<section class="mb-16 mt-8 flex flex-col md:flex-row items-baseline gap-4">
+<div class="flex-1">
+<label class="text-[10px] uppercase tracking-widest font-semibold text-secondary mb-2 block">Transaction Amount</label>
+<div class="flex items-baseline group">
+<span class="font-serif-display text-5xl text-primary opacity-40 mr-2">$</span>
+<input class="font-serif-display text-8xl md:text-9xl text-primary bg-transparent border-none p-0 focus:ring-0 w-full placeholder:text-surface-container-highest font-light leading-none" placeholder="0.00" type="text"/>
+</div>
+</div>
+<div class="md:w-1/3 pt-4 md:pt-0">
+<div class="bg-surface-container-low/50 p-6 rounded-xl border-l-4 border-primary-container">
+<p class="text-sm italic text-on-surface-variant leading-relaxed">
+                            "Wealth consists not in having great possessions, but in having few wants."
+                        </p>
+<p class="text-[10px] uppercase tracking-widest font-bold mt-4 text-primary">— Epictetus</p>
+</div>
 </div>
 </section>
-<div class="grid grid-cols-1 md:grid-cols-2 gap-x-16 gap-y-10">
-<!-- Date Input -->
-<div class="space-y-2">
-<label class="block text-[10px] tracking-widest uppercase font-bold text-slate-400">Date</label>
-<div class="flex items-center gap-3 border-b border-outline-variant/30 py-3 hover:border-outline-variant transition-colors group">
-<span class="material-symbols-outlined text-slate-400 group-hover:text-slate-600">calendar_today</span>
-<input class="w-full bg-transparent border-none focus:ring-0 text-sm text-on-surface p-0 font-medium" type="date" value="2023-11-24"/>
+<div class="tapered-divider mb-12"></div>
+<!-- Form Layout: Asymmetric Bento Style -->
+<form class="grid grid-cols-1 md:grid-cols-12 gap-10">
+<!-- Left Column: Core Data -->
+<div class="md:col-span-7 space-y-12">
+<div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+<!-- Date -->
+<div class="space-y-1">
+<label class="text-[11px] uppercase tracking-widest font-bold text-outline">Date of Record</label>
+<input class="w-full bg-transparent border-b border-outline-variant py-3 focus:border-primary transition-colors text-on-surface font-body" type="date" value="2023-10-27"/>
 </div>
-</div>
-<!-- Account Select -->
-<div class="space-y-2">
-<label class="block text-[10px] tracking-widest uppercase font-bold text-slate-400">Account</label>
-<div class="flex items-center gap-3 border-b border-outline-variant/30 py-3 hover:border-outline-variant transition-colors group">
-<span class="material-symbols-outlined text-slate-400 group-hover:text-slate-600">account_balance</span>
-<select class="w-full bg-transparent border-none focus:ring-0 text-sm text-on-surface p-0 font-medium appearance-none">
-<option>Main Checking (***4920)</option>
-<option>Savings Account</option>
-<option>Corporate Card</option>
+<!-- Account Selection -->
+<div class="space-y-1">
+<label class="text-[11px] uppercase tracking-widest font-bold text-outline">Source Account</label>
+<select class="w-full bg-transparent border-b border-outline-variant py-3 focus:border-primary transition-colors text-on-surface font-body appearance-none">
+<option>Private Checking •••• 4210</option>
+<option>High-Yield Savings •••• 9833</option>
+<option>Reserve Credit •••• 0112</option>
 </select>
 </div>
 </div>
-<!-- Payee Input -->
-<div class="space-y-2">
-<label class="block text-[10px] tracking-widest uppercase font-bold text-slate-400">Payee</label>
-<div class="flex items-center gap-3 border-b border-outline-variant/30 py-3 hover:border-outline-variant transition-colors group">
-<span class="material-symbols-outlined text-slate-400 group-hover:text-slate-600">storefront</span>
-<input class="w-full bg-transparent border-none focus:ring-0 text-sm text-on-surface p-0 font-medium placeholder-slate-400" placeholder="Where did you spend?" type="text"/>
+<!-- Payee -->
+<div class="space-y-1">
+<label class="text-[11px] uppercase tracking-widest font-bold text-outline">Payee / Entity</label>
+<div class="relative">
+<input class="w-full bg-transparent border-b border-outline-variant py-3 pr-10 focus:border-primary transition-colors text-lg font-serif-display italic" placeholder="e.g. Heirloom Coffee Roasters" type="text"/>
+<span class="material-symbols-outlined absolute right-0 top-3 text-outline-variant">person_search</span>
 </div>
 </div>
-<!-- Category Select -->
-<div class="space-y-2">
-<label class="block text-[10px] tracking-widest uppercase font-bold text-slate-400">Category</label>
-<div class="flex items-center gap-3 border-b border-outline-variant/30 py-3 hover:border-outline-variant transition-colors group">
-<span class="material-symbols-outlined text-slate-400 group-hover:text-slate-600">category</span>
-<select class="w-full bg-transparent border-none focus:ring-0 text-sm text-on-surface p-0 font-medium appearance-none">
-<option>Dining &amp; Coffee</option>
-<option>Transport</option>
-<option>Software Subscriptions</option>
-<option>Personal Care</option>
-<option>Health</option>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+<!-- Category -->
+<div class="space-y-1">
+<label class="text-[11px] uppercase tracking-widest font-bold text-outline">Category</label>
+<div class="flex items-center gap-3 border-b border-outline-variant py-3">
+<span class="material-symbols-outlined text-primary-container">local_florist</span>
+<select class="w-full bg-transparent border-none p-0 focus:ring-0 text-on-surface font-body appearance-none">
+<option>Living &amp; Lifestyle</option>
+<option>Nourishment</option>
+<option>Shelter &amp; Bloom</option>
+<option>Wanderlust</option>
 </select>
 </div>
 </div>
-<!-- Tags Input (Full Width) -->
-<div class="space-y-2 md:col-span-2">
-<label class="block text-[10px] tracking-widest uppercase font-bold text-slate-400">Tags</label>
-<div class="flex flex-wrap items-center gap-2 border-b border-outline-variant/30 py-3">
-<span class="px-2 py-1 bg-surface-container text-on-surface-variant text-[10px] font-bold rounded uppercase flex items-center gap-1">
-                                Travel
-                                <button class="material-symbols-outlined !text-[12px]">close</button>
+<!-- Tags -->
+<div class="space-y-1">
+<label class="text-[11px] uppercase tracking-widest font-bold text-outline">Identifiers (Tags)</label>
+<div class="flex flex-wrap gap-2 pt-3">
+<span class="bg-surface-container-high px-3 py-1 rounded-full text-[10px] font-semibold text-primary uppercase tracking-wider flex items-center gap-1">
+                                    #Monthly <span class="material-symbols-outlined text-[12px] cursor-pointer">close</span>
 </span>
-<span class="px-2 py-1 bg-surface-container text-on-surface-variant text-[10px] font-bold rounded uppercase flex items-center gap-1">
-                                Business
-                                <button class="material-symbols-outlined !text-[12px]">close</button>
+<span class="bg-surface-container-high px-3 py-1 rounded-full text-[10px] font-semibold text-primary uppercase tracking-wider flex items-center gap-1">
+                                    #Essential <span class="material-symbols-outlined text-[12px] cursor-pointer">close</span>
 </span>
-<input class="bg-transparent border-none focus:ring-0 text-sm text-on-surface p-0 font-medium placeholder-slate-400 ml-2" placeholder="Add tag..." type="text"/>
+<button class="border border-dashed border-outline-variant px-3 py-1 rounded-full text-[10px] font-semibold text-outline uppercase tracking-wider hover:bg-surface-container-low transition-colors" type="button">
+                                    + Add
+                                </button>
 </div>
 </div>
 </div>
-<!-- Receipt Upload -->
-<section class="space-y-4">
-<label class="block text-[10px] tracking-widest uppercase font-bold text-slate-400">Receipt Attachment</label>
-<div class="relative group cursor-pointer">
-<input class="absolute inset-0 w-full h-full opacity-0 z-10 cursor-pointer" type="file"/>
-<div class="border-[1.5px] border-dashed border-outline-variant/30 rounded-xl p-10 bg-surface-container-low/30 group-hover:bg-surface-container-low transition-all text-center flex flex-col items-center gap-4">
-<div class="w-12 h-12 rounded-full bg-surface-container-lowest flex items-center justify-center text-slate-400 group-hover:text-primary transition-colors border border-outline-variant/10">
-<span class="material-symbols-outlined">cloud_upload</span>
+<!-- Note -->
+<div class="space-y-1">
+<label class="text-[11px] uppercase tracking-widest font-bold text-outline">Reflections / Memo</label>
+<textarea class="w-full bg-transparent border-b border-outline-variant py-3 focus:border-primary transition-colors text-on-surface font-body resize-none" placeholder="Add a personal note about this allocation..." rows="2"></textarea>
 </div>
+</div>
+<!-- Right Column: Tactile & Meta -->
+<div class="md:col-span-5 space-y-8">
+<!-- Receipt Attachment Area -->
+<div class="space-y-3">
+<label class="text-[11px] uppercase tracking-widest font-bold text-outline">Digital Proof (Receipt)</label>
+<div class="group relative aspect-[4/5] rounded-xl border-2 border-dashed border-[#e7bdb1] bg-surface-container-lowest wood-grain-overlay flex flex-col items-center justify-center p-8 text-center transition-all hover:border-primary/40 hover:bg-surface-container-low overflow-hidden">
+<div class="z-10 flex flex-col items-center">
+<div class="w-16 h-16 rounded-full bg-surface-container-high flex items-center justify-center mb-4 text-primary-container shadow-sm transition-transform group-hover:scale-110">
+<span class="material-symbols-outlined text-3xl">upload_file</span>
+</div>
+<h4 class="font-serif-display text-xl text-primary mb-1">Archive Receipt</h4>
+<p class="text-xs text-on-surface-variant max-w-[180px] leading-relaxed">
+                                    Drag and drop scan or click to browse local files
+                                </p>
+</div>
+<!-- Subtle decorative image watermark -->
+<img class="absolute inset-0 object-cover opacity-[0.03] mix-blend-multiply pointer-events-none" data-alt="faint vintage paper texture with elegant hand-drawn botanical sketches in corners for artistic digital archive feel" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDWovs2pEW2BpbwGtVaeoifoi6KrG63SYWOToBzpyN0EzJIm7ss8luU9i9g9y9cv-AmkOgQOmR-l0bWwRvqDGIvM1ZL48naMCDeXm1Z2CIIfmSpPXkfxwQnxD0XU7iAHTpUeBDajafDuKx-1rZLo38mg2oLf5FGbb7C6fQXsL6_RwImH-oOl1jvysU8h0jdQSl31aheJzd46AHN9hJPUyim9pb9G7qcRumbJJIp34DBYIRmrUVJRVYMostxVFoSTwGl-2_nY7sm9Vc"/>
+</div>
+</div>
+<!-- Recurring Toggle -->
+<div class="bg-surface-container-low rounded-xl p-6 flex justify-between items-center">
 <div>
-<p class="text-sm font-semibold text-slate-600">Upload Receipt</p>
-<p class="text-xs text-slate-400">Drag and drop or click to browse files (PDF, PNG, JPG)</p>
+<h4 class="text-sm font-semibold text-primary">Recurring Rhythm</h4>
+<p class="text-[11px] text-on-surface-variant">Automate this entry for future cycles</p>
+</div>
+<label class="relative inline-flex items-center cursor-pointer">
+<input class="sr-only peer" type="checkbox"/>
+<div class="w-11 h-6 bg-outline-variant peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
+</label>
+</div>
+<!-- Location Snapshot -->
+<div class="relative rounded-xl overflow-hidden h-40 group shadow-sm">
+<img class="w-full h-full object-cover" data-alt="stylized architectural map showing minimalist urban street layout with muted earth tones and soft shadows" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBwT4GDOVVphCl0KkQucZvpg_F2KZHTyqi43LTQ068G99fjxCCiMSOU5bmwbcQXmR-sLq1RuNVz1X0vKoEjHf67wFPubbsELtxDVHzaoQsjQzmdjt7sB4MnYn8nJUF3prjN45q9D4CgVJNqNrNm89GIUL2O9CB6MvtjYCWLV4iIIx-u6-bxcuKhE-CWzPD80nDMPZ5TDRjB7I69DN-zv_HGhgubwzJAxYGruTLXKCpsxjbkc-TdU3fgA2dL2jouKxAsD4kUlptKIrE"/>
+<div class="absolute inset-0 bg-gradient-to-t from-primary/60 to-transparent"></div>
+<div class="absolute bottom-4 left-4 flex items-center gap-2 text-white">
+<span class="material-symbols-outlined text-sm">location_on</span>
+<span class="text-[10px] font-semibold uppercase tracking-widest">San Francisco, CA</span>
+</div>
+<div class="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+<span class="bg-white/90 text-primary px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-tighter">Edit Location</span>
 </div>
 </div>
 </div>
-</section>
-<!-- Action Footer -->
-<footer class="flex items-center justify-end gap-6 pt-12">
-<button class="text-sm font-semibold text-slate-400 hover:text-slate-600 transition-colors py-2 px-6">
-                        Cancel
-                    </button>
-<button class="bg-primary text-on-primary text-sm font-semibold py-2.5 px-10 rounded-md hover:bg-primary-dim transition-all duration-200 flex items-center gap-2">
-<span class="material-symbols-outlined !text-[18px]" style="font-variation-settings: 'FILL' 1;">add</span>
-                        New Transaction
-                    </button>
-</footer>
+</form>
 </div>
-</div>
-<!-- Detail Layering Shift (Background Shift) -->
-<div class="mt-20 py-20 bg-surface-container-low px-12">
-<div class="max-w-4xl mx-auto grid grid-cols-3 gap-8">
-<div class="p-6 bg-surface-container-lowest rounded-xl border border-outline-variant/10">
-<span class="material-symbols-outlined text-primary mb-3">auto_awesome</span>
-<h4 class="text-sm font-bold text-on-surface mb-2">Smart Categorization</h4>
-<p class="text-[11px] text-on-surface-variant leading-relaxed">Our AI automatically detects merchants and applies the correct tax category based on your history.</p>
-</div>
-<div class="p-6 bg-surface-container-lowest rounded-xl border border-outline-variant/10">
-<span class="material-symbols-outlined text-primary mb-3">security</span>
-<h4 class="text-sm font-bold text-on-surface mb-2">Verified Ledger</h4>
-<p class="text-[11px] text-on-surface-variant leading-relaxed">Every transaction is hashed and stored in your private atelier vault with bank-grade encryption.</p>
-</div>
-<div class="p-6 bg-surface-container-lowest rounded-xl border border-outline-variant/10">
-<span class="material-symbols-outlined text-primary mb-3">receipt_long</span>
-<h4 class="text-sm font-bold text-on-surface mb-2">OCR Processing</h4>
-<p class="text-[11px] text-on-surface-variant leading-relaxed">Attached receipts are scanned instantly to extract line items and metadata automatically.</p>
-</div>
-</div>
-</div>
+<!-- Spacer for Bottom Nav on mobile -->
+<div class="h-24 md:hidden"></div>
 </main>
-<!-- Atelier Toolbar (Floating Bottom) -->
-<div class="fixed bottom-8 left-1/2 -translate-x-1/2 z-50">
-<div class="bg-surface-container-lowest/70 backdrop-blur-[32px] border-[0.5px] border-outline-variant/10 shadow-[0_32px_64px_rgba(42,52,57,0.08)] px-6 py-3 rounded-full flex items-center gap-8">
-<button class="p-2 text-slate-400 hover:text-primary transition-colors flex flex-col items-center gap-1">
-<span class="material-symbols-outlined">add_circle</span>
-<span class="text-[9px] font-bold tracking-widest uppercase">Quick Add</span>
+<!-- BottomNavBar (Shared Component) - Mobile Only -->
+<nav class="md:hidden fixed bottom-8 left-1/2 -translate-x-1/2 z-50 flex gap-8 items-center bg-[#ffffffcc] backdrop-blur-xl rounded-full px-6 py-3 shadow-[0_20px_50px_rgba(23,49,36,0.05)] border border-white/20">
+<button class="flex flex-col items-center gap-1 text-[#173124]/50 hover:scale-105 transition-transform">
+<span class="material-symbols-outlined text-xl">search</span>
+<span class="text-[10px] font-semibold font-label">Search</span>
 </button>
-<div class="w-px h-8 bg-outline-variant/10"></div>
-<button class="p-2 text-slate-400 hover:text-primary transition-colors flex flex-col items-center gap-1">
-<span class="material-symbols-outlined">search</span>
-<span class="text-[9px] font-bold tracking-widest uppercase">Universal</span>
+<button class="flex flex-col items-center gap-1 text-[#173124] hover:scale-105 transition-transform">
+<span class="material-symbols-outlined text-xl" style="font-variation-settings: 'FILL' 1;">grid_view</span>
+<span class="text-[10px] font-semibold font-label">View</span>
 </button>
-<button class="p-2 text-primary flex flex-col items-center gap-1">
-<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">edit_note</span>
-<span class="text-[9px] font-bold tracking-widest uppercase">Journal</span>
+<button class="flex flex-col items-center gap-1 text-[#173124]/50 hover:scale-105 transition-transform">
+<span class="material-symbols-outlined text-xl">analytics</span>
+<span class="text-[10px] font-semibold font-label">Reports</span>
 </button>
-<div class="w-px h-8 bg-outline-variant/10"></div>
-<button class="p-2 text-slate-400 hover:text-primary transition-colors flex flex-col items-center gap-1">
-<span class="material-symbols-outlined">bar_chart</span>
-<span class="text-[9px] font-bold tracking-widest uppercase">Reports</span>
-</button>
-</div>
-</div>
+</nav>
 </body></html>

@@ -33,7 +33,12 @@
 *Goal: A genuinely useful budgeting app on one platform.*
 
 - **1A — Backend Layer** ✅ — Full schema + migrations for all entities, repository protocols + GRDB implementations, all use cases for every domain including budgeting logic, reports, import/export, and RuleEngine. All backend logic for Phase 1 is complete.
-- **1B — Core UI** — Dashboard, Accounts, Transaction list + manual entry, Categories, Tags
+- **1B — Core UI** — Design system, component library, and primary screens (Dashboard, Accounts, Transactions, Categories, New Transaction). See `ui-build-plan.md` for the detailed step-by-step build sequence.
+  - **1B-i — Design System** — Translate all design tokens (colors, fonts, spacing) from `designs/` into SwiftUI constants. App shell `NavigationSplitView` scaffold.
+  - **1B-ii — Atomic Components** — Individual UI pieces built and Xcode-previewed in isolation: `AppButton`, `AppTextField`, `SidebarNavItem`, `StatCard`, `TagChip`, `FilterPill`, `SectionHeader`.
+  - **1B-iii — Composite Components** — Assembled pieces: `TransactionRow`, `AccountCard`, `CategoryCard`, `BudgetProgressBar`, `SpendingChart` (using Swift Charts).
+  - **1B-iv — Screens + ViewModels** — One screen at a time, each with its own ViewModel that connects to existing Use Cases. Order: Dashboard → Accounts → Transactions → Categories → New Transaction.
+  - **1B-v — Navigation & Wiring** — Connect all screens into the `NavigationSplitView` shell. Sidebar selection drives content area. Deep links and modal sheets.
 - **1C — Budgeting UI** — Budget setup screens, spend tracking views, alerts, reports (spending by category, over time, budget vs actual)
 - **1D — Assets, Liabilities & Import/Export UI** — Net worth screen, asset/liability management, CSV import flow, export
 
