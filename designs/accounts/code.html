@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Pocket - Accounts</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700&amp;family=Inter:wght@400;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "primary-container": "#d8e3fb",
+                        "surface-container-highest": "#d9e4ea",
+                        "surface-dim": "#cfdce3",
+                        "background": "#f7f9fb",
+                        "on-primary": "#f6f7ff",
+                        "on-tertiary-fixed": "#373f54",
+                        "secondary-container": "#d5e3fc",
+                        "on-secondary-container": "#455367",
+                        "on-surface": "#2a3439",
+                        "primary-fixed": "#d8e3fb",
+                        "tertiary-container": "#dae2fd",
+                        "primary-fixed-dim": "#cad5ed",
+                        "on-surface-variant": "#566166",
+                        "on-secondary-fixed-variant": "#4e5c71",
+                        "secondary-fixed-dim": "#c7d5ed",
+                        "surface-variant": "#d9e4ea",
+                        "on-primary-container": "#475266",
+                        "on-background": "#2a3439",
+                        "error-dim": "#4e0309",
+                        "outline": "#717c82",
+                        "error-container": "#fe8983",
+                        "on-secondary-fixed": "#324053",
+                        "surface-container-low": "#f0f4f7",
+                        "tertiary-fixed": "#dae2fd",
+                        "inverse-surface": "#0b0f10",
+                        "inverse-on-surface": "#9a9d9f",
+                        "secondary-fixed": "#d5e3fc",
+                        "surface-container": "#e8eff3",
+                        "secondary-dim": "#465468",
+                        "tertiary-dim": "#4b5369",
+                        "on-tertiary": "#f9f8ff",
+                        "on-primary-fixed-variant": "#515c70",
+                        "surface": "#f7f9fb",
+                        "tertiary-fixed-dim": "#ccd4ee",
+                        "primary": "#545f73",
+                        "surface-tint": "#545f73",
+                        "outline-variant": "#a9b4b9",
+                        "surface-bright": "#f7f9fb",
+                        "on-error-container": "#752121",
+                        "on-tertiary-fixed-variant": "#535b71",
+                        "surface-container-high": "#e1e9ee",
+                        "surface-container-lowest": "#ffffff",
+                        "tertiary": "#575f75",
+                        "on-error": "#fff7f6",
+                        "primary-dim": "#485367",
+                        "secondary": "#526074",
+                        "error": "#9f403d",
+                        "on-primary-fixed": "#354053",
+                        "on-secondary": "#f8f8ff",
+                        "inverse-primary": "#dae6fe",
+                        "on-tertiary-container": "#4a5167"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "fontFamily": {
+                        "headline": ["Manrope"],
+                        "body": ["Inter"],
+                        "label": ["Inter"]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+            font-size: 20px;
+        }
+        body { font-family: 'Inter', sans-serif; }
+        h1, h2, h3 { font-family: 'Manrope', sans-serif; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="bg-surface text-on-surface flex h-screen overflow-hidden">
+<!-- Predicted SideNavBar -->
+<aside class="flex flex-col h-screen py-8 px-4 bg-slate-100 dark:bg-slate-900 h-full w-64 border-r-0">
+<div class="mb-12 px-2 flex items-center gap-3">
+<div class="w-8 h-8 rounded-xl bg-primary flex items-center justify-center">
+<span class="material-symbols-outlined text-white" style="font-variation-settings: 'FILL' 1;">account_balance_wallet</span>
+</div>
+<div>
+<div class="text-xl font-semibold tracking-tight text-slate-800 dark:text-slate-100">Pocket</div>
+<div class="text-[10px] tracking-widest uppercase font-bold text-slate-500">Personal Finance</div>
+</div>
+</div>
+<nav class="flex-1 space-y-1">
+<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
+<span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
+<span class="tracking-widest uppercase text-[11px] font-bold">Dashboard</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-slate-900 dark:text-white font-semibold bg-white/50 dark:bg-slate-800/50 rounded-md active:scale-[0.99] transition-transform" href="#">
+<span class="material-symbols-outlined" data-icon="account_balance">account_balance</span>
+<span class="tracking-widest uppercase text-[11px] font-bold">Accounts</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
+<span class="material-symbols-outlined" data-icon="receipt_long">receipt_long</span>
+<span class="tracking-widest uppercase text-[11px] font-bold">Transactions</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
+<span class="material-symbols-outlined" data-icon="category">category</span>
+<span class="tracking-widest uppercase text-[11px] font-bold">Categories</span>
+</a>
+<div class="pt-8 pb-4">
+<div class="px-3 text-[10px] tracking-widest uppercase font-bold text-slate-400 mb-2">Support</div>
+<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="tracking-widest uppercase text-[11px] font-bold">Settings</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2 text-slate-500 dark:text-slate-400 hover:bg-slate-200/50 dark:hover:bg-slate-800/30 transition-colors duration-200 rounded-md" href="#">
+<span class="material-symbols-outlined" data-icon="help">help</span>
+<span class="tracking-widest uppercase text-[11px] font-bold">Help</span>
+</a>
+</div>
+</nav>
+<div class="mt-auto px-2">
+<div class="flex items-center gap-3 p-2 bg-surface-container-low rounded-xl">
+<img alt="User Avatar" class="w-8 h-8 rounded-full grayscale" data-alt="Professional headshot of a person against a neutral gray background, monochromatic and high-end editorial style" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAlfG0FVOtBP4efZmbUmrLJAHe0HpcHv1-NOU-rtegWJ4dZwVnzmkubolQwdezLmsBW6D6l8lZ3bb7ID8VRQVg5qGXgGALc_eCvybDmHo7A9NoYuQ4CEa-ovUDvLL0OMrd9BFHSft1NJgBt3V_BFo540-afUag4SuT0U1V8tExeHhDmqEazDoyW6WPej5BVReCBkcRp0B7F3HFZh7ziq0deYXOruzG2n81rmpR0rUl2ufiMRG139oMkP91XpjBSOqol_HDnJzMqLXM"/>
+<div class="flex-1 min-w-0">
+<p class="text-xs font-semibold text-on-surface truncate">Julian Rossi</p>
+<p class="text-[10px] text-on-surface-variant truncate">Premium Member</p>
+</div>
+</div>
+</div>
+</aside>
+<!-- Main Canvas -->
+<main class="flex-1 flex flex-col h-screen overflow-y-auto no-scrollbar bg-background">
+<!-- Predicted TopNavBar -->
+<header class="flex items-center justify-between px-8 w-full sticky top-0 z-40 bg-white/80 dark:bg-slate-950/80 backdrop-blur-md w-full h-16 shadow-[0_4px_20px_-10px_rgba(0,0,0,0.04)]">
+<div class="flex items-center gap-6">
+<div class="relative">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" data-icon="search">search</span>
+<input class="bg-transparent border-none focus:ring-0 text-sm pl-10 w-64 placeholder-slate-400 text-slate-700 dark:text-slate-200" placeholder="Search accounts..." type="text"/>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<button class="flex items-center gap-2 px-4 py-1.5 bg-primary text-on-primary rounded-md text-sm font-medium hover:bg-primary-dim transition-all 200ms ease-in-out">
+<span class="material-symbols-outlined text-sm" data-icon="add">add</span>
+                    New Transaction
+                </button>
+<div class="w-px h-6 bg-outline-variant/20 mx-2"></div>
+<button class="text-slate-400 hover:text-slate-900 transition-colors">
+<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+</button>
+</div>
+</header>
+<!-- Content Area -->
+<div class="p-12 space-y-12">
+<!-- Entry Point Header -->
+<section>
+<label class="label-sm text-primary tracking-[0.2em] mb-2 block uppercase text-[10px] font-bold">Portfolio Overview</label>
+<div class="flex items-baseline justify-between">
+<h1 class="text-[3.5rem] font-semibold tracking-tight text-on-surface leading-tight">
+                        $248,590.12
+                    </h1>
+<div class="flex gap-2">
+<span class="px-3 py-1 bg-surface-container-high text-on-surface text-[11px] font-bold rounded-full uppercase tracking-wider">USD Total</span>
+<span class="px-3 py-1 bg-primary-container text-on-primary-container text-[11px] font-bold rounded-full uppercase tracking-wider flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'wght' 700;">trending_up</span>
+                            +2.4%
+                        </span>
+</div>
+</div>
+</section>
+<!-- Bento Account Cards Grid -->
+<section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+<!-- Account Card: Checking -->
+<div class="bg-surface-container-lowest border border-outline-variant/10 p-6 flex flex-col justify-between h-48 hover:bg-surface-container-low transition-colors duration-200 group">
+<div class="flex justify-between items-start">
+<div>
+<p class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Standard Checking</p>
+<h3 class="text-lg font-semibold text-on-surface">Chase Premier Plus</h3>
+</div>
+<span class="material-symbols-outlined text-outline-variant group-hover:text-primary transition-colors" data-icon="account_balance">account_balance</span>
+</div>
+<div class="mt-auto">
+<p class="text-2xl font-semibold text-on-surface">$12,450.00</p>
+<p class="text-[10px] text-on-surface-variant mt-1">**** 4492</p>
+</div>
+</div>
+<!-- Account Card: Savings -->
+<div class="bg-surface-container-lowest border border-outline-variant/10 p-6 flex flex-col justify-between h-48 hover:bg-surface-container-low transition-colors duration-200 group">
+<div class="flex justify-between items-start">
+<div>
+<p class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">High Yield Savings</p>
+<h3 class="text-lg font-semibold text-on-surface">Marcus by Goldman</h3>
+</div>
+<span class="material-symbols-outlined text-outline-variant group-hover:text-primary transition-colors" data-icon="savings">savings</span>
+</div>
+<div class="mt-auto">
+<p class="text-2xl font-semibold text-on-surface">$85,200.45</p>
+<p class="text-[10px] text-primary font-bold mt-1">4.50% APY</p>
+</div>
+</div>
+<!-- Account Card: Investments -->
+<div class="bg-surface-container-lowest border border-outline-variant/10 p-6 flex flex-col justify-between h-48 hover:bg-surface-container-low transition-colors duration-200 group lg:row-span-1">
+<div class="flex justify-between items-start">
+<div>
+<p class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Brokerage Account</p>
+<h3 class="text-lg font-semibold text-on-surface">Vanguard Global</h3>
+</div>
+<span class="material-symbols-outlined text-outline-variant group-hover:text-primary transition-colors" data-icon="show_chart">show_chart</span>
+</div>
+<div class="mt-auto">
+<p class="text-2xl font-semibold text-on-surface">$145,939.67</p>
+<p class="text-[10px] text-on-error-container font-bold mt-1 flex items-center gap-1">
+                            Market Closed
+                        </p>
+</div>
+</div>
+<!-- Account Card: Credit Card -->
+<div class="bg-surface-container-lowest border border-outline-variant/10 p-6 flex flex-col justify-between h-48 hover:bg-surface-container-low transition-colors duration-200 group">
+<div class="flex justify-between items-start">
+<div>
+<p class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant mb-1">Credit Card</p>
+<h3 class="text-lg font-semibold text-on-surface">Amex Platinum</h3>
+</div>
+<span class="material-symbols-outlined text-outline-variant group-hover:text-primary transition-colors" data-icon="credit_card">credit_card</span>
+</div>
+<div class="mt-auto">
+<p class="text-2xl font-semibold text-on-surface">$5,000.00</p>
+<p class="text-[10px] text-on-surface-variant mt-1">Statement Balance</p>
+</div>
+</div>
+<!-- Add New Account Action -->
+<div class="border-2 border-dashed border-outline-variant/20 p-6 flex flex-col items-center justify-center h-48 hover:bg-surface-container hover:border-primary/20 transition-all duration-200 cursor-pointer group">
+<div class="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center mb-3 group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined" data-icon="add">add</span>
+</div>
+<p class="text-[11px] font-bold uppercase tracking-widest text-on-surface-variant group-hover:text-on-surface transition-colors">Add New Account</p>
+</div>
+</section>
+<!-- Bottom Section: Asymmetric Content -->
+<section class="grid grid-cols-1 lg:grid-cols-3 gap-12">
+<!-- Recent Activity (Editorial List Style) -->
+<div class="lg:col-span-2">
+<div class="flex items-center justify-between mb-8">
+<h2 class="text-xl font-semibold text-on-surface">Recent Activity</h2>
+<button class="text-[11px] font-bold uppercase tracking-widest text-primary hover:text-primary-dim">Filter</button>
+</div>
+<div class="space-y-0">
+<!-- Activity Item -->
+<div class="py-4 border-b border-outline-variant/10 flex items-center justify-between hover:bg-surface-container-low px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 bg-surface-container-high rounded flex items-center justify-center">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="shopping_bag">shopping_bag</span>
+</div>
+<div>
+<p class="text-sm font-semibold text-on-surface">Apple Store Soho</p>
+<p class="text-[11px] text-on-surface-variant">Standard Checking • Oct 24, 2023</p>
+</div>
+</div>
+<div class="text-right">
+<p class="text-sm font-semibold text-on-surface">-$1,299.00</p>
+<p class="text-[10px] text-on-surface-variant">Electronics</p>
+</div>
+</div>
+<!-- Activity Item -->
+<div class="py-4 border-b border-outline-variant/10 flex items-center justify-between hover:bg-surface-container-low px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 bg-surface-container-high rounded flex items-center justify-center">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="coffee">coffee</span>
+</div>
+<div>
+<p class="text-sm font-semibold text-on-surface">Blue Bottle Coffee</p>
+<p class="text-[11px] text-on-surface-variant">Amex Platinum • Oct 23, 2023</p>
+</div>
+</div>
+<div class="text-right">
+<p class="text-sm font-semibold text-on-surface">-$6.50</p>
+<p class="text-[10px] text-on-surface-variant">Food &amp; Drink</p>
+</div>
+</div>
+<!-- Activity Item -->
+<div class="py-4 border-b border-outline-variant/10 flex items-center justify-between hover:bg-surface-container-low px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 bg-surface-container-high rounded flex items-center justify-center">
+<span class="material-symbols-outlined text-primary" data-icon="payments">payments</span>
+</div>
+<div>
+<p class="text-sm font-semibold text-on-surface">Dividend Reinvestment</p>
+<p class="text-[11px] text-on-surface-variant">Vanguard Global • Oct 22, 2023</p>
+</div>
+</div>
+<div class="text-right">
+<p class="text-sm font-semibold text-primary">+$45.12</p>
+<p class="text-[10px] text-on-surface-variant">Investments</p>
+</div>
+</div>
+<!-- Activity Item -->
+<div class="py-4 border-b border-outline-variant/10 flex items-center justify-between hover:bg-surface-container-low px-2 rounded-lg transition-colors">
+<div class="flex items-center gap-4">
+<div class="w-10 h-10 bg-surface-container-high rounded flex items-center justify-center">
+<span class="material-symbols-outlined text-on-surface-variant" data-icon="flight">flight</span>
+</div>
+<div>
+<p class="text-sm font-semibold text-on-surface">Delta Air Lines</p>
+<p class="text-[11px] text-on-surface-variant">Amex Platinum • Oct 20, 2023</p>
+</div>
+</div>
+<div class="text-right">
+<p class="text-sm font-semibold text-on-surface">-$432.10</p>
+<p class="text-[10px] text-on-surface-variant">Travel</p>
+</div>
+</div>
+</div>
+</div>
+<!-- Secondary Insight Card -->
+<div class="space-y-6">
+<div class="bg-surface-dim p-8 rounded-xl border border-outline-variant/5">
+<h3 class="text-sm font-semibold text-on-surface mb-4">Financial Insight</h3>
+<p class="text-xs text-on-surface-variant leading-relaxed mb-6">
+                            You've maintained a net-positive cash flow for 3 consecutive months. Consider increasing your Marcus savings allocation to maximize interest earnings.
+                        </p>
+<div class="space-y-4">
+<div class="flex justify-between items-center text-[11px]">
+<span class="text-on-surface-variant font-medium">Monthly Savings Rate</span>
+<span class="font-bold">12.4%</span>
+</div>
+<div class="w-full bg-surface-container-highest h-1 rounded-full overflow-hidden">
+<div class="bg-primary h-full w-[60%]"></div>
+</div>
+</div>
+</div>
+<div class="relative overflow-hidden h-40 rounded-xl">
+<img class="absolute inset-0 w-full h-full object-cover grayscale opacity-30" data-alt="Long exposure shot of a modern suspension bridge at dusk with city lights reflecting in the water, minimalist architectural style" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAQZZRcX1KoypmmPOyTjy7cDx_Q6hwS1o0MATT7q4x2myfdXnHjAbNHZgNGOE6FvBoO4Vhnv7qY53ErIOSL1034LABX0S6tIfH-SUYb_RpP8nCh6P1V7uzXs4Oxqq8RTVDbiSrmoobFEbeGdvl_Me7D02vcjhc1oRaKeimALhdxaWRzL8xsPrls9aBI-CeMs3dqLlL6_OFCHYvik_WxApxyt2Z84vOI9fJavZdoXnsObHaZxGBolyRco1CzIs2XC6rVJ3CaQrFhvk4"/>
+<div class="absolute inset-0 bg-primary/10 flex flex-col p-6 justify-end">
+<h4 class="text-sm font-bold text-on-surface">Planning for Retirement?</h4>
+<p class="text-[10px] text-on-surface-variant mt-1">Speak with our certified atelier consultants today.</p>
+</div>
+</div>
+</div>
+</section>
+</div>
+<!-- The "Atelier" Toolbar -->
+<div class="fixed bottom-8 left-1/2 -translate-x-1/2 flex items-center justify-center z-50">
+<div class="bg-surface-container-lowest/70 backdrop-blur-[32px] border border-outline-variant/10 px-6 py-3 rounded-full flex items-center gap-8 shadow-[0_64px_64px_-10px_rgba(42,52,57,0.04)]">
+<button class="flex flex-col items-center gap-1 group">
+<span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1;">account_balance</span>
+<span class="text-[9px] font-bold uppercase tracking-wider text-primary">Accounts</span>
+</button>
+<button class="flex flex-col items-center gap-1 group text-outline-variant hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined">analytics</span>
+<span class="text-[9px] font-bold uppercase tracking-wider">Reports</span>
+</button>
+<button class="w-10 h-10 bg-primary rounded-full flex items-center justify-center text-on-primary hover:bg-primary-dim transition-colors shadow-lg active:scale-95">
+<span class="material-symbols-outlined" data-icon="add">add</span>
+</button>
+<button class="flex flex-col items-center gap-1 group text-outline-variant hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined">payments</span>
+<span class="text-[9px] font-bold uppercase tracking-wider">Bills</span>
+</button>
+<button class="flex flex-col items-center gap-1 group text-outline-variant hover:text-on-surface transition-colors">
+<span class="material-symbols-outlined">more_horiz</span>
+<span class="text-[9px] font-bold uppercase tracking-wider">More</span>
+</button>
+</div>
+</div>
+</main>
+</body></html>

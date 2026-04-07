@@ -13,18 +13,18 @@
 
 ---
 
-## Phase 0 — Foundation & Architecture
+## Phase 0 — Foundation & Architecture ✅
 
 *Goal: Make decisions that won't need to be undone later.*
 
 - Define the core domain model (Account, Transaction, Category, Tag, Budget, Rule, Asset, Liability)
 - Choose architecture pattern: use cases + thin repositories (no service-to-service dependencies)
 - Define the service layer contract — repository protocols and use case list
-- Choose and validate the database (leaning GRDB, not yet locked in)
+- Choose and validate the database (GRDB selected)
 - Set up project structure and folder layout
 - Define coding conventions and error handling patterns
 
-**Deliverable:** A running app that can write and read a single transaction from local storage.
+**Deliverable:** ✅ Running app that writes and reads a single transaction from local SQLite storage.
 
 ---
 
@@ -32,10 +32,10 @@
 
 *Goal: A genuinely useful budgeting app on one platform.*
 
-- **1A — Data Layer:** Full schema + migrations, all CRUD via use case + repository layer, unit tests
-- **1B — Core UI:** Dashboard, accounts, transaction list + detail, manual entry, categories
-- **1C — Budgeting Logic:** Budget creation, spend tracking, rollover, alerts, reports
-- **1D — Import & Export:** CSV import/export, basic receipt image attachment
+- **1A — Backend Layer** ✅ — Full schema + migrations for all entities, repository protocols + GRDB implementations, all use cases for every domain including budgeting logic, reports, import/export, and RuleEngine. All backend logic for Phase 1 is complete.
+- **1B — Core UI** — Dashboard, Accounts, Transaction list + manual entry, Categories, Tags
+- **1C — Budgeting UI** — Budget setup screens, spend tracking views, alerts, reports (spending by category, over time, budget vs actual)
+- **1D — Assets, Liabilities & Import/Export UI** — Net worth screen, asset/liability management, CSV import flow, export
 
 **Deliverable:** A complete, usable macOS budgeting app — no server required.
 
