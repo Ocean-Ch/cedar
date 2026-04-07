@@ -18,3 +18,8 @@ build/
 # editor settings
 .vscode/
 .cursor/
+
+# SourceKit-LSP / xcode-build-server local artifacts
+.compile
+buildServer.json
+buildServer.json.bak
