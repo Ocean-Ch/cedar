@@ -9,9 +9,11 @@ import SwiftUI
 
 struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
+    var onNavigate: ((SidebarDestination) -> Void)?
 
-    init(viewModel: AccountsViewModel) {
+    init(viewModel: AccountsViewModel, onNavigate: ((SidebarDestination) -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onNavigate = onNavigate
     }
 
     var body: some View {
@@ -102,7 +104,7 @@ private extension AccountsView {
             SectionHeader(
                 title: "Recent Movement",
                 actionLabel: "View All Statement →",
-                onAction: { /* Phase 1B-v: navigate to Transactions */ }
+                onAction: { onNavigate?(.transactions) }
             )
 
             if viewModel.recentTransactions.isEmpty {

@@ -33,6 +33,20 @@ struct ContentView: View {
     @State private var selection: SidebarDestination = .dashboard
     @State private var showNewTransaction = false
 
+    @State private var dashboardViewModel: DashboardViewModel
+    @State private var accountsViewModel: AccountsViewModel
+    @State private var transactionsViewModel: TransactionsViewModel
+    @State private var categoriesViewModel: CategoriesViewModel
+    @State private var newTransactionViewModel: NewTransactionViewModel
+
+    init(container: DependencyContainer) {
+        _dashboardViewModel    = State(initialValue: DashboardViewModel(container: container))
+        _accountsViewModel     = State(initialValue: AccountsViewModel(container: container))
+        _transactionsViewModel = State(initialValue: TransactionsViewModel(container: container))
+        _categoriesViewModel   = State(initialValue: CategoriesViewModel(container: container))
+        _newTransactionViewModel = State(initialValue: NewTransactionViewModel(container: container))
+    }
+
     var body: some View {
         NavigationSplitView {
             SidebarView(selection: $selection)
@@ -59,12 +73,15 @@ struct ContentView: View {
                 }
         }
         .navigationSplitViewStyle(.balanced)
-        .sheet(isPresented: $showNewTransaction) {
-            // Placeholder — replaced in Step 1B-iv with NewTransactionView
-            Text("New Transaction")
-                .font(.appHeadline)
-                .foregroundStyle(Color.appOnSurface)
-                .frame(width: 600, height: 400)
+        .sheet(isPresented: $showNewTransaction, onDismiss: {
+            guard newTransactionViewModel.didSave else { return }
+            dashboardViewModel.load()
+            transactionsViewModel.load()
+            accountsViewModel.load()
+            categoriesViewModel.load()
+            newTransactionViewModel.reset()
+        }) {
+            NewTransactionView(viewModel: newTransactionViewModel)
         }
     }
 
@@ -72,33 +89,22 @@ struct ContentView: View {
     private func detailView(for destination: SidebarDestination) -> some View {
         switch destination {
         case .dashboard:
-            // Replaced in Step 1B-iv with DashboardView()
-            placeholderView(for: destination)
+            DashboardView(viewModel: dashboardViewModel)
         case .accounts:
-            placeholderView(for: destination)
+            AccountsView(viewModel: accountsViewModel, onNavigate: { selection = $0 })
         case .transactions:
-            placeholderView(for: destination)
+            TransactionsView(viewModel: transactionsViewModel)
         case .categories:
-            placeholderView(for: destination)
+            CategoriesView(viewModel: categoriesViewModel)
         }
-    }
-
-    private func placeholderView(for destination: SidebarDestination) -> some View {
-        VStack(spacing: AppSpacing.md) {
-            Text(destination.label)
-                .font(.appHeadline)
-                .foregroundStyle(Color.appOnSurface)
-            Text("Content coming in Step 1B-iv")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 // MARK: - Preview
 
 #Preview {
-    ContentView()
+    let db = try! AppDatabase.makeInMemory()
+    let container = DependencyContainer(db: db)
+    ContentView(container: container)
         .frame(width: 1100, height: 700)
 }

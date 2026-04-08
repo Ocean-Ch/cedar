@@ -139,6 +139,23 @@ final class NewTransactionViewModel {
     func removeTag(_ id: UUID) {
         selectedTagIds.removeAll { $0 == id }
     }
+
+    // MARK: - Reset
+
+    @MainActor
+    func reset() {
+        amountText = ""
+        isExpense = true
+        date = Date()
+        selectedAccountId = accounts.first?.id
+        merchant = ""
+        selectedCategoryId = nil
+        tagInput = ""
+        selectedTagIds = []
+        memo = ""
+        errorMessage = nil
+        didSave = false
+    }
 }
 
 // MARK: - Preview support

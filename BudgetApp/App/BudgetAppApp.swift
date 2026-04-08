@@ -4,13 +4,19 @@ import CoreText
 @main
 struct BudgetAppApp: App {
 
+    let container: DependencyContainer
+
     init() {
+        let dbURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first!.appendingPathComponent("cedar.sqlite")
+        let db = (try? AppDatabase.make(atPath: dbURL.path)) ?? (try! AppDatabase.makeInMemory())
+        container = DependencyContainer(db: db)
         registerBundleFonts()
     }
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(container: container)
         }
     }
 
