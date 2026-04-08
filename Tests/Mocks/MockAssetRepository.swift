@@ -1,5 +1,5 @@
 import Foundation
-@testable import BudgetApp
+@testable import Cedar
 
 class MockAssetRepository: AssetRepositoryProtocol {
     private(set) var saved: [Asset] = []

@@ -1,5 +1,5 @@
 import Foundation
-@testable import BudgetApp
+@testable import Cedar
 
 class MockTagRepository: TagRepositoryProtocol {
     private(set) var saved: [Tag] = []

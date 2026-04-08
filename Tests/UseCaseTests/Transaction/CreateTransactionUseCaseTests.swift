@@ -1,5 +1,5 @@
 import XCTest
-@testable import BudgetApp
+@testable import Cedar
 
 final class CreateTransactionUseCaseTests: XCTestCase {
 

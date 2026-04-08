@@ -1,5 +1,5 @@
 import Foundation
-@testable import BudgetApp
+@testable import Cedar
 
 class MockRuleRepository: RuleRepositoryProtocol {
     private(set) var saved: [Rule] = []

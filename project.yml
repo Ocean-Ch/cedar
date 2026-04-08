@@ -1,4 +1,4 @@
-name: BudgetApp
+name: Cedar
 options:
   bundleIdPrefix: com.oceanchen
   deploymentTarget:
@@ -12,22 +12,22 @@ packages:
     from: "7.0.0"
 
 targets:
-  BudgetApp:
+  Cedar:
     type: application
     platform: macOS
     sources:
-      - path: BudgetApp
+      - path: Cedar
         excludes:
           - "**/*.md"
     dependencies:
       - package: GRDB
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.BudgetApp
+        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.Cedar
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
 
-  BudgetAppTests:
+  CedarTests:
     type: bundle.unit-test
     platform: macOS
     sources:
@@ -35,10 +35,10 @@ targets:
         excludes:
           - "**/*.md"
     dependencies:
-      - target: BudgetApp
+      - target: Cedar
       - package: GRDB
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.BudgetAppTests
+        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.CedarTests
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES

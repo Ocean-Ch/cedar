@@ -2,7 +2,7 @@ import SwiftUI
 import CoreText
 
 @main
-struct BudgetAppApp: App {
+struct CedarApp: App {
 
     let container: DependencyContainer
 

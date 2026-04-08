@@ -7,7 +7,7 @@ import SwiftUI
 // Sans  (Inter)              → utility, precision:  title + body + label tokens
 //
 // Custom fonts must be registered in Info.plist under UIAppFonts (macOS: ATSApplicationFontsPath
-// or individual font keys). Font files live in BudgetApp/Resources/Fonts/.
+// or individual font keys). Font files live in Cedar/Resources/Fonts/.
 // If the custom font is not found at runtime, .system falls back automatically.
 
 // MARK: Font name constants

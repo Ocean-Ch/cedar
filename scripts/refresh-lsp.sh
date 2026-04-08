@@ -14,8 +14,8 @@ if ! command -v xcode-build-server >/dev/null 2>&1; then
   exit 1
 fi
 
-PROJECT_PATH="${1:-BudgetApp.xcodeproj}"
-SCHEME="${2:-BudgetApp}"
+PROJECT_PATH="${1:-Cedar.xcodeproj}"
+SCHEME="${2:-Cedar}"
 CONFIGURATION="${3:-Debug}"
 DESTINATION="${4:-platform=macOS}"
 
@@ -26,7 +26,7 @@ if [[ ! -d "$PROJECT_PATH" ]]; then
 fi
 
 echo "==> Building $PROJECT_PATH (scheme: $SCHEME, config: $CONFIGURATION)"
-BUILD_LOG="$(mktemp -t budgetapp-xcodebuild.XXXXXX.log)"
+BUILD_LOG="$(mktemp -t cedar-xcodebuild.XXXXXX.log)"
 cleanup() {
   rm -f "$BUILD_LOG"
 }
