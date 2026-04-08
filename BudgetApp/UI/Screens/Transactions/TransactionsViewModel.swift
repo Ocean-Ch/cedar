@@ -1,0 +1,166 @@
+import SwiftUI
+
+// MARK: - TransactionsViewModel
+// Owns GetTransactionsUseCase with filter/pagination support.
+// Net outflow and total deposits are derived locally from the full transaction set.
+
+@Observable
+final class TransactionsViewModel {
+
+    // MARK: - State
+
+    var transactions: [Transaction] = []
+    var allTransactions: [Transaction] = []   // unfiltered — used for stat cards
+    var categoryMap: [UUID: Category] = [:]
+    var accountMap: [UUID: Account] = [:]
+    var isLoading = false
+    var errorMessage: String? = nil
+
+    // MARK: - Filter state
+
+    var filterInterval: DateInterval? = nil
+    var filterCategoryId: UUID? = nil
+    var filterTagId: UUID? = nil
+
+    var isDateFilterActive: Bool { filterInterval != nil }
+    var isCategoryFilterActive: Bool { filterCategoryId != nil }
+    var isTagFilterActive: Bool { filterTagId != nil }
+
+    // MARK: - Pagination
+
+    private let pageSize = 20
+    var loadedCount = 20
+
+    var displayedTransactions: [Transaction] {
+        Array(transactions.prefix(loadedCount))
+    }
+
+    var hasMore: Bool { loadedCount < transactions.count }
+    var totalCount: Int { transactions.count }
+
+    // MARK: - Summary stats (derived from full unfiltered set)
+
+    var netOutflow: String {
+        let total = allTransactions
+            .filter { $0.amount < 0 }
+            .reduce(Decimal(0)) { $0 + $1.amount }
+        return NSDecimalNumber(decimal: abs(total)).doubleValue
+            .formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
+
+    var totalDeposits: String {
+        let total = allTransactions
+            .filter { $0.amount > 0 }
+            .reduce(Decimal(0)) { $0 + $1.amount }
+        return NSDecimalNumber(decimal: total).doubleValue
+            .formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
+
+    // MARK: - Use Cases
+
+    private let getTransactionsUseCase: GetTransactionsUseCase
+    private let getCategoriesUseCase: GetCategoriesUseCase
+    private let getAccountsUseCase: GetAccountsUseCase
+
+    // MARK: - Init
+
+    init(container: DependencyContainer) {
+        self.getTransactionsUseCase = container.getTransactions
+        self.getCategoriesUseCase = container.getCategories
+        self.getAccountsUseCase = container.getAccounts
+    }
+
+    // MARK: - Load
+
+    @MainActor
+    func load() {
+        isLoading = true
+        errorMessage = nil
+        do {
+            try loadTransactions()
+            try loadCategories()
+            try loadAccounts()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        isLoading = false
+    }
+
+    @MainActor
+    func loadMore() {
+        loadedCount += pageSize
+    }
+
+    // MARK: - Private helpers
+
+    @MainActor
+    private func loadTransactions() throws {
+        allTransactions = try getTransactionsUseCase.execute(filter: TransactionFilter())
+        let filter = TransactionFilter(
+            categoryId: filterCategoryId,
+            tagId: filterTagId,
+            interval: filterInterval
+        )
+        transactions = try getTransactionsUseCase.execute(filter: filter)
+        loadedCount = pageSize
+    }
+
+    @MainActor
+    private func loadCategories() throws {
+        let cats = try getCategoriesUseCase.execute(.init(includeSystem: false, parentId: nil))
+        categoryMap = Dictionary(uniqueKeysWithValues: cats.map { ($0.id, $0) })
+    }
+
+    @MainActor
+    private func loadAccounts() throws {
+        let accs = try getAccountsUseCase.execute()
+        accountMap = Dictionary(uniqueKeysWithValues: accs.map { ($0.id, $0) })
+    }
+}
+
+// MARK: - Preview support
+
+extension TransactionsViewModel {
+    static var preview: TransactionsViewModel {
+        let db = try! AppDatabase.makeInMemory()
+        let container = DependencyContainer(db: db)
+        let vm = TransactionsViewModel(container: container)
+
+        let now = Date()
+        let calendar = Calendar.current
+        let mockTxns: [Transaction] = [
+            Transaction(
+                id: UUID(), createdAt: now, accountId: UUID(), amount: -124.50,
+                date: calendar.date(byAdding: .day, value: -1, to: now)!,
+                merchant: "Artisan Botany Supplies", note: nil, categoryId: nil,
+                receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
+                transferPairId: nil, isPending: false
+            ),
+            Transaction(
+                id: UUID(), createdAt: now, accountId: UUID(), amount: 3204.00,
+                date: calendar.date(byAdding: .day, value: -3, to: now)!,
+                merchant: "Dividend Payment: CEDR", note: nil, categoryId: nil,
+                receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
+                transferPairId: nil, isPending: false
+            ),
+            Transaction(
+                id: UUID(), createdAt: now, accountId: UUID(), amount: -2410.00,
+                date: calendar.date(byAdding: .day, value: -5, to: now)!,
+                merchant: "Cedarwood Property Tax", note: nil, categoryId: nil,
+                receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
+                transferPairId: nil, isPending: false
+            ),
+            Transaction(
+                id: UUID(), createdAt: now, accountId: UUID(), amount: -89.00,
+                date: calendar.date(byAdding: .day, value: -7, to: now)!,
+                merchant: "Hudson Coffee Roasters", note: nil, categoryId: nil,
+                receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
+                transferPairId: nil, isPending: false
+            ),
+        ]
+        vm.transactions = mockTxns
+        vm.allTransactions = mockTxns
+        vm.loadedCount = 20
+        return vm
+    }
+}
