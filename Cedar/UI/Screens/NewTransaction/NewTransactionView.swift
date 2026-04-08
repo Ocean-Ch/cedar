@@ -21,6 +21,7 @@ struct NewTransactionView: View {
                 .overlay(Color.appOutlineVariant.opacity(0.15))
             receiptPanel
         }
+        .frame(minWidth: 1040, minHeight: 720)
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .onChange(of: viewModel.didSave) { _, saved in
@@ -285,7 +286,7 @@ private extension NewTransactionView {
                 .frame(maxHeight: .infinity)
         }
         .padding(AppSpacing.xl)
-        .frame(width: 280)
+        .frame(width: 380)
     }
 
     var receiptDropArea: some View {

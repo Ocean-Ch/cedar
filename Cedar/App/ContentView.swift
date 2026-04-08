@@ -82,6 +82,9 @@ struct ContentView: View {
             newTransactionViewModel.reset()
         }) {
             NewTransactionView(viewModel: newTransactionViewModel)
+                // Keep the modal aligned with the design reference instead of
+                // collapsing to a fitted width on macOS.
+                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
         }
     }
 

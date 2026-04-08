@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&amp;family=Inter:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-tint": "#496455",
+                        "primary": "#173124",
+                        "on-background": "#1c1c19",
+                        "primary-container": "#2d4739",
+                        "primary-fixed-dim": "#b0cdbb",
+                        "on-primary-fixed-variant": "#324c3e",
+                        "inverse-on-surface": "#f3f0eb",
+                        "surface-container-high": "#ebe8e3",
+                        "on-surface-variant": "#424844",
+                        "on-tertiary-container": "#a0b3a4",
+                        "on-error": "#ffffff",
+                        "inverse-primary": "#b0cdbb",
+                        "surface-container-lowest": "#ffffff",
+                        "on-tertiary": "#ffffff",
+                        "on-primary-container": "#98b5a3",
+                        "tertiary": "#1f3025",
+                        "error-container": "#ffdad6",
+                        "on-primary": "#ffffff",
+                        "error": "#ba1a1a",
+                        "secondary-fixed-dim": "#e7bdb1",
+                        "secondary-fixed": "#ffdbd0",
+                        "surface-dim": "#dcdad5",
+                        "outline-variant": "#c2c8c2",
+                        "primary-fixed": "#ccead6",
+                        "surface": "#fcf9f4",
+                        "surface-container-low": "#f6f3ee",
+                        "inverse-surface": "#31302d",
+                        "tertiary-fixed-dim": "#b7cbbc",
+                        "secondary-container": "#fed3c7",
+                        "on-tertiary-fixed": "#0e1f15",
+                        "on-secondary": "#ffffff",
+                        "surface-container-highest": "#e5e2dd",
+                        "secondary": "#77574d",
+                        "on-tertiary-fixed-variant": "#394b3f",
+                        "on-secondary-fixed-variant": "#5d4037",
+                        "on-error-container": "#93000a",
+                        "outline": "#727973",
+                        "tertiary-container": "#34463a",
+                        "on-surface": "#1c1c19",
+                        "surface-container": "#f0ede8",
+                        "surface-bright": "#fcf9f4",
+                        "tertiary-fixed": "#d3e8d7",
+                        "on-primary-fixed": "#062014",
+                        "background": "#fcf9f4",
+                        "surface-variant": "#e5e2dd",
+                        "on-secondary-fixed": "#2c160e",
+                        "on-secondary-container": "#795950"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.125rem",
+                        "lg": "0.25rem",
+                        "xl": "0.5rem",
+                        "full": "0.75rem"
+                    },
+                    "fontFamily": {
+                        "headline": ["Cormorant Garamond", "serif"],
+                        "body": ["Inter", "sans-serif"],
+                        "label": ["Inter", "sans-serif"]
+                    }
+                },
+            },
+        }
+    </script>
+<style>.material-symbols-outlined {
+    font-variation-settings: "FILL" 0, "wght" 300, "GRAD" 0, "opsz" 24;
+    vertical-align: middle
+    }
+.grain-texture {
+    background-image: url(https://lh3.googleusercontent.com/aida-public/AB6AXuCm0nobjQNUDSMEe3pYNBW0TzsvEaQlxmd2AXZ0uPvhj66h7Gkqn_N7CVdkY953CikIRaFRwZJGPhG0j2ptdocYfocsRmjc9jnvjfuxmtp30laFhtODb9YuZP-6H7qZ0bCC4tKokl9tabeIqxUOiKEwdf1KX3s5ZNDrXkONowgURbYPRvCgIgkVUzegTKDvgZMtVjkNH9Kh5TXwTTIQNJoaWQCIyh9KE9Hhv91jzm806qpMgMf8ArCrmi4RHLgsYHsqjEcxYNVkS-M);
+    opacity: 0.03
+    }</style>
+</head>
+<body class="bg-surface text-on-surface font-body overflow-hidden">
+<!-- Main Shell -->
+<div class="flex h-screen w-full relative">
+<!-- SideNavBar (Authority: JSON) -->
+<aside class="flex flex-col h-full py-8 px-6 h-screen w-64 bg-[#fcf9f4] dark:bg-[#121212] z-10 shrink-0">
+<div class="mb-10">
+<span class="font-serif text-2xl italic text-[#173124] dark:text-[#fcf9f4]">Cedar</span>
+<p class="text-[10px] uppercase tracking-widest text-on-surface-variant/60 font-medium mt-1">The Living Ledger</p>
+</div>
+<nav class="flex-1 space-y-4">
+<!-- Dashboard -->
+<a class="flex items-center gap-3 py-2 text-[#2d4739]/60 dark:text-[#fcf9f4]/50 pl-4 hover:bg-[#f2eee6] dark:hover:bg-[#2d4739]/20 transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
+<span class="text-sm font-medium">Dashboard</span>
+</a>
+<!-- Accounts (Active) -->
+<a class="flex items-center gap-3 py-2 text-[#173124] dark:text-[#fcf9f4] font-semibold border-l-2 border-[#173124] dark:border-[#98b5a3] pl-4 transition-opacity duration-300" href="#">
+<span class="material-symbols-outlined" data-icon="account_balance">account_balance</span>
+<span class="text-sm font-medium">Accounts</span>
+</a>
+<!-- Transactions -->
+<a class="flex items-center gap-3 py-2 text-[#2d4739]/60 dark:text-[#fcf9f4]/50 pl-4 hover:bg-[#f2eee6] dark:hover:bg-[#2d4739]/20 transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="receipt_long">receipt_long</span>
+<span class="text-sm font-medium">Transactions</span>
+</a>
+<!-- Categories -->
+<a class="flex items-center gap-3 py-2 text-[#2d4739]/60 dark:text-[#fcf9f4]/50 pl-4 hover:bg-[#f2eee6] dark:hover:bg-[#2d4739]/20 transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="category">category</span>
+<span class="text-sm font-medium">Categories</span>
+</a>
+</nav>
+<button class="mb-8 w-full py-3 bg-primary text-white rounded-xl text-xs font-semibold tracking-wide hover:opacity-90 transition-all shadow-sm">
+                New Entry
+            </button>
+<div class="pt-6 border-t border-outline-variant/10 space-y-4">
+<a class="flex items-center gap-3 py-2 text-[#2d4739]/60 dark:text-[#fcf9f4]/50 pl-4 hover:bg-[#f2eee6] transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+<span class="text-sm font-medium">Settings</span>
+</a>
+<a class="flex items-center gap-3 py-2 text-[#2d4739]/60 dark:text-[#fcf9f4]/50 pl-4 hover:bg-[#f2eee6] transition-colors" href="#">
+<span class="material-symbols-outlined" data-icon="help_outline">help_outline</span>
+<span class="text-sm font-medium">Support</span>
+</a>
+</div>
+</aside>
+<!-- Main Content Area (Blurred Background Context) -->
+<main class="flex-1 overflow-hidden relative bg-surface-container-low flex flex-col">
+<!-- TopNavBar (Authority: JSON) -->
+<header class="flex justify-between items-center w-full h-16 px-8 sticky top-0 z-50 bg-[#fcf9f4]/80 dark:bg-[#121212]/80 backdrop-blur-xl shadow-[0_4px_30px_rgba(23,49,36,0.05)]">
+<div class="flex items-center gap-4">
+<span class="material-symbols-outlined text-[#173124]" data-icon="search">search</span>
+<span class="text-sm text-on-surface-variant font-body">Search accounts or entries...</span>
+</div>
+<div class="flex items-center gap-6">
+<button class="bg-primary text-white px-5 py-2 rounded-lg text-xs font-medium hover:scale-95 duration-200">
+                        New Transaction
+                    </button>
+<span class="material-symbols-outlined text-[#173124] cursor-pointer" data-icon="notifications">notifications</span>
+<span class="material-symbols-outlined text-[#173124] cursor-pointer" data-icon="account_circle">account_circle</span>
+</div>
+</header>
+<!-- Background Content Visualization -->
+<div class="p-12 opacity-30 grayscale pointer-events-none">
+<div class="grid grid-cols-3 gap-8">
+<div class="col-span-2 space-y-8">
+<div class="h-64 bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/20"></div>
+<div class="h-96 bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/20"></div>
+</div>
+<div class="space-y-8">
+<div class="h-48 bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/20"></div>
+<div class="h-48 bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/20"></div>
+</div>
+</div>
+</div>
+<!-- Modal Overlay (Task: New Account Form) -->
+<div class="absolute inset-0 z-[60] flex items-center justify-center p-6 bg-primary/10 backdrop-blur-sm">
+<div class="w-full max-w-lg bg-surface-container-lowest rounded-xl shadow-2xl relative overflow-hidden flex flex-col min-h-[550px]">
+<!-- Subtle Decorative Background Texture -->
+<div class="absolute inset-0 grain-texture pointer-events-none"></div>
+<!-- Left Column (Visual/Editorial) -->
+<!-- Right Column (Form) -->
+<div class="flex-1 p-10 md:p-12 z-10 flex flex-col">
+<div class="flex justify-between items-start mb-10">
+<h1 class="font-headline text-4xl text-primary font-light">New Account</h1>
+<button class="text-outline hover:text-primary transition-colors">
+<span class="material-symbols-outlined" data-icon="close">close</span>
+</button>
+</div>
+<form class="space-y-8 flex-1">
+<!-- Account Name -->
+<div class="group">
+<label class="block text-[10px] uppercase tracking-widest text-outline font-bold mb-2 group-focus-within:text-primary transition-colors">Account Name</label>
+<input class="w-full bg-transparent border-b border-outline-variant py-3 focus:outline-none focus:border-primary text-on-surface font-body transition-all placeholder:text-outline-variant/60" placeholder="e.g. Personal Checking" type="text"/>
+</div>
+<!-- Account Type & Currency Row -->
+<div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+<div class="group">
+<label class="block text-[10px] uppercase tracking-widest text-outline font-bold mb-2">Account Type</label>
+<div class="relative">
+<select class="w-full bg-transparent border-b border-outline-variant py-3 focus:outline-none focus:border-primary text-on-surface font-body appearance-none cursor-pointer">
+<option>Checking</option>
+<option>Savings</option>
+<option>Investment</option>
+<option>Credit Card</option>
+<option>Cash</option>
+</select>
+<span class="material-symbols-outlined absolute right-0 bottom-3 text-outline pointer-events-none" data-icon="expand_more">expand_more</span>
+</div>
+</div>
+<div class="group">
+<label class="block text-[10px] uppercase tracking-widest text-outline font-bold mb-2">Currency</label>
+<div class="relative">
+<select class="w-full bg-transparent border-b border-outline-variant py-3 focus:outline-none focus:border-primary text-on-surface font-body appearance-none cursor-pointer">
+<option>USD — Dollar</option>
+<option>EUR — Euro</option>
+<option>GBP — Pound</option>
+<option>JPY — Yen</option>
+</select>
+<span class="material-symbols-outlined absolute right-0 bottom-3 text-outline pointer-events-none" data-icon="unfold_more">unfold_more</span>
+</div>
+</div>
+</div>
+<!-- Initial Balance -->
+<div class="bg-surface-container-low p-6 rounded-lg group transition-all hover:bg-surface-container-high">
+<label class="block text-[10px] uppercase tracking-widest text-outline font-bold mb-4">Initial Balance</label>
+<div class="flex items-baseline gap-2">
+<span class="font-headline text-3xl text-primary-container font-light select-none">$</span>
+<input class="w-full bg-transparent border-none p-0 focus:ring-0 font-headline text-5xl text-primary font-light placeholder:text-outline-variant/30" step="0.01" type="number" value="0.00"/>
+</div>
+<p class="text-[10px] text-outline mt-3 flex items-center gap-1 italic">
+<span class="material-symbols-outlined text-[14px]" data-icon="info">info</span>
+                                    This balance will be recorded as of today's date.
+                                </p>
+</div>
+<!-- Actions -->
+<div class="pt-8 flex items-center justify-end gap-6">
+<button class="text-sm font-medium text-outline hover:text-on-surface transition-colors px-4 py-2" type="button">
+                                    Cancel
+                                </button>
+<button class="relative group overflow-hidden bg-gradient-to-br from-primary to-primary-container text-on-primary px-8 py-3.5 rounded-lg shadow-lg hover:shadow-xl transition-all active:scale-95" type="submit">
+<span class="relative z-10 text-sm font-semibold tracking-wide">Save Account</span>
+<div class="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+</button>
+</div>
+</form>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Tapered Branch Divider (Visual Element from Design System) -->
+<div class="fixed bottom-0 left-0 w-full flex justify-center pointer-events-none">
+<div class="w-full max-w-4xl h-[1px] bg-gradient-to-r from-transparent via-secondary-fixed-dim to-transparent opacity-20"></div>
+</div>
+</body></html>
