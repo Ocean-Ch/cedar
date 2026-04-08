@@ -1,0 +1,146 @@
+import SwiftUI
+
+// MARK: - AccountCard
+// Displays an account with type tag, masked number, balance, and budget usage bar.
+// Pass nil for `account` to render the add-new variant (dashed border, centered +).
+
+struct AccountCard: View {
+    let account: Account?
+
+    // Spend context provided by ViewModel — optional; bar hidden if nil.
+    var budgetUsed: Double? = nil
+    var budgetTotal: Double? = nil
+
+    var body: some View {
+        if let account {
+            filledCard(account)
+        } else {
+            addNewCard
+        }
+    }
+
+    // MARK: Filled card
+
+    private func filledCard(_ account: Account) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            // Type tag row
+            HStack {
+                accountTypeIcon(account.type)
+                Spacer()
+                Text(account.type.displayTag)
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+
+            // Balance
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text(account.name)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+
+                Text(account.balance.formatted(.currency(code: account.currency)))
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appOnSurface)
+            }
+
+            // Budget usage bar + label
+            if let used = budgetUsed, let total = budgetTotal, total > 0 {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    BudgetProgressBar(spent: used, total: total)
+
+                    let pct = Int((used / total) * 100)
+                    Text("\(pct)% of monthly budget")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            }
+        }
+        .padding(AppSpacing.md)
+        .background(Color.appSurfaceContainerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+    }
+
+    // MARK: Add-new card
+
+    private var addNewCard: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: AppRadius.xl)
+                .stroke(
+                    Color.appOutlineVariant.opacity(0.3),
+                    style: StrokeStyle(lineWidth: 1, dash: [6, 4])
+                )
+
+            VStack(spacing: AppSpacing.sm) {
+                Image(systemName: "plus")
+                    .imageScale(.large)
+                    .fontWeight(.thin)
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
+                Text("Add Account")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
+            }
+        }
+        .frame(minHeight: 160)
+    }
+
+    // MARK: Helpers
+
+    private func accountTypeIcon(_ type: AccountType) -> some View {
+        Image(systemName: type.sfSymbol)
+            .imageScale(.small)
+            .fontWeight(.thin)
+            .foregroundStyle(Color.appOnSurfaceVariant)
+    }
+}
+
+// MARK: - AccountType display helpers
+
+extension AccountType {
+    var displayTag: String {
+        switch self {
+        case .chequing:  "DAILY"
+        case .savings:   "GROWTH"
+        case .investment:"MARKET"
+        case .credit:    "CREDIT"
+        case .cash:      "CASH"
+        }
+    }
+
+    var sfSymbol: String {
+        switch self {
+        case .chequing:   "building.columns"
+        case .savings:    "leaf"
+        case .investment: "chart.line.uptrend.xyaxis"
+        case .credit:     "creditcard"
+        case .cash:       "banknote"
+        }
+    }
+}
+
+// MARK: - Preview
+
+#Preview("AccountCard") {
+    HStack(spacing: AppSpacing.md) {
+        AccountCard(
+            account: Account(id: UUID(), createdAt: .now, name: "Premier Checking",
+                             type: .chequing, currency: "USD", balance: 42850.00),
+            budgetUsed: 27000,
+            budgetTotal: 42000
+        )
+        AccountCard(
+            account: Account(id: UUID(), createdAt: .now, name: "High-Yield Reserve",
+                             type: .savings, currency: "USD", balance: 215400.12),
+            budgetUsed: nil,
+            budgetTotal: nil
+        )
+        AccountCard(
+            account: Account(id: UUID(), createdAt: .now, name: "Capital Brokerage",
+                             type: .investment, currency: "USD", balance: 1026252.30),
+            budgetUsed: nil,
+            budgetTotal: nil
+        )
+        AccountCard(account: nil)
+    }
+    .padding(AppSpacing.xl)
+    .background(Color.appSurface)
+}
