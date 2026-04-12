@@ -20,6 +20,10 @@ final class CategoriesViewModel {
     var categoryRows: [CategoryBudgetRow] = []
     var treeRingSlices: [TreeRingSlice] = []
     var totalSpendFormatted: String = "$0"
+    /// 0–100 composite budget health. Nil when no budgeted categories exist yet.
+    var healthScore: Int? = nil
+    /// Month-over-month spend change. Nil until historical comparison data is available (Phase 5).
+    var growthIndex: Double? = nil
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -79,6 +83,19 @@ final class CategoriesViewModel {
                 )
             }
         }
+
+        healthScore = computeHealthScore(from: budgetSummaries)
+    }
+
+    // Scores 0–100: how much of the total budget remains unspent.
+    // Returns nil when there are no budgeted categories to score against.
+    private func computeHealthScore(from summaries: [GetBudgetSummaryUseCase.Output]) -> Int? {
+        let budgeted = summaries.reduce(Decimal(0)) { $0 + $1.budget.amount }
+        guard budgeted > 0 else { return nil }
+        let spent = summaries.reduce(Decimal(0)) { $0 + $1.spent }
+        let remaining = budgeted > spent ? budgeted - spent : Decimal(0)
+        let ratio = NSDecimalNumber(decimal: remaining / budgeted).doubleValue
+        return Int((ratio * 100).rounded())
     }
 
     @MainActor
@@ -149,6 +166,8 @@ extension CategoriesViewModel {
             TreeRingSlice(label: "Transport",  value: 450,  color: .appPrimaryFixed),
         ]
         vm.totalSpendFormatted = "$2,890"
+        vm.healthScore = 74
+        // growthIndex left nil — requires historical data (Phase 5)
         return vm
     }
 }

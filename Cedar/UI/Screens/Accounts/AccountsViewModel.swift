@@ -2,7 +2,6 @@ import SwiftUI
 
 // MARK: - AccountsViewModel
 // Owns use cases for net worth, accounts, recent transactions, and category lookups.
-// Asset allocation percentages are computed from account type ratios.
 
 @Observable
 final class AccountsViewModel {
@@ -19,6 +18,10 @@ final class AccountsViewModel {
     var isLoading = false
     var errorMessage: String? = nil
 
+    var hasAccounts: Bool {
+        !accounts.isEmpty
+    }
+
     var netWorthFormatted: String {
         let value = NSDecimalNumber(decimal: abs(netWorth)).doubleValue
         return value.formatted(.currency(code: "USD").precision(.fractionLength(0)))
@@ -28,25 +31,9 @@ final class AccountsViewModel {
         Date().formatted(.dateTime.month(.wide).day().year())
     }
 
-    // MARK: - Asset Allocation (derived from account balances by type)
-
-    var equitiesPercent: Double {
-        allocationPercent(for: [.investment])
-    }
-
-    var fixedIncomePercent: Double {
-        allocationPercent(for: [.savings])
-    }
-
-    var liquidityPercent: Double {
-        allocationPercent(for: [.chequing, .cash])
-    }
-
-    private func allocationPercent(for types: [AccountType]) -> Double {
-        let total = accounts.reduce(Decimal(0)) { $0 + max($1.balance, 0) }
-        guard total > 0 else { return 0 }
-        let sub = accounts.filter { types.contains($0.type) }.reduce(Decimal(0)) { $0 + max($1.balance, 0) }
-        return NSDecimalNumber(decimal: sub / total).doubleValue
+    var growthForecastLabel: String {
+        guard hasAccounts else { return "Dormant" }
+        return "Conservative"
     }
 
     // MARK: - Use Cases
@@ -116,7 +103,7 @@ final class AccountsViewModel {
     func relativeTimestamp(for transaction: Transaction) -> String {
         let calendar = Calendar.current
         if calendar.isDateInToday(transaction.date) {
-            return "Today"
+            return "Today, \(transaction.date.formatted(.dateTime.hour().minute()))"
         } else if calendar.isDateInYesterday(transaction.date) {
             return "Yesterday"
         } else {
@@ -172,6 +159,20 @@ extension AccountsViewModel {
                 transferPairId: nil, isPending: false
             ),
         ]
+        return vm
+    }
+
+    static var emptyPreview: AccountsViewModel {
+        let db = try! AppDatabase.makeInMemory()
+        let container = DependencyContainer(db: db)
+        let vm = AccountsViewModel(container: container)
+        vm.netWorth = 0
+        vm.netWorthDelta = ""
+        vm.isDeltaPositive = true
+        vm.accounts = []
+        vm.accountMap = [:]
+        vm.recentTransactions = []
+        vm.categoryMap = [:]
         return vm
     }
 }

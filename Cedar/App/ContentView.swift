@@ -32,12 +32,14 @@ enum SidebarDestination: String, CaseIterable, Hashable {
 struct ContentView: View {
     @State private var selection: SidebarDestination = .dashboard
     @State private var showNewTransaction = false
+    @State private var showNewAccount = false
 
     @State private var dashboardViewModel: DashboardViewModel
     @State private var accountsViewModel: AccountsViewModel
     @State private var transactionsViewModel: TransactionsViewModel
     @State private var categoriesViewModel: CategoriesViewModel
     @State private var newTransactionViewModel: NewTransactionViewModel
+    @State private var newAccountViewModel: NewAccountViewModel
 
     init(container: DependencyContainer) {
         _dashboardViewModel    = State(initialValue: DashboardViewModel(container: container))
@@ -45,6 +47,7 @@ struct ContentView: View {
         _transactionsViewModel = State(initialValue: TransactionsViewModel(container: container))
         _categoriesViewModel   = State(initialValue: CategoriesViewModel(container: container))
         _newTransactionViewModel = State(initialValue: NewTransactionViewModel(container: container))
+        _newAccountViewModel = State(initialValue: NewAccountViewModel(container: container))
     }
 
     var body: some View {
@@ -86,6 +89,14 @@ struct ContentView: View {
                 // collapsing to a fitted width on macOS.
                 .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
         }
+        .sheet(isPresented: $showNewAccount, onDismiss: {
+            guard newAccountViewModel.didSave else { return }
+            accountsViewModel.load()
+            dashboardViewModel.load()
+            newAccountViewModel.reset()
+        }) {
+            NewAccountView(viewModel: newAccountViewModel)
+        }
     }
 
     @ViewBuilder
@@ -94,7 +105,11 @@ struct ContentView: View {
         case .dashboard:
             DashboardView(viewModel: dashboardViewModel)
         case .accounts:
-            AccountsView(viewModel: accountsViewModel, onNavigate: { selection = $0 })
+            AccountsView(
+                viewModel: accountsViewModel,
+                onNavigate: { selection = $0 },
+                onAddAccount: { showNewAccount = true }
+            )
         case .transactions:
             TransactionsView(viewModel: transactionsViewModel)
         case .categories:

@@ -4,9 +4,9 @@ import SwiftUI
 // Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
 // Layout (top to bottom):
 //   1. "Monthly Growth" serif headline
-//   2. Hero two-column: TreeRingChart (left ~40%) | editorial copy + stats (right ~60%)
-//   3. "Allocation Ledger" section: SectionHeader + 3-column grid of CategoryCards
-//   4. "Growth Archetype" full-width dark panel
+//   2. Hero two-column: TreeRingChart (left, fixed) | stats (right)
+//   3. Tapered branch divider
+//   4. "Allocation Ledger" section: serif header + current period + 3-column grid of CategoryCards
 
 struct CategoriesView: View {
     @State private var viewModel: CategoriesViewModel
@@ -20,8 +20,8 @@ struct CategoriesView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 headerSection
                 heroSection
+                taperedDivider
                 allocationLedgerSection
-                growthArchetypePanel
             }
             .padding(AppSpacing.xl)
         }
@@ -44,61 +44,94 @@ private extension CategoriesView {
 
 private extension CategoriesView {
     var heroSection: some View {
-        HStack(alignment: .top, spacing: AppSpacing.xl) {
-            // Left: TreeRingChart (~40%)
+        HStack(alignment: .center, spacing: AppSpacing.xxl) {
+            // Left: TreeRingChart (fixed size so GeometryReader resolves correctly)
             TreeRingChart(
                 slices: viewModel.treeRingSlices,
                 centerLabel: viewModel.totalSpendFormatted
             )
-            .frame(height: 280)
-            .frame(maxWidth: .infinity)
+            .frame(width: 260, height: 260)
 
-            // Right: editorial copy + health stats (~60%)
-            VStack(alignment: .leading, spacing: AppSpacing.md) {
-                Text("Your financial forest is deepening.")
-                    .font(.appHeadlineItalic)
-                    .foregroundStyle(Color.appOnSurface)
+            // Right: health & growth stats
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                heroStat(
+                    label: "Health Score",
+                    value: viewModel.healthScore.map { "\($0)" },
+                    suffix: "/100"
+                )
+                heroStat(
+                    label: "Growth Index",
+                    value: viewModel.growthIndex.map { $0 >= 0 ? "+\($0)%" : "\($0)%" },
+                    suffix: nil
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
 
-                Text("Each category represents a deliberate allocation — a branch in your wealth structure. The rings reflect your spending patterns this month, revealing where your resources flow and where growth opportunities remain.")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                HStack(spacing: AppSpacing.xl) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Health Score")
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appOnSurfaceVariant)
-                        Text("82")
-                            .font(.appTitle)
-                            .foregroundStyle(Color.appOnSurface)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Growth Index")
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appOnSurfaceVariant)
-                        Text("+4.2%")
-                            .font(.appTitle)
-                            .foregroundStyle(Color.appPrimary)
-                    }
+    // value: nil → shows an em dash placeholder
+    // suffix: shown only when value is non-nil
+    func heroStat(label: String, value: String?, suffix: String?) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value ?? "—")
+                    .font(.appHeadline)
+                    .foregroundStyle(value != nil ? Color.appPrimary : Color.appOutlineVariant)
+                if let suffix, value != nil {
+                    Text(suffix)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .layoutPriority(1)
         }
+    }
+}
+
+// MARK: - Tapered Divider
+
+private extension CategoriesView {
+    var taperedDivider: some View {
+        Rectangle()
+            .fill(LinearGradient(
+                colors: [.clear, Color.appTertiaryFixedDim, .clear],
+                startPoint: .leading,
+                endPoint: .trailing
+            ))
+            .frame(height: 1)
     }
 }
 
 // MARK: - Allocation Ledger
 
 private extension CategoriesView {
+    var currentPeriodLabel: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMMM yyyy"
+        return formatter.string(from: Date()).uppercased()
+    }
+
     var allocationLedgerSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            SectionHeader(
-                title: "Allocation Ledger",
-                actionLabel: "Manage Budget →",
-                onAction: { /* Phase 1B-v */ }
-            )
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text("Allocation Ledger")
+                        .font(.appHeadlineSm)
+                        .foregroundStyle(Color.appOnSurface)
+                    Text("Current Period: \(currentPeriodLabel)")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+                Spacer()
+                Button { /* Phase 1B-v */ } label: {
+                    Text("Manage Budget →")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appPrimary)
+                }
+                .buttonStyle(.plain)
+            }
 
             let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
             LazyVGrid(columns: columns, spacing: AppSpacing.md) {
@@ -108,37 +141,6 @@ private extension CategoriesView {
                 AddCategoryCard(action: { /* Phase 1B-v */ })
             }
         }
-    }
-}
-
-// MARK: - Growth Archetype Panel
-
-private extension CategoriesView {
-    var growthArchetypePanel: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Growth Archetype")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnPrimary.opacity(0.6))
-
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-                Text("You are a")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnPrimary.opacity(0.85))
-
-                Text("Steady Oak.")
-                    .font(.appDisplayLgItalic)
-                    .foregroundStyle(Color.appOnPrimary)
-            }
-
-            Text("Methodical and resilient, you build wealth through consistent, disciplined allocation. Your spending reflects long-term thinking — each decision a ring in your financial tree, layered with intention and purpose.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnPrimary.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(AppSpacing.xl)
-        .background(Color.appPrimaryContainer)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 }
 
