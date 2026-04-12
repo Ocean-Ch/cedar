@@ -123,6 +123,40 @@ extension TreeRingChart {
     }
 }
 
+// MARK: - BudgetHealthRings
+// Shared ring visualization used across Dashboard and Categories.
+// Empty state: show three neutral placeholder rings + "0%" center label.
+
+struct BudgetHealthRings: View {
+    let slices: [TreeRingSlice]
+    let centerLabel: String
+    var size: CGFloat = 230
+
+    var body: some View {
+        TreeRingChart(
+            slices: displaySlices,
+            centerLabel: displayCenterLabel
+        )
+        .frame(width: size, height: size)
+    }
+
+    private var displaySlices: [TreeRingSlice] {
+        if !slices.isEmpty {
+            return slices
+        }
+
+        return [
+            TreeRingSlice(label: "Placeholder 1", value: 0, color: .appPrimary),
+            TreeRingSlice(label: "Placeholder 2", value: 0, color: .appSecondary),
+            TreeRingSlice(label: "Placeholder 3", value: 0, color: .appTertiary),
+        ]
+    }
+
+    private var displayCenterLabel: String {
+        slices.isEmpty ? "0%" : centerLabel
+    }
+}
+
 // MARK: - Preview
 
 #Preview("TreeRingChart") {
@@ -136,4 +170,24 @@ extension TreeRingChart {
         .frame(width: 240, height: 240)
         .padding(AppSpacing.xl)
         .background(Color.appSurface)
+}
+
+#Preview("BudgetHealthRings") {
+    VStack(spacing: AppSpacing.xl) {
+        BudgetHealthRings(
+            slices: [
+                TreeRingSlice(label: "Essentials", value: 64, color: .appPrimary),
+                TreeRingSlice(label: "Growth", value: 22, color: .appSecondary),
+                TreeRingSlice(label: "Leisure", value: 14, color: .appTertiary),
+            ],
+            centerLabel: "$2,480"
+        )
+
+        BudgetHealthRings(
+            slices: [],
+            centerLabel: "$0"
+        )
+    }
+    .padding(AppSpacing.xl)
+    .background(Color.appSurface)
 }

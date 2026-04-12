@@ -4,7 +4,7 @@ import SwiftUI
 // Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
 // Layout (top to bottom):
 //   1. "Monthly Growth" serif headline
-//   2. Hero two-column: TreeRingChart (left, fixed) | stats (right)
+//   2. Hero two-column: shared BudgetHealthRings (left) | stats (right)
 //   3. Tapered branch divider
 //   4. "Allocation Ledger" section: serif header + current period + 3-column grid of CategoryCards
 
@@ -45,12 +45,12 @@ private extension CategoriesView {
 private extension CategoriesView {
     var heroSection: some View {
         HStack(alignment: .center, spacing: AppSpacing.xxl) {
-            // Left: TreeRingChart (fixed size so GeometryReader resolves correctly)
-            TreeRingChart(
+            // Left: shared budget-health rings used on Dashboard too.
+            BudgetHealthRings(
                 slices: viewModel.treeRingSlices,
-                centerLabel: viewModel.totalSpendFormatted
+                centerLabel: viewModel.totalSpendFormatted,
+                size: 260
             )
-            .frame(width: 260, height: 260)
 
             // Right: health & growth stats
             VStack(alignment: .leading, spacing: AppSpacing.lg) {

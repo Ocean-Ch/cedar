@@ -106,11 +106,12 @@ private extension DashboardView {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
-            TreeRingChart(
-                slices: budgetHealthSlices,
-                centerLabel: budgetHealthCenterLabel
+            BudgetHealthRings(
+                slices: viewModel.categorySlices,
+                centerLabel: viewModel.totalSpendFormatted,
+                size: 230
             )
-            .frame(height: 230)
+            .frame(maxWidth: .infinity, alignment: .center)
 
             if viewModel.categorySlices.isEmpty {
                 Text("No active budgets found.")
@@ -238,24 +239,6 @@ private struct DeltaPill: View {
 private extension DashboardView {
     var hasNetWorthData: Bool {
         viewModel.netWorthHistory.contains { $0.amount > 0 }
-    }
-
-    var budgetHealthSlices: [TreeRingSlice] {
-        if !viewModel.categorySlices.isEmpty {
-            return viewModel.categorySlices
-        }
-        return [
-            TreeRingSlice(label: "Essentials", value: 64, color: .appPrimary),
-            TreeRingSlice(label: "Growth", value: 22, color: .appSecondary),
-            TreeRingSlice(label: "Leisure", value: 14, color: .appTertiary),
-        ]
-    }
-
-    var budgetHealthCenterLabel: String {
-        if viewModel.categorySlices.isEmpty {
-            return "82%"
-        }
-        return viewModel.totalSpendFormatted
     }
 }
 
