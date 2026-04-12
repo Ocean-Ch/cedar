@@ -2,8 +2,7 @@ import SwiftUI
 
 // MARK: - DashboardViewModel
 // Owns the use cases for aggregate net worth, recent transactions,
-// category spending (Budget Health TreeRingChart), and spending over time
-// (Spending Trajectory SpendingBarChart).
+// and category spending (Budget Health ring + Spending tab bar chart).
 
 @Observable
 final class DashboardViewModel {
@@ -16,7 +15,9 @@ final class DashboardViewModel {
     var recentTransactions: [Transaction] = []
     var categoryMap: [UUID: Category] = [:]
     var categorySlices: [TreeRingSlice] = []
-    var spendingDataPoints: [SpendingDataPoint] = []
+    var spendingTrajectory: [SpendingDataPoint] = []
+    /// Net worth snapshots over time. Empty until historical tracking is implemented (Phase 5).
+    var netWorthHistory: [NetWorthDataPoint] = []
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -56,7 +57,7 @@ final class DashboardViewModel {
             try loadNetWorth()
             try loadRecentTransactions()
             try loadCategorySpending()
-            try loadSpendingOverTime()
+            try loadSpendingTrajectory()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -104,27 +105,51 @@ final class DashboardViewModel {
     }
 
     @MainActor
-    private func loadSpendingOverTime() throws {
+    private func loadSpendingTrajectory() throws {
         let calendar = Calendar.current
         let now = Date()
-        guard
-            let monthStart = calendar.dateInterval(of: .month, for: now)?.start,
-            let sixMonthsAgo = calendar.date(byAdding: .month, value: -6, to: monthStart)
-        else { return }
+        let currentMonth = calendar.date(
+            from: calendar.dateComponents([.year, .month], from: now)
+        ) ?? now
 
-        let interval = DateInterval(start: sixMonthsAgo, end: now)
-        let points = try getSpendingOverTimeUseCase.execute(
-            .init(interval: interval, granularity: .monthly)
+        guard let startMonth = calendar.date(byAdding: .month, value: -6, to: currentMonth),
+              let endOfCurrentMonth = calendar.date(byAdding: .month, value: 1, to: currentMonth)
+        else {
+            spendingTrajectory = []
+            return
+        }
+
+        let output = try getSpendingOverTimeUseCase.execute(
+            .init(
+                interval: DateInterval(start: startMonth, end: endOfCurrentMonth),
+                granularity: .monthly
+            )
         )
-        spendingDataPoints = points.map { point in
-            let isCurrentMonth = calendar.isDate(point.date, equalTo: now, toGranularity: .month)
+
+        let outputByMonth = Dictionary(
+            uniqueKeysWithValues: output.map { ($0.date, $0.amount) }
+        )
+
+        spendingTrajectory = (0...6).compactMap { offset in
+            guard let monthDate = calendar.date(byAdding: .month, value: offset, to: startMonth)
+            else {
+                return nil
+            }
+
+            let amount = outputByMonth[monthDate] ?? 0
             return SpendingDataPoint(
-                date: point.date,
-                amount: NSDecimalNumber(decimal: point.amount).doubleValue,
-                isProjected: isCurrentMonth
+                date: monthDate,
+                amount: NSDecimalNumber(decimal: amount).doubleValue,
+                // The in-progress current month is rendered as projected.
+                isProjected: calendar.isDate(
+                    monthDate,
+                    equalTo: currentMonth,
+                    toGranularity: .month
+                )
             )
         }
     }
+
 }
 
 // MARK: - Preview support
@@ -169,12 +194,48 @@ extension DashboardViewModel {
             TreeRingSlice(label: "Growth",     value: 22, color: .appSecondary),
             TreeRingSlice(label: "Leisure",    value: 14, color: .appTertiary),
         ]
-        vm.spendingDataPoints = (-6...0).map { offset in
-            let date = calendar.date(byAdding: .month, value: offset, to: now)!
-            return SpendingDataPoint(
-                date: date,
-                amount: [3200, 4100, 2800, 5500, 3900, 4800, 3600][offset + 6],
-                isProjected: offset == 0
+        vm.spendingTrajectory = [
+            SpendingDataPoint(
+                date: calendar.date(byAdding: .month, value: -6, to: now)!,
+                amount: 1800,
+                isProjected: false
+            ),
+            SpendingDataPoint(
+                date: calendar.date(byAdding: .month, value: -5, to: now)!,
+                amount: 2200,
+                isProjected: false
+            ),
+            SpendingDataPoint(
+                date: calendar.date(byAdding: .month, value: -4, to: now)!,
+                amount: 2100,
+                isProjected: false
+            ),
+            SpendingDataPoint(
+                date: calendar.date(byAdding: .month, value: -3, to: now)!,
+                amount: 2500,
+                isProjected: false
+            ),
+            SpendingDataPoint(
+                date: calendar.date(byAdding: .month, value: -2, to: now)!,
+                amount: 2700,
+                isProjected: false
+            ),
+            SpendingDataPoint(
+                date: calendar.date(byAdding: .month, value: -1, to: now)!,
+                amount: 2400,
+                isProjected: false
+            ),
+            SpendingDataPoint(
+                date: calendar.date(byAdding: .month, value: 0, to: now)!,
+                amount: 2900,
+                isProjected: true
+            ),
+        ]
+        let amounts: [Double] = [310_000, 318_000, 312_000, 325_000, 341_000, 352_000, 360_000]
+        vm.netWorthHistory = (-6...0).map { offset in
+            NetWorthDataPoint(
+                date: calendar.date(byAdding: .month, value: offset, to: now)!,
+                amount: amounts[offset + 6]
             )
         }
         return vm

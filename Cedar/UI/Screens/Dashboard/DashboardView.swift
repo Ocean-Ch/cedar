@@ -3,8 +3,8 @@ import SwiftUI
 // MARK: - DashboardView
 // Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
 // Layout (top to bottom):
-//   1. Aggregate value header (label + display balance + delta pill + body text)
-//   2. Two-column chart row: SpendingBarChart card (left, ~60%) | Budget Health card (right, ~40%)
+//   1. Aggregate value header (label + display balance + delta pill)
+//   2. Two-column chart row: spending trajectory card (~60%) | Budget Health card (~40%)
 //   3. Recent Activity section: SectionHeader + TransactionRow list
 
 struct DashboardView: View {
@@ -16,12 +16,14 @@ struct DashboardView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                 headerSection
                 chartsRow
                 recentActivitySection
             }
-            .padding(AppSpacing.xl)
+            .frame(maxWidth: 1240, alignment: .leading)
+            .padding(.horizontal, AppSpacing.xl)
+            .padding(.vertical, AppSpacing.lg)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
@@ -32,13 +34,11 @@ struct DashboardView: View {
 
 private extension DashboardView {
     var headerSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            // "AGGREGATE VALUE" label
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text("Aggregate Value")
                 .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
+                .foregroundStyle(Color.appOnPrimaryContainer)
 
-            // Balance + delta pill
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
                 Text(viewModel.netWorthFormatted)
                     .font(.appDisplayLg)
@@ -46,12 +46,13 @@ private extension DashboardView {
 
                 DeltaPill(label: viewModel.netWorthDelta, isPositive: viewModel.isDeltaPositive)
             }
-
-            // Descriptive body text
-            Text("Your capital has grown steadily this quarter. The following breakdown reflects current liquidity and asset valuation across all ledger books.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "Your capital trend reflects current ledger activity " +
+                "across accounts, categories, and recent allocations."
+            )
+            .font(.appBody)
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .frame(maxWidth: 620, alignment: .leading)
         }
     }
 }
@@ -60,53 +61,43 @@ private extension DashboardView {
 
 private extension DashboardView {
     var chartsRow: some View {
-        HStack(alignment: .top, spacing: AppSpacing.md) {
-            spendingCard
+        HStack(alignment: .top, spacing: AppSpacing.lg) {
+            spendingTrajectoryCard
                 .frame(maxWidth: .infinity)
                 .layoutPriority(1)
 
             budgetHealthCard
-                .frame(width: 280)
+                .frame(width: 360)
         }
     }
 
-    // ── Spending Trajectory card ──────────────────────────────────────────
-
-    var spendingCard: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            // Card header
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("Spending Trajectory")
+    var spendingTrajectoryCard: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Net Worth over time")
                         .font(.appHeadlineSm)
-                        .foregroundStyle(Color.appOnSurface)
-                    Spacer()
-                    // Legend
-                    HStack(spacing: AppSpacing.sm) {
-                        legendDot(color: .appPrimary, label: "Current")
-                        legendDot(color: .appSurfaceContainerHigh, label: "Projected")
-                    }
+                        .foregroundStyle(Color.appPrimary)
+                    Text("Growth Observation")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
                 }
-                Text("Monthly Flow Observation")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Spacer()
+                HStack(spacing: AppSpacing.md) {
+                    legendDot(color: .appPrimary, label: "Current")
+                    legendDot(color: .appSurfaceContainerHigh, label: "Projected")
+                }
             }
 
-            // Bar chart
-            SpendingBarChart(dataPoints: viewModel.spendingDataPoints)
-                .frame(height: 180)
-
-            Divider()
-                .overlay(Color.appOutlineVariant.opacity(0.15))
-
-            // Bottom tab row
-            HStack(spacing: 0) {
-                chartTabLabel(icon: "calendar", label: "Quarterly View")
-                Spacer()
-                chartTabLabel(icon: "line.3.horizontal.decrease", label: "Filter Assets")
-                Spacer()
-                chartTabLabel(icon: "square.and.arrow.up", label: "Report")
+            if hasSpendingData {
+                SpendingBarChart(dataPoints: viewModel.spendingTrajectory)
+                    .frame(height: 260)
+            } else {
+                EmptyDashboardChart()
+                    .frame(height: 260)
             }
+
+            dashboardQuickActionsBar
         }
         .padding(AppSpacing.lg)
         .background(Color.appSurfaceContainerLowest)
@@ -114,55 +105,49 @@ private extension DashboardView {
     }
 
     func legendDot(color: Color, label: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: AppSpacing.xs) {
             Circle()
                 .fill(color)
-                .frame(width: 6, height: 6)
+                .frame(width: 8, height: 8)
             Text(label)
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
         }
     }
 
-    func chartTabLabel(icon: String, label: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .imageScale(.small)
-                .fontWeight(.thin)
-            Text(label)
-                .appLabelStyle()
-        }
-        .foregroundStyle(Color.appOnSurfaceVariant)
-    }
-
     // ── Budget Health card ────────────────────────────────────────────────
 
     var budgetHealthCard: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            // Card header
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Budget Health")
                     .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appOnSurface)
+                    .foregroundStyle(Color.appPrimary)
                 Text("Resource Allocation")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
-            // Tree ring chart
-            TreeRingChart(
-                slices: viewModel.categorySlices,
-                centerLabel: viewModel.totalSpendFormatted
-            )
-            .frame(height: 180)
+            if viewModel.categorySlices.isEmpty {
+                Spacer(minLength: AppSpacing.lg)
+                Text("No active budgets found.")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Text("+ Set budget")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Spacer(minLength: AppSpacing.xxl)
+            } else {
+                TreeRingChart(
+                    slices: viewModel.categorySlices,
+                    centerLabel: viewModel.totalSpendFormatted
+                )
+                .frame(height: 220)
 
-            Divider()
-                .overlay(Color.appOutlineVariant.opacity(0.15))
-
-            // Category breakdown rows
-            VStack(spacing: AppSpacing.sm) {
-                ForEach(viewModel.categorySlices) { slice in
-                    categoryRow(slice: slice)
+                VStack(spacing: AppSpacing.sm) {
+                    ForEach(viewModel.categorySlices) { slice in
+                        categoryRow(slice: slice)
+                    }
                 }
             }
         }
@@ -175,17 +160,54 @@ private extension DashboardView {
         let total = viewModel.categorySlices.reduce(0) { $0 + $1.value }
         let pct = total > 0 ? Int((slice.value / total) * 100) : 0
         return HStack(spacing: AppSpacing.sm) {
-            Circle()
-                .fill(slice.color)
-                .frame(width: 6, height: 6)
             Text(slice.label)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
             Spacer()
             Text("\(pct)%")
-                .appLabelStyle()
+                .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
         }
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.vertical, AppSpacing.sm)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+    }
+
+    var dashboardQuickActionsBar: some View {
+        HStack(spacing: 0) {
+            quickActionButton(icon: "calendar", label: "Quarterly View")
+            quickActionDivider
+            quickActionButton(icon: "line.3.horizontal.decrease", label: "Filter Assets")
+            quickActionDivider
+            quickActionButton(icon: "square.and.arrow.up", label: "Report")
+        }
+        .padding(.vertical, AppSpacing.sm)
+        .padding(.horizontal, AppSpacing.md)
+        .background(Color.appSurfaceBright.opacity(0.8))
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
+    }
+
+    func quickActionButton(icon: String, label: String) -> some View {
+        Button(action: {}) {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: icon)
+                    .imageScale(.small)
+                    .fontWeight(.thin)
+                Text(label)
+                    .appLabelStyle()
+            }
+            .foregroundStyle(Color.appPrimary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, AppSpacing.xs)
+        }
+        .buttonStyle(.plain)
+    }
+
+    var quickActionDivider: some View {
+        Rectangle()
+            .fill(Color.appOutlineVariant.opacity(0.3))
+            .frame(width: 1, height: 16)
     }
 }
 
@@ -193,25 +215,24 @@ private extension DashboardView {
 
 private extension DashboardView {
     var recentActivitySection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             SectionHeader(
                 title: "Recent Activity",
+                subtitle: "The Daily Ledger Entries",
                 actionLabel: "Export CSV",
-                onAction: { /* Phase 1B: no-op */ }
+                onAction: { /* Phase 1B */ }
             )
 
-            Text("The Daily Ledger Entries")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .padding(.bottom, AppSpacing.xs)
+            dashboardQuickActionsBar
+                .frame(maxWidth: 500)
 
             if viewModel.recentTransactions.isEmpty {
-                Text("No recent transactions.")
-                    .font(.appBody)
+                Text("+ Add transaction")
+                    .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
-                    .padding(.vertical, AppSpacing.md)
+                    .padding(.vertical, AppSpacing.xs)
             } else {
-                VStack(spacing: 0) {
+                VStack(spacing: AppSpacing.sm) {
                     ForEach(viewModel.recentTransactions) { txn in
                         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                         TransactionRow(
@@ -220,11 +241,11 @@ private extension DashboardView {
                             categoryIcon: category?.icon,
                             categoryColor: category?.color
                         )
-                        .padding(.horizontal, AppSpacing.sm)
+                        .padding(.horizontal, AppSpacing.md)
+                        .background(Color.appSurfaceContainerLowest)
+                        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
                     }
                 }
-                .background(Color.appSurfaceContainerLowest)
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
             }
         }
     }
@@ -239,13 +260,37 @@ private struct DeltaPill: View {
     var body: some View {
         Text(label)
             .appLabelStyle()
-            .foregroundStyle(isPositive ? Color.appPrimary : Color.appSecondary)
+            .foregroundStyle(isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
             .padding(.horizontal, AppSpacing.sm)
             .padding(.vertical, 4)
             .background(
-                (isPositive ? Color.appPrimary : Color.appSecondary).opacity(0.1)
+                isPositive ? Color.appPrimaryFixed : Color.appSecondaryContainer
             )
             .clipShape(Capsule())
+    }
+}
+
+private extension DashboardView {
+    var hasSpendingData: Bool {
+        viewModel.spendingTrajectory.contains { $0.amount > 0 }
+    }
+}
+
+private struct EmptyDashboardChart: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: AppRadius.lg)
+            .fill(Color.appSurface)
+            .overlay {
+                VStack(spacing: AppSpacing.xs) {
+                    Image(systemName: "chart.bar.xaxis")
+                        .imageScale(.medium)
+                        .fontWeight(.thin)
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
+                    Text("No data yet")
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            }
     }
 }
 

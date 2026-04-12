@@ -46,25 +46,27 @@ struct TransactionRow: View {
             // Description + secondary meta
             VStack(alignment: .leading, spacing: 2) {
                 Text(transaction.merchant)
-                    .font(.appBody)
+                    .font(.appTitle)
                     .foregroundStyle(Color.appOnSurface)
                     .lineLimit(1)
 
                 HStack(spacing: AppSpacing.xs) {
                     if let cat = categoryName {
                         Text(cat)
-                            .appLabelStyle()
+                            .font(.appBody)
                             .foregroundStyle(Color.appOnSurfaceVariant)
+                            .lineLimit(1)
                     }
                     if categoryName != nil, accountName != nil {
                         Text("·")
-                            .appLabelStyle()
+                            .font(.appBody)
                             .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
                     }
                     if let acc = accountName {
                         Text(acc)
-                            .appLabelStyle()
+                            .font(.appBody)
                             .foregroundStyle(Color.appOnSurfaceVariant)
+                            .lineLimit(1)
                     }
                 }
             }
@@ -73,15 +75,14 @@ struct TransactionRow: View {
 
             // Date
             Text(formattedDate)
-                .font(.appLabel)
-                .tracking(0.55)
+                .font(.appBody)
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
             // Amount
             Text(formattedAmount)
-                .font(.appBody)
+                .font(.appTitle)
                 .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
-                .frame(minWidth: 80, alignment: .trailing)
+                .frame(minWidth: 120, alignment: .trailing)
         }
         .padding(.vertical, AppSpacing.sm)
     }
