@@ -54,14 +54,15 @@ private extension DashboardView {
 
 private extension DashboardView {
     var chartsRow: some View {
-        HStack(alignment: .top, spacing: AppSpacing.lg) {
+        HStack(alignment: .top, spacing: AppSpacing.md) {
             spendingTrajectoryCard
                 .frame(maxWidth: .infinity)
                 .layoutPriority(1)
 
             budgetHealthCard
-                .frame(width: 360)
+                .frame(width: 400)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var spendingTrajectoryCard: some View {
@@ -105,22 +106,20 @@ private extension DashboardView {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
+            TreeRingChart(
+                slices: budgetHealthSlices,
+                centerLabel: budgetHealthCenterLabel
+            )
+            .frame(height: 230)
+
             if viewModel.categorySlices.isEmpty {
-                Spacer(minLength: AppSpacing.lg)
                 Text("No active budgets found.")
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
                 Text("+ Set budget")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
-                Spacer(minLength: AppSpacing.xxl)
             } else {
-                TreeRingChart(
-                    slices: viewModel.categorySlices,
-                    centerLabel: viewModel.totalSpendFormatted
-                )
-                .frame(height: 220)
-
                 VStack(spacing: AppSpacing.sm) {
                     ForEach(viewModel.categorySlices) { slice in
                         categoryRow(slice: slice)
@@ -239,6 +238,24 @@ private struct DeltaPill: View {
 private extension DashboardView {
     var hasNetWorthData: Bool {
         viewModel.netWorthHistory.contains { $0.amount > 0 }
+    }
+
+    var budgetHealthSlices: [TreeRingSlice] {
+        if !viewModel.categorySlices.isEmpty {
+            return viewModel.categorySlices
+        }
+        return [
+            TreeRingSlice(label: "Essentials", value: 64, color: .appPrimary),
+            TreeRingSlice(label: "Growth", value: 22, color: .appSecondary),
+            TreeRingSlice(label: "Leisure", value: 14, color: .appTertiary),
+        ]
+    }
+
+    var budgetHealthCenterLabel: String {
+        if viewModel.categorySlices.isEmpty {
+            return "82%"
+        }
+        return viewModel.totalSpendFormatted
     }
 }
 
