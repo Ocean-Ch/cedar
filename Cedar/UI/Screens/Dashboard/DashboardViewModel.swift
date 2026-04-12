@@ -58,6 +58,7 @@ final class DashboardViewModel {
             try loadRecentTransactions()
             try loadCategorySpending()
             try loadSpendingTrajectory()
+            rebuildNetWorthHistoryPlaceholder()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -148,6 +149,46 @@ final class DashboardViewModel {
                 )
             )
         }
+    }
+
+    /// Phase 1B fallback:
+    /// historical net-worth snapshots are not persisted yet, so derive a gentle
+    /// month-by-month trend from current net worth + spending trajectory.
+    @MainActor
+    private func rebuildNetWorthHistoryPlaceholder() {
+        guard netWorthHistory.isEmpty else { return }
+        let ordered = spendingTrajectory.sorted { $0.date < $1.date }
+        guard !ordered.isEmpty else { return }
+
+        let currentWorth = NSDecimalNumber(decimal: netWorth).doubleValue
+        let monthlyInfluence = ordered.map { max(0, $0.amount) * 0.18 }
+        let totalInfluence = monthlyInfluence.reduce(0, +)
+
+        var runningWorth = max(0, currentWorth - totalInfluence)
+        var points: [NetWorthDataPoint] = []
+
+        for (index, point) in ordered.enumerated() {
+            runningWorth += monthlyInfluence[index]
+            points.append(
+                NetWorthDataPoint(
+                    date: point.date,
+                    amount: runningWorth
+                )
+            )
+        }
+
+        // Normalize so the newest point aligns exactly with current net worth.
+        if let lastPoint = points.last {
+            let adjustment = currentWorth - lastPoint.amount
+            points = points.map {
+                NetWorthDataPoint(
+                    date: $0.date,
+                    amount: $0.amount + adjustment
+                )
+            }
+        }
+
+        netWorthHistory = points
     }
 
 }

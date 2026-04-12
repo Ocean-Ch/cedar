@@ -46,7 +46,7 @@ struct TransactionRow: View {
             // Description + secondary meta
             VStack(alignment: .leading, spacing: 2) {
                 Text(transaction.merchant)
-                    .font(.appTitle)
+                    .font(.appBody)
                     .foregroundStyle(Color.appOnSurface)
                     .lineLimit(1)
 
@@ -80,9 +80,9 @@ struct TransactionRow: View {
 
             // Amount
             Text(formattedAmount)
-                .font(.appTitle)
+                .font(.appBody)
                 .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
-                .frame(minWidth: 120, alignment: .trailing)
+                .frame(minWidth: 110, alignment: .trailing)
         }
         .padding(.vertical, AppSpacing.sm)
     }

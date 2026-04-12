@@ -25,7 +25,8 @@ struct NetWorthLineChart: View {
                     y: .value("Net Worth", point.amount)
                 )
                 .foregroundStyle(Color.appPrimary)
-                .interpolationMethod(.catmullRom)
+                // Monotone prevents spline overshoot dips between points.
+                .interpolationMethod(.monotone)
 
                 AreaMark(
                     x: .value("Month", point.date, unit: .month),
@@ -36,9 +37,10 @@ struct NetWorthLineChart: View {
                     startPoint: .top,
                     endPoint: .bottom
                 ))
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(.monotone)
             }
         }
+        .chartYScale(domain: yScaleDomain)
         .chartXAxis {
             AxisMarks(values: .stride(by: .month)) { _ in
                 AxisValueLabel(format: .dateTime.month(.abbreviated))
@@ -46,10 +48,43 @@ struct NetWorthLineChart: View {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
         }
-        .chartYAxis(.hidden)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
+                    .foregroundStyle(Color.appOutlineVariant.opacity(0.18))
+                AxisValueLabel {
+                    if let amount = value.as(Double.self) {
+                        Text(
+                            amount.formatted(
+                                .currency(code: "USD").precision(.fractionLength(0))
+                            )
+                        )
+                    }
+                }
+                .font(.appLabel)
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
+            }
+        }
         .chartPlotStyle { plot in
             plot.background(Color.clear)
         }
+    }
+
+    private var yScaleDomain: ClosedRange<Double> {
+        guard !dataPoints.isEmpty else { return -1...1 }
+
+        let values = dataPoints.map(\.amount)
+        let minValue = values.min() ?? 0
+        let maxValue = values.max() ?? 0
+
+        if minValue == maxValue {
+            let padding = max(abs(minValue) * 0.1, 1)
+            return (minValue - padding)...(maxValue + padding)
+        }
+
+        let span = maxValue - minValue
+        let padding = span * 0.12
+        return (minValue - padding)...(maxValue + padding)
     }
 }
 

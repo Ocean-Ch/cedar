@@ -4,7 +4,7 @@ import SwiftUI
 // Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
 // Layout (top to bottom):
 //   1. Aggregate value header (label + display balance + delta pill)
-//   2. Two-column chart row: spending trajectory card (~60%) | Budget Health card (~40%)
+//   2. Two-column chart row: net-worth line card (~60%) | Budget Health card (~40%)
 //   3. Recent Activity section: SectionHeader + TransactionRow list
 
 struct DashboardView: View {
@@ -42,17 +42,10 @@ private extension DashboardView {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
                 Text(viewModel.netWorthFormatted)
                     .font(.appDisplayLg)
-                    .foregroundStyle(Color.appOnSurface)
+                    .foregroundStyle(Color.appPrimary)
 
                 DeltaPill(label: viewModel.netWorthDelta, isPositive: viewModel.isDeltaPositive)
             }
-            Text(
-                "Your capital trend reflects current ledger activity " +
-                "across accounts, categories, and recent allocations."
-            )
-            .font(.appBody)
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .frame(maxWidth: 620, alignment: .leading)
         }
     }
 }
@@ -75,26 +68,21 @@ private extension DashboardView {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Net Worth over time")
+                    Text("Net Worth")
                         .font(.appHeadlineSm)
                         .foregroundStyle(Color.appPrimary)
                     Text("Growth Observation")
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
                 }
-                Spacer()
-                HStack(spacing: AppSpacing.md) {
-                    legendDot(color: .appPrimary, label: "Current")
-                    legendDot(color: .appSurfaceContainerHigh, label: "Projected")
-                }
             }
 
-            if hasSpendingData {
-                SpendingBarChart(dataPoints: viewModel.spendingTrajectory)
-                    .frame(height: 260)
+            if hasNetWorthData {
+                NetWorthLineChart(dataPoints: viewModel.netWorthHistory)
+                    .frame(height: 280)
             } else {
                 EmptyDashboardChart()
-                    .frame(height: 260)
+                    .frame(height: 280)
             }
 
             dashboardQuickActionsBar
@@ -102,17 +90,6 @@ private extension DashboardView {
         .padding(AppSpacing.lg)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-    }
-
-    func legendDot(color: Color, label: String) -> some View {
-        HStack(spacing: AppSpacing.xs) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-        }
     }
 
     // ── Budget Health card ────────────────────────────────────────────────
@@ -177,15 +154,12 @@ private extension DashboardView {
     var dashboardQuickActionsBar: some View {
         HStack(spacing: 0) {
             quickActionButton(icon: "calendar", label: "Quarterly View")
-            quickActionDivider
-            quickActionButton(icon: "line.3.horizontal.decrease", label: "Filter Assets")
-            quickActionDivider
-            quickActionButton(icon: "square.and.arrow.up", label: "Report")
         }
         .padding(.vertical, AppSpacing.sm)
         .padding(.horizontal, AppSpacing.md)
         .background(Color.appSurfaceBright.opacity(0.8))
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     func quickActionButton(icon: String, label: String) -> some View {
@@ -198,17 +172,12 @@ private extension DashboardView {
                     .appLabelStyle()
             }
             .foregroundStyle(Color.appPrimary)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, AppSpacing.sm)
             .padding(.vertical, AppSpacing.xs)
         }
         .buttonStyle(.plain)
     }
 
-    var quickActionDivider: some View {
-        Rectangle()
-            .fill(Color.appOutlineVariant.opacity(0.3))
-            .frame(width: 1, height: 16)
-    }
 }
 
 // MARK: - Recent Activity section
@@ -222,9 +191,6 @@ private extension DashboardView {
                 actionLabel: "Export CSV",
                 onAction: { /* Phase 1B */ }
             )
-
-            dashboardQuickActionsBar
-                .frame(maxWidth: 500)
 
             if viewModel.recentTransactions.isEmpty {
                 Text("+ Add transaction")
@@ -271,8 +237,8 @@ private struct DeltaPill: View {
 }
 
 private extension DashboardView {
-    var hasSpendingData: Bool {
-        viewModel.spendingTrajectory.contains { $0.amount > 0 }
+    var hasNetWorthData: Bool {
+        viewModel.netWorthHistory.contains { $0.amount > 0 }
     }
 }
 
@@ -282,7 +248,7 @@ private struct EmptyDashboardChart: View {
             .fill(Color.appSurface)
             .overlay {
                 VStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "chart.bar.xaxis")
+                    Image(systemName: "chart.line.uptrend.xyaxis")
                         .imageScale(.medium)
                         .fontWeight(.thin)
                         .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
