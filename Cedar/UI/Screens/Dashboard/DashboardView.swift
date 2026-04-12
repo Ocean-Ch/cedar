@@ -9,6 +9,7 @@ import SwiftUI
 
 struct DashboardView: View {
     @State private var viewModel: DashboardViewModel
+    private let topCardHeight: CGFloat = 430
 
     init(viewModel: DashboardViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -86,8 +87,10 @@ private extension DashboardView {
                     .frame(height: 280)
             }
 
+            Spacer(minLength: AppSpacing.sm)
             dashboardQuickActionsBar
         }
+        .frame(maxWidth: .infinity, minHeight: topCardHeight, maxHeight: topCardHeight, alignment: .top)
         .padding(AppSpacing.lg)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
@@ -113,6 +116,8 @@ private extension DashboardView {
             )
             .frame(maxWidth: .infinity, alignment: .center)
 
+            Spacer(minLength: AppSpacing.sm)
+
             if viewModel.categorySlices.isEmpty {
                 Text("No active budgets found.")
                     .font(.appBody)
@@ -128,6 +133,7 @@ private extension DashboardView {
                 }
             }
         }
+        .frame(maxWidth: .infinity, minHeight: topCardHeight, maxHeight: topCardHeight, alignment: .top)
         .padding(AppSpacing.lg)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
