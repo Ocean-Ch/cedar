@@ -38,7 +38,7 @@ private extension DashboardView {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text("Aggregate Value")
                 .appLabelStyle()
-                .foregroundStyle(Color.appOnPrimaryContainer)
+                .foregroundStyle(Color.appOnSurfaceVariant)
 
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
                 Text(viewModel.netWorthFormatted)
@@ -75,7 +75,7 @@ private extension DashboardView {
                         .foregroundStyle(Color.appPrimary)
                     Text("Growth Observation")
                         .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.78))
                 }
             }
 
@@ -106,7 +106,7 @@ private extension DashboardView {
                     .foregroundStyle(Color.appPrimary)
                 Text("Resource Allocation")
                     .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.78))
             }
 
             BudgetHealthRings(
@@ -121,10 +121,10 @@ private extension DashboardView {
             if viewModel.categorySlices.isEmpty {
                 Text("No active budgets found.")
                     .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.86))
                 Text("+ Set budget")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.82))
             } else {
                 VStack(spacing: AppSpacing.sm) {
                     ForEach(viewModel.categorySlices) { slice in
@@ -199,10 +199,12 @@ private extension DashboardView {
             )
 
             if viewModel.recentTransactions.isEmpty {
-                Text("+ Add transaction")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .padding(.vertical, AppSpacing.xs)
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text("No recent transactions")
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.75))
+                }
+                .padding(.vertical, AppSpacing.xs)
             } else {
                 VStack(spacing: AppSpacing.sm) {
                     ForEach(viewModel.recentTransactions) { txn in
