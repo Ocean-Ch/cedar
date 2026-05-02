@@ -25,6 +25,7 @@ class AppDatabase {
     private static func migrate(_ queue: DatabaseQueue) throws {
         var migrator = DatabaseMigrator()
         Migration_001_InitialSchema.register(in: &migrator)
+        Migration_002_SeedSystemCategories.register(in: &migrator)
         try migrator.migrate(queue)
     }
 }

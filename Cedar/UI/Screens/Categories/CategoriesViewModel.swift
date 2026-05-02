@@ -60,7 +60,7 @@ final class CategoriesViewModel {
 
     @MainActor
     private func loadCategoryRows() throws {
-        let categories = try getCategoriesUseCase.execute(.init(includeSystem: false, parentId: nil))
+        let categories = try getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))
 
         // Budget summaries only exist for categories that have a budget record.
         let budgetSummaries = try getAllBudgetSummariesUseCase.execute(.init(asOf: Date()))

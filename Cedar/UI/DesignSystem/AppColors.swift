@@ -3,6 +3,27 @@ import SwiftUI
 // MARK: - Color(hex:) initializer
 
 extension Color {
+    /// Resolves a category color string — either a named color (e.g. "indigo") or a hex value (e.g. "#173124").
+    static func from(categoryColor string: String) -> Color {
+        switch string.lowercased() {
+        case "indigo":  return .indigo
+        case "green":   return .green
+        case "orange":  return .orange
+        case "blue":    return .blue
+        case "red":     return .red
+        case "purple":  return .purple
+        case "pink":    return .pink
+        case "teal":    return .teal
+        case "cyan":    return .cyan
+        case "yellow":  return .yellow
+        case "brown":   return .brown
+        case "mint":    return .mint
+        case "emerald": return Color(hex: "#50C878")
+        case "gray":    return .gray
+        default:        return Color(hex: string)
+        }
+    }
+
     init(hex: String) {
         let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var int: UInt64 = 0

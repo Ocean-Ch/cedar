@@ -28,12 +28,12 @@ struct CategoryCard: View {
                 // Icon badge
                 ZStack {
                     RoundedRectangle(cornerRadius: AppRadius.lg)
-                        .fill(Color(hex: category.color).opacity(0.15))
+                        .fill(Color.from(categoryColor: category.color).opacity(0.15))
                         .frame(width: 32, height: 32)
                     Image(systemName: category.icon)
                         .imageScale(.small)
                         .fontWeight(.thin)
-                        .foregroundStyle(Color(hex: category.color))
+                        .foregroundStyle(Color.from(categoryColor: category.color))
                 }
 
                 Spacer()

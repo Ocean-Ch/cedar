@@ -21,9 +21,6 @@ struct UpdateCategoryUseCase {
             throw AppError.notFound
         }
         if let name = input.name {
-            guard !category.isSystem else {
-                throw AppError.validationFailed("Cannot rename system categories")
-            }
             guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
                 throw AppError.validationFailed("Category name cannot be empty")
             }

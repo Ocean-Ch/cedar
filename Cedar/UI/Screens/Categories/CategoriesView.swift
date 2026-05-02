@@ -10,9 +10,11 @@ import SwiftUI
 
 struct CategoriesView: View {
     @State private var viewModel: CategoriesViewModel
+    var onAddCategory: (() -> Void)?
 
-    init(viewModel: CategoriesViewModel) {
+    init(viewModel: CategoriesViewModel, onAddCategory: (() -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onAddCategory = onAddCategory
     }
 
     var body: some View {
@@ -138,7 +140,7 @@ private extension CategoriesView {
                 ForEach(viewModel.categoryRows) { row in
                     CategoryCard(category: row.category, summary: row.summary)
                 }
-                AddCategoryCard(action: { /* Phase 1B-v */ })
+                AddCategoryCard(action: { onAddCategory?() })
             }
         }
     }
