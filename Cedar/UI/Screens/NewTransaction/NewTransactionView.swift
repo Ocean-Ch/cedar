@@ -35,7 +35,7 @@ struct NewTransactionView: View {
 private extension NewTransactionView {
     var formColumn: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 sheetHeader
                 amountSection
                 formGrid
@@ -58,25 +58,16 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var sheetHeader: some View {
-        HStack(alignment: .top) {
+        HStack(alignment: .center) {
             Text("Record Entry")
                 .font(.appHeadline)
                 .foregroundStyle(Color.appOnSurface)
 
-            Spacer()
+            Spacer(minLength: AppSpacing.lg)
 
-            VStack(alignment: .trailing, spacing: AppSpacing.sm) {
-                AppButton(label: "Save Transaction", variant: .primary, action: {
-                    viewModel.save()
-                })
-
-                Text("\"Wealth consists not in having great possessions, but in having few wants.\" — Epictetus")
-                    .font(.appBody)
-                    .italic()
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 280)
-            }
+            AppButton(label: "Save Transaction", variant: .primary, action: {
+                viewModel.save()
+            })
         }
     }
 }
@@ -100,7 +91,7 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var amountSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
             requiredLabel("Transaction Amount")
 
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
@@ -135,9 +126,9 @@ private extension NewTransactionView {
     }
 
     var formGrid: some View {
-        VStack(spacing: AppSpacing.xl) {
+        VStack(spacing: AppSpacing.lg) {
             // Row 1: Date of Record | Source Account
-            Grid(alignment: .leading, horizontalSpacing: AppSpacing.xl, verticalSpacing: 0) {
+            Grid(alignment: .leading, horizontalSpacing: AppSpacing.lg, verticalSpacing: 0) {
                 GridRow {
                     Text("Date of Record")
                         .appLabelStyle()
@@ -178,7 +169,7 @@ private extension NewTransactionView {
             }
 
             // Row 2: Payee / Entity | Category
-            Grid(alignment: .leading, horizontalSpacing: AppSpacing.xl, verticalSpacing: 0) {
+            Grid(alignment: .leading, horizontalSpacing: AppSpacing.lg, verticalSpacing: 0) {
                 GridRow {
                     requiredLabel("Payee / Entity")
                     Text("Category")
@@ -272,7 +263,7 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var memoSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
             Text("Reflections / Memo")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
