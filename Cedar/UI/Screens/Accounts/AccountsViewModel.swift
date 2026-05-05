@@ -1,7 +1,6 @@
 import SwiftUI
 
 // MARK: - AccountsViewModel
-// Owns use cases for net worth, accounts, recent transactions, and category lookups.
 
 @Observable
 final class AccountsViewModel {
@@ -9,12 +8,8 @@ final class AccountsViewModel {
     // MARK: - State
 
     var accounts: [Account] = []
-    var netWorth: Decimal = 0
-    var netWorthDelta: String = ""
-    var isDeltaPositive: Bool = true
-    var recentTransactions: [Transaction] = []
+    var transfers: [Transaction] = []
     var accountMap: [UUID: Account] = [:]
-    var categoryMap: [UUID: Category] = [:]
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -22,34 +17,16 @@ final class AccountsViewModel {
         !accounts.isEmpty
     }
 
-    var netWorthFormatted: String {
-        let value = NSDecimalNumber(decimal: abs(netWorth)).doubleValue
-        return value.formatted(.currency(code: "USD").precision(.fractionLength(0)))
-    }
-
-    var currentDateFormatted: String {
-        Date().formatted(.dateTime.month(.wide).day().year())
-    }
-
-    var growthForecastLabel: String {
-        guard hasAccounts else { return "Dormant" }
-        return "Conservative"
-    }
-
     // MARK: - Use Cases
 
-    private let getNetWorthUseCase: GetNetWorthUseCase
     private let getAccountsUseCase: GetAccountsUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
-    private let getCategoriesUseCase: GetCategoriesUseCase
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
-        self.getNetWorthUseCase = container.getNetWorth
         self.getAccountsUseCase = container.getAccounts
         self.getTransactionsUseCase = container.getTransactions
-        self.getCategoriesUseCase = container.getCategories
     }
 
     // MARK: - Load
@@ -59,10 +36,8 @@ final class AccountsViewModel {
         isLoading = true
         errorMessage = nil
         do {
-            try loadNetWorth()
             try loadAccounts()
-            try loadRecentTransactions()
-            try loadCategories()
+            try loadTransfers()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -72,30 +47,15 @@ final class AccountsViewModel {
     // MARK: - Private helpers
 
     @MainActor
-    private func loadNetWorth() throws {
-        let output = try getNetWorthUseCase.execute()
-        netWorth = output.netWorth
-        // Phase 1B: historical delta not yet tracked. Hardcode placeholder.
-        netWorthDelta = "+4.2%"
-        isDeltaPositive = true
-    }
-
-    @MainActor
     private func loadAccounts() throws {
         accounts = try getAccountsUseCase.execute()
         accountMap = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
     }
 
     @MainActor
-    private func loadRecentTransactions() throws {
+    private func loadTransfers() throws {
         let all = try getTransactionsUseCase.execute(filter: TransactionFilter())
-        recentTransactions = Array(all.prefix(8))
-    }
-
-    @MainActor
-    private func loadCategories() throws {
-        let cats = try getCategoriesUseCase.execute(.init(includeSystem: false, parentId: nil))
-        categoryMap = Dictionary(uniqueKeysWithValues: cats.map { ($0.id, $0) })
+        transfers = all.filter { $0.transferPairId != nil }
     }
 
     // MARK: - Relative timestamp
@@ -120,43 +80,26 @@ extension AccountsViewModel {
         let container = DependencyContainer(db: db)
         let vm = AccountsViewModel(container: container)
 
-        vm.netWorth = 1_284_502
-        vm.netWorthDelta = "+4.2%"
-        vm.isDeltaPositive = true
-
         let now = Date()
         let acctId0 = UUID()
         let acctId1 = UUID()
         let acctId2 = UUID()
         vm.accounts = [
-            Account(id: acctId0, createdAt: now, name: "Premier Checking",  type: .chequing,   currency: "USD", balance: 42850),
-            Account(id: acctId1, createdAt: now, name: "High-Yield Reserve", type: .savings,   currency: "USD", balance: 215400),
-            Account(id: acctId2, createdAt: now, name: "Capital Brokerage",  type: .investment, currency: "USD", balance: 1026252),
+            Account(id: acctId0, createdAt: now, name: "Premier Checking",   type: .chequing,   currency: "USD", balance: 42850),
+            Account(id: acctId1, createdAt: now, name: "High-Yield Reserve",  type: .savings,    currency: "USD", balance: 215400),
+            Account(id: acctId2, createdAt: now, name: "Capital Brokerage",   type: .investment, currency: "USD", balance: 1026252),
         ]
         vm.accountMap = Dictionary(uniqueKeysWithValues: vm.accounts.map { ($0.id, $0) })
 
+        let pairId = UUID()
         let calendar = Calendar.current
-        vm.recentTransactions = [
+        vm.transfers = [
             Transaction(
-                id: UUID(), createdAt: now, accountId: acctId0, amount: -124.50,
-                date: calendar.date(byAdding: .day, value: -1, to: now)!,
-                merchant: "Artisan Botany Supplies", note: nil, categoryId: nil,
+                id: UUID(), createdAt: now, accountId: acctId0, amount: -5000,
+                date: calendar.date(byAdding: .day, value: -2, to: now)!,
+                merchant: "Transfer to High-Yield Reserve", note: nil, categoryId: nil,
                 receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
-                transferPairId: nil, isPending: false
-            ),
-            Transaction(
-                id: UUID(), createdAt: now, accountId: acctId2, amount: 3204.00,
-                date: calendar.date(byAdding: .day, value: -3, to: now)!,
-                merchant: "Dividend Payment: CEDR", note: nil, categoryId: nil,
-                receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
-                transferPairId: nil, isPending: false
-            ),
-            Transaction(
-                id: UUID(), createdAt: now, accountId: acctId0, amount: -2410.00,
-                date: calendar.date(byAdding: .day, value: -5, to: now)!,
-                merchant: "Cedarwood Property Tax", note: nil, categoryId: nil,
-                receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
-                transferPairId: nil, isPending: false
+                transferPairId: pairId, isPending: false
             ),
         ]
         return vm
@@ -166,13 +109,9 @@ extension AccountsViewModel {
         let db = try! AppDatabase.makeInMemory()
         let container = DependencyContainer(db: db)
         let vm = AccountsViewModel(container: container)
-        vm.netWorth = 0
-        vm.netWorthDelta = ""
-        vm.isDeltaPositive = true
         vm.accounts = []
         vm.accountMap = [:]
-        vm.recentTransactions = []
-        vm.categoryMap = [:]
+        vm.transfers = []
         return vm
     }
 }

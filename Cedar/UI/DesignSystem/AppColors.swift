@@ -99,14 +99,4 @@ extension Color {
 
     // MARK: Warning — amber, used by BudgetProgressBar (80–99% spend)
     static let appWarning = Color(hex: "#a07820")
-
-    // MARK: Primary CTA Gradient
-    // 15° linear gradient from primary to on-primary-container — the signature brand moment.
-    static var appPrimaryGradient: LinearGradient {
-        LinearGradient(
-            colors: [.appPrimary, .appOnPrimaryContainer],
-            startPoint: UnitPoint(x: 0.13, y: 0),   // ~15°
-            endPoint:   UnitPoint(x: 0.87, y: 1)
-        )
-    }
 }

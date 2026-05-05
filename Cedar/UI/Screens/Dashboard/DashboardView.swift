@@ -69,14 +69,10 @@ private extension DashboardView {
     var spendingTrajectoryCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Net Worth")
-                        .font(.appHeadlineSm)
-                        .foregroundStyle(Color.appPrimary)
-                    Text("Growth Observation")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.78))
-                }
+                Text("Net Worth")
+                    .font(.appHeadlineSm)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.appPrimary)
             }
 
             if hasNetWorthData {
@@ -100,14 +96,10 @@ private extension DashboardView {
 
     var budgetHealthCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Budget Health")
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appPrimary)
-                Text("Resource Allocation")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.78))
-            }
+            Text("Budget Health")
+                .font(.appHeadlineSm)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.appPrimary)
 
             BudgetHealthRings(
                 slices: viewModel.categorySlices,
@@ -191,12 +183,10 @@ private extension DashboardView {
 private extension DashboardView {
     var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            SectionHeader(
-                title: "Recent Activity",
-                subtitle: "The Daily Ledger Entries",
-                actionLabel: "Export CSV",
-                onAction: { /* Phase 1B */ }
-            )
+            Text("Recent Activity")
+                .font(.appHeadlineSm)
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.appPrimary)
 
             if viewModel.recentTransactions.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {

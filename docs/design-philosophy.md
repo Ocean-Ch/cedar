@@ -22,7 +22,7 @@ The palette uses organic, warm tones to reduce eye strain and evoke a sense of p
 | Token | Hex | Usage |
 |---|---|---|
 | `primary` | `#173124` | Brand primary — forest green. Main CTAs, active nav indicators, key data. |
-| `primary-container` | `#2d4739` | Gradient endpoint for CTAs. Also used for dark "Sapling Report" panels. |
+| `primary-container` | `#2d4739` | Hover/depressed state for primary buttons; dark "Sapling Report" panels. |
 | `primary-fixed` | `#ccead6` | Light sage accent. |
 | `primary-fixed-dim` | `#b0cdbb` | Muted sage. |
 | `on-primary` | `#ffffff` | Text on primary-filled elements. |
@@ -58,8 +58,8 @@ Standard 1px borders are **strictly prohibited** for sectioning. Boundaries must
 ### The "Ghost Border" Fallback
 If accessibility requires a visible stroke (e.g., high-contrast mode), use `outline-variant` at **15% opacity maximum**. Never use a 100% opaque border for layout.
 
-### Primary CTA Gradient
-All primary calls-to-action use a **15° linear gradient** from `primary` (#173124) to a sage derived from `on-primary-container` (#98b5a3). This is the signature brand moment — do not use a flat fill for primary buttons.
+### Primary CTA Fill
+All primary calls-to-action use a **solid fill** of `primary` (#173124) with `on-primary` (#ffffff) label text. This matches active navigation chrome, stat panels, and progress accents so CTAs feel intentional and editorial — not decorative. Hover uses `primary-container` (#2d4739), same as the Components section.
 
 ---
 
@@ -113,7 +113,7 @@ Avoid `none` or overly sharp corners on large containers. The organic feel requi
 ## 5. Components
 
 ### Buttons
-- **Primary:** 15° gradient from `primary` (#173124) to `on-primary-container` (#98b5a3). Corner radius: `lg` (4pt). Text: `on-primary`. No shadow — color shift on hover only.
+- **Primary:** Solid `primary` (#173124). Corner radius: `lg` (4pt). Text: `on-primary`. No shadow — on hover, fill shifts to `primary-container` (#2d4739).
 - **Secondary:** No fill, `on-surface` text, `primary` icon. Ghost style.
 - **Tertiary:** `surface-container-high` background with `on-surface` text.
 - On hover: primary shifts to `primary-container` (#2d4739). Transition: `200ms ease-in-out`.
@@ -198,7 +198,7 @@ Read the corresponding `screen.png` before implementing each screen. These notes
 - Form fields: Date of Record (with native date picker), Source Account (dropdown), Payee / Entity (text field), Category (dropdown with icon), Identifiers/Tags (chip input).
 - Reflections / Memo: a textarea with placeholder "Add a personal note about this allocation..."
 - Digital Proof (Receipt): right-side upload zone — dashed `outline-variant` border, "Archive Receipt" label, drag-and-drop hint. Radius: `xl`.
-- CTA button at top right: "Save Transaction" — primary gradient.
+- CTA button at top right: "Save Transaction" — primary solid fill.
 
 ---
 

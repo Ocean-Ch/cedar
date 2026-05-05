@@ -55,7 +55,7 @@ struct AppButton: View {
             if isDestructive {
                 Color.appError
             } else {
-                Color.appPrimaryGradient
+                Color.appPrimary
             }
         case .secondary:
             Color.clear

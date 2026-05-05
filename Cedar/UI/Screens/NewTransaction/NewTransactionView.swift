@@ -81,14 +81,27 @@ private extension NewTransactionView {
     }
 }
 
+// MARK: - Helpers
+
+private extension NewTransactionView {
+    func requiredLabel(_ title: String) -> some View {
+        HStack(spacing: 2) {
+            Text(title)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            Text("*")
+                .font(.appLabel)
+                .foregroundStyle(Color.appError)
+        }
+    }
+}
+
 // MARK: - Amount Section
 
 private extension NewTransactionView {
     var amountSection: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Transaction Amount")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
+            requiredLabel("Transaction Amount")
 
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
                 Text("$")
@@ -99,6 +112,10 @@ private extension NewTransactionView {
                     .font(.appDisplayLg)
                     .foregroundStyle(Color.appOnSurface)
                     .textFieldStyle(.plain)
+                    .onChange(of: viewModel.amountText) { _, newValue in
+                        let filtered = newValue.filter { $0.isNumber || $0 == "." || $0 == "," }
+                        if filtered != newValue { viewModel.amountText = filtered }
+                    }
             }
 
             Rectangle()
@@ -122,7 +139,7 @@ private extension NewTransactionView {
                         .foregroundStyle(Color.appOnSurfaceVariant)
                     DatePicker("", selection: $viewModel.date, displayedComponents: .date)
                         .labelsHidden()
-                        .padding(.vertical, AppSpacing.sm)
+                        .padding(.vertical, AppSpacing.md)
                     Rectangle()
                         .fill(Color.appOutlineVariant)
                         .frame(height: 1)
@@ -131,9 +148,7 @@ private extension NewTransactionView {
 
                 // Source Account
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Source Account")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
+                    requiredLabel("Source Account")
                     Menu {
                         ForEach(viewModel.accounts) { account in
                             Button(account.name) { viewModel.selectedAccountId = account.id }
@@ -166,9 +181,7 @@ private extension NewTransactionView {
             HStack(alignment: .top, spacing: AppSpacing.xl) {
                 // Payee
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Payee / Entity")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
+                    requiredLabel("Payee / Entity")
                     AppTextField(placeholder: "e.g. Hudson Coffee Roasters", text: $viewModel.merchant)
                 }
                 .frame(maxWidth: .infinity)

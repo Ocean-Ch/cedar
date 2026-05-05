@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - Navigation Destinations
 
@@ -71,14 +74,26 @@ struct ContentView: View {
                                 .foregroundStyle(Color.appOnPrimary)
                                 .padding(.horizontal, AppSpacing.md)
                                 .padding(.vertical, AppSpacing.sm)
-                                .background(Color.appPrimaryGradient)
+                                .background(Color.appPrimary)
                                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+                                // Flattens layers so the window toolbar’s material does not
+                                // fringe / shadow along the top edge of the custom label.
+                                .compositingGroup()
                         }
-                        .buttonStyle(.plain)
+                        // Avoids the default toolbar item backing on macOS.
+                        .buttonStyle(.borderless)
                     }
                 }
+                #if os(macOS)
+                .toolbarBackground(Color.appSurface, for: .windowToolbar)
+                #endif
         }
         .navigationSplitViewStyle(.balanced)
+        #if os(macOS)
+        // Removes the default hairline between title bar and content (reads as a “shadow”
+        // above controls that sit on the split of toolbar vs. content).
+        .background { TitlebarSeparatorStyleNone() }
+        #endif
         .sheet(isPresented: $showNewTransaction, onDismiss: {
             guard newTransactionViewModel.didSave else { return }
             dashboardViewModel.load()
@@ -135,3 +150,23 @@ struct ContentView: View {
     ContentView(container: container)
         .frame(width: 1100, height: 700)
 }
+
+// MARK: - macOS window chrome
+
+#if os(macOS)
+/// Disables the system title bar / content separator so it does not sit visually on top of
+/// toolbar controls.
+private struct TitlebarSeparatorStyleNone: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.frame = .zero
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            nsView.window?.titlebarSeparatorStyle = .none
+        }
+    }
+}
+#endif
