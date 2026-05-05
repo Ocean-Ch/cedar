@@ -21,12 +21,20 @@ final class AccountsViewModel {
 
     private let getAccountsUseCase: GetAccountsUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
+    private let updateAccountUseCase: UpdateAccountUseCase
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
         self.getAccountsUseCase = container.getAccounts
         self.getTransactionsUseCase = container.getTransactions
+        self.updateAccountUseCase = container.updateAccount
+    }
+
+    // MARK: - Edit support
+
+    func makeEditViewModel(for account: Account) -> EditAccountViewModel {
+        EditAccountViewModel(account: account, updateAccountUseCase: updateAccountUseCase)
     }
 
     // MARK: - Load

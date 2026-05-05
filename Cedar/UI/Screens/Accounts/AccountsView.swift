@@ -8,6 +8,7 @@ import SwiftUI
 
 struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
+    @State private var editingAccount: Account?
     var onAddAccount: (() -> Void)?
 
     init(
@@ -28,6 +29,9 @@ struct AccountsView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        .sheet(item: $editingAccount, onDismiss: { viewModel.load() }) { account in
+            EditAccountView(viewModel: viewModel.makeEditViewModel(for: account))
+        }
     }
 }
 
@@ -45,6 +49,7 @@ private extension AccountsView {
                     ForEach(viewModel.accounts.prefix(3)) { account in
                         AccountCard(account: account)
                             .frame(maxWidth: .infinity)
+                            .onTapGesture { editingAccount = account }
                     }
                     // Keep the 3-column rhythm stable when fewer accounts are present.
                     if viewModel.accounts.count < 3 {
