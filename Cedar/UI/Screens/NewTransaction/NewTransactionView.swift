@@ -128,27 +128,27 @@ private extension NewTransactionView {
 // MARK: - Form Grid
 
 private extension NewTransactionView {
+    var formFieldDivider: some View {
+        Rectangle()
+            .fill(Color.appOutlineVariant)
+            .frame(height: 1)
+    }
+
     var formGrid: some View {
         VStack(spacing: AppSpacing.xl) {
             // Row 1: Date of Record | Source Account
-            HStack(alignment: .top, spacing: AppSpacing.xl) {
-                // Date
-                VStack(alignment: .leading, spacing: 0) {
+            Grid(alignment: .leading, horizontalSpacing: AppSpacing.xl, verticalSpacing: 0) {
+                GridRow {
                     Text("Date of Record")
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
+                    requiredLabel("Source Account")
+                }
+                GridRow {
                     DatePicker("", selection: $viewModel.date, displayedComponents: .date)
                         .labelsHidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.vertical, AppSpacing.md)
-                    Rectangle()
-                        .fill(Color.appOutlineVariant)
-                        .frame(height: 1)
-                }
-                .frame(maxWidth: .infinity)
-
-                // Source Account
-                VStack(alignment: .leading, spacing: 0) {
-                    requiredLabel("Source Account")
                     Menu {
                         ForEach(viewModel.accounts) { account in
                             Button(account.name) { viewModel.selectedAccountId = account.id }
@@ -170,27 +170,27 @@ private extension NewTransactionView {
                         }
                         .padding(.vertical, AppSpacing.md)
                     }
-                    Rectangle()
-                        .fill(Color.appOutlineVariant)
-                        .frame(height: 1)
                 }
-                .frame(maxWidth: .infinity)
+                GridRow {
+                    formFieldDivider
+                    formFieldDivider
+                }
             }
 
             // Row 2: Payee / Entity | Category
-            HStack(alignment: .top, spacing: AppSpacing.xl) {
-                // Payee
-                VStack(alignment: .leading, spacing: 0) {
+            Grid(alignment: .leading, horizontalSpacing: AppSpacing.xl, verticalSpacing: 0) {
+                GridRow {
                     requiredLabel("Payee / Entity")
-                    AppTextField(placeholder: "e.g. Hudson Coffee Roasters", text: $viewModel.merchant)
-                }
-                .frame(maxWidth: .infinity)
-
-                // Category
-                VStack(alignment: .leading, spacing: 0) {
                     Text("Category")
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+                GridRow {
+                    TextField("e.g. Hudson Coffee Roasters", text: $viewModel.merchant)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                        .textFieldStyle(.plain)
+                        .padding(.vertical, AppSpacing.md)
                     Menu {
                         Button("None") { viewModel.selectedCategoryId = nil }
                         ForEach(viewModel.categories) { category in
@@ -223,11 +223,11 @@ private extension NewTransactionView {
                         }
                         .padding(.vertical, AppSpacing.md)
                     }
-                    Rectangle()
-                        .fill(Color.appOutlineVariant)
-                        .frame(height: 1)
                 }
-                .frame(maxWidth: .infinity)
+                GridRow {
+                    formFieldDivider
+                    formFieldDivider
+                }
             }
         }
     }

@@ -23,3 +23,5 @@ build/
 .compile
 buildServer.json
 buildServer.json.bak
+
+.claude/worktrees
