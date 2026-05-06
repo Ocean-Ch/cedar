@@ -9,6 +9,7 @@ import SwiftUI
 
 struct DashboardView: View {
     @State private var viewModel: DashboardViewModel
+    @State private var selectedNetWorthRange: NetWorthRange = .allTime
     private let topCardHeight: CGFloat = 430
 
     init(viewModel: DashboardViewModel) {
@@ -76,7 +77,11 @@ private extension DashboardView {
             }
 
             if hasNetWorthData {
-                NetWorthLineChart(dataPoints: viewModel.netWorthHistory)
+                NetWorthLineChart(
+                    dataPoints: filteredNetWorthHistory,
+                    range: selectedNetWorthRange,
+                    xDomain: selectedRangeDomain
+                )
                     .frame(height: 280)
             } else {
                 EmptyDashboardChart()
@@ -151,7 +156,9 @@ private extension DashboardView {
 
     var dashboardQuickActionsBar: some View {
         HStack(spacing: 0) {
-            quickActionButton(icon: "calendar", label: "Quarterly View")
+            ForEach(NetWorthRange.allCases) { range in
+                quickActionButton(range: range)
+            }
         }
         .padding(.vertical, AppSpacing.sm)
         .padding(.horizontal, AppSpacing.md)
@@ -160,22 +167,119 @@ private extension DashboardView {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    func quickActionButton(icon: String, label: String) -> some View {
-        Button(action: {}) {
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: icon)
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-                Text(label)
-                    .appLabelStyle()
-            }
-            .foregroundStyle(Color.appPrimary)
-            .padding(.horizontal, AppSpacing.sm)
-            .padding(.vertical, AppSpacing.xs)
+    func quickActionButton(range: NetWorthRange) -> some View {
+        let isSelected = selectedNetWorthRange == range
+        return Button {
+            selectedNetWorthRange = range
+        } label: {
+            Text(range.label)
+                .appLabelStyle()
+                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appPrimary)
+                .padding(.horizontal, AppSpacing.sm)
+                .padding(.vertical, AppSpacing.xs)
+                .background(
+                    RoundedRectangle(cornerRadius: AppRadius.full)
+                        .fill(isSelected ? Color.appPrimary : Color.clear)
+                )
         }
         .buttonStyle(.plain)
+        .contentShape(Rectangle())
     }
 
+    var filteredNetWorthHistory: [NetWorthDataPoint] {
+        let sorted = viewModel.netWorthHistory.sorted { $0.date < $1.date }
+        guard !sorted.isEmpty else { return [] }
+
+        let calendar = Calendar.current
+        let now = Date()
+        let startDate = selectedNetWorthRange
+            .lowerBoundDate(from: now, earliestDataPoint: sorted.first?.date) ?? now
+        let startMonth = calendar.monthStart(for: startDate)
+        let endMonth = calendar.monthStart(for: now)
+
+        var valueByMonth: [Date: Double] = [:]
+        for point in sorted {
+            valueByMonth[calendar.monthStart(for: point.date)] = point.amount
+        }
+
+        var points: [NetWorthDataPoint] = []
+        var cursor = startMonth
+        while cursor <= endMonth {
+            points.append(
+                NetWorthDataPoint(
+                    date: cursor,
+                    amount: valueByMonth[cursor] ?? 0
+                )
+            )
+            guard let next = calendar.date(byAdding: .month, value: 1, to: cursor) else {
+                break
+            }
+            cursor = next
+        }
+
+        return points
+    }
+
+    var selectedRangeDomain: ClosedRange<Date> {
+        let calendar = Calendar.current
+        let now = Date()
+        let sorted = viewModel.netWorthHistory.sorted { $0.date < $1.date }
+        let startDate = selectedNetWorthRange
+            .lowerBoundDate(from: now, earliestDataPoint: sorted.first?.date) ?? now
+        return calendar.monthStart(for: startDate)...now
+    }
+
+}
+
+enum NetWorthRange: String, CaseIterable, Identifiable {
+    case oneMonth
+    case threeMonths
+    case oneYear
+    case fiveYears
+    case allTime
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .oneMonth: "1M"
+        case .threeMonths: "3M"
+        case .oneYear: "1Y"
+        case .fiveYears: "5Y"
+        case .allTime: "All Time"
+        }
+    }
+
+    func lowerBoundDate(from referenceDate: Date, earliestDataPoint: Date? = nil) -> Date? {
+        let calendar = Calendar.current
+        switch self {
+        case .oneMonth:
+            return calendar.date(byAdding: .month, value: -1, to: referenceDate)
+        case .threeMonths:
+            return calendar.date(byAdding: .month, value: -3, to: referenceDate)
+        case .oneYear:
+            return calendar.date(byAdding: .year, value: -1, to: referenceDate)
+        case .fiveYears:
+            return calendar.date(byAdding: .year, value: -5, to: referenceDate)
+        case .allTime:
+            if let earliestDataPoint {
+                return calendar.monthStart(for: earliestDataPoint)
+            }
+            return nil
+        }
+    }
+}
+
+private extension Calendar {
+    func monthStart(for date: Date) -> Date {
+        self.date(from: self.dateComponents([.year, .month], from: date)) ?? date
+    }
+}
+
+private extension DashboardView {
+    var hasNetWorthData: Bool {
+        filteredNetWorthHistory.contains { $0.amount > 0 }
+    }
 }
 
 // MARK: - Recent Activity section
@@ -231,12 +335,6 @@ private struct DeltaPill: View {
                 isPositive ? Color.appPrimaryFixed : Color.appSecondaryContainer
             )
             .clipShape(Capsule())
-    }
-}
-
-private extension DashboardView {
-    var hasNetWorthData: Bool {
-        viewModel.netWorthHistory.contains { $0.amount > 0 }
     }
 }
 
