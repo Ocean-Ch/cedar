@@ -37,14 +37,34 @@ final class DashboardViewModel {
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let getSpendingOverTimeUseCase: GetSpendingOverTimeUseCase
+    private let deleteTransactionUseCase: DeleteTransactionUseCase
+    private let container: DependencyContainer
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
+        self.container = container
         self.getNetWorthUseCase = container.getNetWorth
         self.getTransactionsUseCase = container.getTransactions
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.getSpendingOverTimeUseCase = container.getSpendingOverTime
+        self.deleteTransactionUseCase = container.deleteTransaction
+    }
+
+    // MARK: - Edit / Delete
+
+    func makeEditViewModel(for transaction: Transaction) -> NewTransactionViewModel {
+        NewTransactionViewModel(container: container, editing: transaction)
+    }
+
+    @MainActor
+    func deleteTransaction(_ id: UUID) {
+        do {
+            try deleteTransactionUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Load

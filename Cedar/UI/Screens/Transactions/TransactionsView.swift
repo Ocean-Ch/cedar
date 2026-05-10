@@ -10,6 +10,8 @@ import SwiftUI
 
 struct TransactionsView: View {
     @State private var viewModel: TransactionsViewModel
+    @State private var editingTransaction: Transaction?
+    @State private var pendingDelete: Transaction?
 
     init(viewModel: TransactionsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -26,6 +28,26 @@ struct TransactionsView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
+            NewTransactionView(viewModel: viewModel.makeEditViewModel(for: txn))
+                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+        }
+        .alert(
+            "Delete this transaction?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { txn in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteTransaction(txn.id)
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { txn in
+            Text("\(txn.merchant) will be permanently removed.")
+        }
     }
 }
 
@@ -99,7 +121,9 @@ private extension TransactionsView {
                             categoryName: category?.name,
                             categoryIcon: category?.icon,
                             categoryColor: category?.color,
-                            accountName: account?.name
+                            accountName: account?.name,
+                            onEdit: { editingTransaction = txn },
+                            onDelete: { pendingDelete = txn }
                         )
                         .padding(.horizontal, AppSpacing.md)
                     }

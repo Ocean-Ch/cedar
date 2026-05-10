@@ -61,13 +61,33 @@ final class TransactionsViewModel {
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAccountsUseCase: GetAccountsUseCase
+    private let deleteTransactionUseCase: DeleteTransactionUseCase
+    private let container: DependencyContainer
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
+        self.container = container
         self.getTransactionsUseCase = container.getTransactions
         self.getCategoriesUseCase = container.getCategories
         self.getAccountsUseCase = container.getAccounts
+        self.deleteTransactionUseCase = container.deleteTransaction
+    }
+
+    // MARK: - Edit / Delete
+
+    func makeEditViewModel(for transaction: Transaction) -> NewTransactionViewModel {
+        NewTransactionViewModel(container: container, editing: transaction)
+    }
+
+    @MainActor
+    func deleteTransaction(_ id: UUID) {
+        do {
+            try deleteTransactionUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Load

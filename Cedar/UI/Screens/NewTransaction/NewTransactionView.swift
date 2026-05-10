@@ -59,13 +59,13 @@ private extension NewTransactionView {
 private extension NewTransactionView {
     var sheetHeader: some View {
         HStack(alignment: .center) {
-            Text("Record Entry")
+            Text(viewModel.headerTitle)
                 .font(.appHeadline)
                 .foregroundStyle(Color.appOnSurface)
 
             Spacer(minLength: AppSpacing.lg)
 
-            AppButton(label: "Save Transaction", variant: .primary, action: {
+            AppButton(label: viewModel.saveButtonLabel, variant: .primary, action: {
                 viewModel.save()
             })
         }

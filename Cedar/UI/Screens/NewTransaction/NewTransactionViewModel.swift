@@ -1,11 +1,17 @@
-import SwiftUI
+import Foundation
 
 // MARK: - NewTransactionViewModel
-// Owns CreateTransactionUseCase, GetAccountsUseCase, GetCategoriesUseCase, GetTagsUseCase.
-// Exposed as a sheet — sets didSave = true on success so the View can dismiss.
+// Owns CreateTransactionUseCase, UpdateTransactionUseCase, GetAccountsUseCase,
+// GetCategoriesUseCase, GetTagsUseCase. Used as a sheet for both create and
+// edit flows — sets didSave = true on success so the View can dismiss.
 
 @Observable
 final class NewTransactionViewModel {
+
+    enum Mode: Equatable {
+        case create
+        case edit(transactionId: UUID)
+    }
 
     // MARK: - Form state
 
@@ -18,6 +24,18 @@ final class NewTransactionViewModel {
     var tagInput: String = ""
     var selectedTagIds: [UUID] = []
     var memo: String = ""
+
+    // MARK: - Mode
+
+    var mode: Mode = .create
+
+    var isEditing: Bool {
+        if case .edit = mode { return true }
+        return false
+    }
+
+    var headerTitle: String { isEditing ? "Edit Entry" : "Record Entry" }
+    var saveButtonLabel: String { isEditing ? "Save Changes" : "Save Transaction" }
 
     // MARK: - Data state
 
@@ -52,17 +70,29 @@ final class NewTransactionViewModel {
     // MARK: - Use Cases
 
     private let createTransactionUseCase: CreateTransactionUseCase
+    private let updateTransactionUseCase: UpdateTransactionUseCase
     private let getAccountsUseCase: GetAccountsUseCase
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getTagsUseCase: GetTagsUseCase
+
+    // Pre-staged seed when constructed for editing — applied during load() once
+    // accounts/categories/tags are available.
+    private var pendingSeed: Transaction? = nil
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
         self.createTransactionUseCase = container.createTransaction
+        self.updateTransactionUseCase = container.updateTransaction
         self.getAccountsUseCase = container.getAccounts
         self.getCategoriesUseCase = container.getCategories
         self.getTagsUseCase = container.getTags
+    }
+
+    convenience init(container: DependencyContainer, editing transaction: Transaction) {
+        self.init(container: container)
+        self.mode = .edit(transactionId: transaction.id)
+        self.pendingSeed = transaction
     }
 
     // MARK: - Load
@@ -75,13 +105,33 @@ final class NewTransactionViewModel {
             accounts = try getAccountsUseCase.execute()
             categories = try getCategoriesUseCase.execute(.init(includeSystem: false, parentId: nil))
             tags = try getTagsUseCase.execute()
-            if selectedAccountId == nil {
+
+            if let seed = pendingSeed {
+                applySeed(seed)
+                pendingSeed = nil
+            } else if selectedAccountId == nil {
                 selectedAccountId = accounts.first?.id
             }
         } catch {
             errorMessage = error.localizedDescription
         }
         isLoading = false
+    }
+
+    @MainActor
+    private func applySeed(_ txn: Transaction) {
+        let absAmount = abs(NSDecimalNumber(decimal: txn.amount).doubleValue)
+        amountText = String(format: "%.2f", absAmount)
+        isExpense = txn.amount < 0
+        date = txn.date
+        selectedAccountId = txn.accountId
+        merchant = txn.merchant
+        selectedCategoryId = txn.categoryId
+        memo = txn.note ?? ""
+
+        if let existing = try? getTagsUseCase.execute(for: txn.id) {
+            selectedTagIds = existing.map { $0.id }
+        }
     }
 
     // MARK: - Save
@@ -104,18 +154,34 @@ final class NewTransactionViewModel {
         isSaving = true
         errorMessage = nil
         do {
-            _ = try createTransactionUseCase.execute(.init(
-                accountId: accountId,
-                amount: amount,
-                date: date,
-                merchant: merchant,
-                note: memo.isEmpty ? nil : memo,
-                categoryId: selectedCategoryId,
-                tagIds: selectedTagIds,
-                receiptImagePath: nil,
-                isRecurring: false,
-                recurrenceRule: nil
-            ))
+            switch mode {
+            case .create:
+                _ = try createTransactionUseCase.execute(.init(
+                    accountId: accountId,
+                    amount: amount,
+                    date: date,
+                    merchant: merchant,
+                    note: memo.isEmpty ? nil : memo,
+                    categoryId: selectedCategoryId,
+                    tagIds: selectedTagIds,
+                    receiptImagePath: nil,
+                    isRecurring: false,
+                    recurrenceRule: nil
+                ))
+            case .edit(let id):
+                _ = try updateTransactionUseCase.execute(.init(
+                    id: id,
+                    amount: amount,
+                    date: date,
+                    merchant: merchant,
+                    note: memo.isEmpty ? nil : memo,
+                    categoryId: selectedCategoryId,
+                    tagIds: selectedTagIds,
+                    receiptImagePath: nil,
+                    isRecurring: nil,
+                    recurrenceRule: nil
+                ))
+            }
             didSave = true
         } catch {
             errorMessage = error.localizedDescription
@@ -155,6 +221,8 @@ final class NewTransactionViewModel {
         memo = ""
         errorMessage = nil
         didSave = false
+        mode = .create
+        pendingSeed = nil
     }
 }
 
