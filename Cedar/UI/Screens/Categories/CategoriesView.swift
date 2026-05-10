@@ -10,6 +10,8 @@ import SwiftUI
 
 struct CategoriesView: View {
     @State private var viewModel: CategoriesViewModel
+    @State private var editingCategory: Category?
+    @State private var pendingDelete: Category?
     var onAddCategory: (() -> Void)?
 
     init(viewModel: CategoriesViewModel, onAddCategory: (() -> Void)? = nil) {
@@ -29,6 +31,25 @@ struct CategoriesView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        .sheet(item: $editingCategory, onDismiss: { viewModel.load() }) { category in
+            NewCategoryView(viewModel: viewModel.makeEditViewModel(for: category))
+        }
+        .alert(
+            "Delete this category?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { category in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteCategory(category.id)
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { category in
+            Text("\(category.name) will be permanently removed. Transactions in this category will become uncategorized.")
+        }
     }
 }
 
@@ -138,7 +159,13 @@ private extension CategoriesView {
             let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
             LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                 ForEach(viewModel.categoryRows) { row in
-                    CategoryCard(category: row.category, summary: row.summary)
+                    CategoryCard(
+                        category: row.category,
+                        summary: row.summary,
+                        onEdit: { editingCategory = row.category },
+                        // System categories are protected from deletion.
+                        onDelete: row.category.isSystem ? nil : { pendingDelete = row.category }
+                    )
                 }
                 AddCategoryCard(action: { onAddCategory?() })
             }

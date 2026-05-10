@@ -32,13 +32,33 @@ final class CategoriesViewModel {
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
+    private let deleteCategoryUseCase: DeleteCategoryUseCase
+    private let container: DependencyContainer
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
+        self.container = container
         self.getCategoriesUseCase = container.getCategories
         self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
+        self.deleteCategoryUseCase = container.deleteCategory
+    }
+
+    // MARK: - Edit / Delete
+
+    func makeEditViewModel(for category: Category) -> NewCategoryViewModel {
+        NewCategoryViewModel(container: container, editing: category)
+    }
+
+    @MainActor
+    func deleteCategory(_ id: UUID) {
+        do {
+            try deleteCategoryUseCase.execute(.init(id: id, reassignTo: nil))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Load

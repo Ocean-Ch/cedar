@@ -22,6 +22,7 @@ final class AccountsViewModel {
     private let getAccountsUseCase: GetAccountsUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let updateAccountUseCase: UpdateAccountUseCase
+    private let deleteAccountUseCase: DeleteAccountUseCase
 
     // MARK: - Init
 
@@ -29,12 +30,23 @@ final class AccountsViewModel {
         self.getAccountsUseCase = container.getAccounts
         self.getTransactionsUseCase = container.getTransactions
         self.updateAccountUseCase = container.updateAccount
+        self.deleteAccountUseCase = container.deleteAccount
     }
 
-    // MARK: - Edit support
+    // MARK: - Edit / Delete
 
     func makeEditViewModel(for account: Account) -> EditAccountViewModel {
         EditAccountViewModel(account: account, updateAccountUseCase: updateAccountUseCase)
+    }
+
+    @MainActor
+    func deleteAccount(_ id: UUID) {
+        do {
+            try deleteAccountUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Load

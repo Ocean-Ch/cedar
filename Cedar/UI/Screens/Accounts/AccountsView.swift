@@ -9,6 +9,7 @@ import SwiftUI
 struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
     @State private var editingAccount: Account?
+    @State private var pendingDelete: Account?
     var onAddAccount: (() -> Void)?
 
     init(
@@ -32,6 +33,22 @@ struct AccountsView: View {
         .sheet(item: $editingAccount, onDismiss: { viewModel.load() }) { account in
             EditAccountView(viewModel: viewModel.makeEditViewModel(for: account))
         }
+        .alert(
+            "Delete this account?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { account in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteAccount(account.id)
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { account in
+            Text("\(account.name) will be permanently removed. Accounts with transactions cannot be deleted.")
+        }
     }
 }
 
@@ -47,7 +64,11 @@ private extension AccountsView {
             if viewModel.hasAccounts {
                 HStack(spacing: AppSpacing.md) {
                     ForEach(viewModel.accounts.prefix(3)) { account in
-                        AccountCard(account: account)
+                        AccountCard(
+                            account: account,
+                            onEdit: { editingAccount = account },
+                            onDelete: { pendingDelete = account }
+                        )
                             .frame(maxWidth: .infinity)
                             .onTapGesture { editingAccount = account }
                     }

@@ -15,17 +15,22 @@ struct CategorySpendSummary {
 // MARK: - CategoryCard
 // Shows category icon, name, budget amount, spent amount, a BudgetProgressBar,
 // and a "X% utilized / $Y left" footer. Overspent variant shows OVERSPENT badge.
+// When onEdit/onDelete are wired, hover reveals action icons in the top-right;
+// any existing top-right content (e.g. OVERSPENT badge) nudges left to make
+// room. See HoverRevealActions.
 // Last-in-grid add-new variant: dashed border, centered +.
 
 struct CategoryCard: View {
     let category: Category
     let summary: CategorySpendSummary
 
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
+
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            // Header row: icon + name + overspent badge
+            // Header row: icon + overspent badge — badge slides left on hover; actions overlay trailing.
             HStack(alignment: .top) {
-                // Icon badge
                 ZStack {
                     RoundedRectangle(cornerRadius: AppRadius.lg)
                         .fill(Color.from(categoryColor: category.color).opacity(0.15))
@@ -48,6 +53,13 @@ struct CategoryCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: AppRadius.default))
                 }
             }
+            .hoverActions(
+                alignment: .topTrailing,
+                onEdit: onEdit,
+                onDelete: onDelete,
+                editLabel: "Edit category",
+                deleteLabel: "Delete category"
+            )
 
             // Category name
             Text(category.name)
@@ -90,6 +102,7 @@ struct CategoryCard: View {
         .padding(AppSpacing.md)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        .hoverActionContext()
     }
 }
 
@@ -151,7 +164,7 @@ struct AddCategoryCard: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
                   spacing: AppSpacing.md) {
             ForEach(Array(cats.enumerated()), id: \.offset) { _, pair in
-                CategoryCard(category: pair.0, summary: pair.1)
+                CategoryCard(category: pair.0, summary: pair.1, onEdit: {}, onDelete: {})
             }
             AddCategoryCard(action: {})
         }

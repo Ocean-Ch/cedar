@@ -3,6 +3,8 @@ import SwiftUI
 // MARK: - AccountCard
 // Displays an account with type tag, masked number, balance, and budget usage bar.
 // Pass nil for `account` to render the add-new variant (dashed border, centered +).
+// When onEdit/onDelete are wired, hover reveals edit/delete icons in the top-right;
+// the existing type tag nudges left to make room. See HoverRevealActions.
 
 struct AccountCard: View {
     let account: Account?
@@ -10,6 +12,10 @@ struct AccountCard: View {
     // Spend context provided by ViewModel — optional; bar hidden if nil.
     var budgetUsed: Double? = nil
     var budgetTotal: Double? = nil
+
+    // Optional row actions. When either is non-nil, hover reveals icon controls.
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     var body: some View {
         if let account {
@@ -23,7 +29,7 @@ struct AccountCard: View {
 
     private func filledCard(_ account: Account) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            // Type tag row
+            // Type tag row — type tag slides left on hover; actions overlay on the trailing edge.
             HStack {
                 accountTypeIcon(account.type)
                 Spacer()
@@ -31,6 +37,13 @@ struct AccountCard: View {
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
+            .hoverActions(
+                alignment: .trailing,
+                onEdit: onEdit,
+                onDelete: onDelete,
+                editLabel: "Edit account",
+                deleteLabel: "Delete account"
+            )
 
             // Balance
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -58,6 +71,7 @@ struct AccountCard: View {
         .padding(AppSpacing.md)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        .hoverActionContext()
     }
 
     // MARK: Add-new card
@@ -125,13 +139,17 @@ extension AccountType {
             account: Account(id: UUID(), createdAt: .now, name: "Premier Checking",
                              type: .chequing, currency: "USD", balance: 42850.00),
             budgetUsed: 27000,
-            budgetTotal: 42000
+            budgetTotal: 42000,
+            onEdit: {},
+            onDelete: {}
         )
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "High-Yield Reserve",
                              type: .savings, currency: "USD", balance: 215400.12),
             budgetUsed: nil,
-            budgetTotal: nil
+            budgetTotal: nil,
+            onEdit: {},
+            onDelete: {}
         )
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "Capital Brokerage",

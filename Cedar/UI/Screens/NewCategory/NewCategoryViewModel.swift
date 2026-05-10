@@ -1,16 +1,37 @@
 import SwiftUI
 
 // MARK: - NewCategoryViewModel
-// Owns CreateCategoryUseCase. Exposed as a sheet — sets didSave = true on success.
+// Owns CreateCategoryUseCase and UpdateCategoryUseCase. Used as a sheet for both
+// create and edit flows — sets didSave = true on success.
 
 @Observable
 final class NewCategoryViewModel {
+
+    enum Mode: Equatable {
+        case create
+        case edit(categoryId: UUID)
+    }
 
     // MARK: - Form state
 
     var name: String = ""
     var selectedColor: String = "indigo"
     var selectedIcon: String = "tag.fill"
+
+    // MARK: - Mode
+
+    var mode: Mode = .create
+
+    var isEditing: Bool {
+        if case .edit = mode { return true }
+        return false
+    }
+
+    var headerTitle: String { isEditing ? "Edit Category" : "New Category" }
+    var saveButtonLabel: String {
+        if isSaving { return "Saving..." }
+        return isEditing ? "Save Changes" : "Save Category"
+    }
 
     // MARK: - UI state
 
@@ -39,11 +60,21 @@ final class NewCategoryViewModel {
     // MARK: - Use Cases
 
     private let createCategoryUseCase: CreateCategoryUseCase
+    private let updateCategoryUseCase: UpdateCategoryUseCase
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
         self.createCategoryUseCase = container.createCategory
+        self.updateCategoryUseCase = container.updateCategory
+    }
+
+    convenience init(container: DependencyContainer, editing category: Category) {
+        self.init(container: container)
+        self.mode = .edit(categoryId: category.id)
+        self.name = category.name
+        self.selectedColor = category.color
+        self.selectedIcon = category.icon
     }
 
     // MARK: - Save
@@ -58,12 +89,22 @@ final class NewCategoryViewModel {
         isSaving = true
         errorMessage = nil
         do {
-            _ = try createCategoryUseCase.execute(.init(
-                name: trimmedName,
-                color: selectedColor,
-                icon: selectedIcon,
-                parentCategoryId: nil
-            ))
+            switch mode {
+            case .create:
+                _ = try createCategoryUseCase.execute(.init(
+                    name: trimmedName,
+                    color: selectedColor,
+                    icon: selectedIcon,
+                    parentCategoryId: nil
+                ))
+            case .edit(let id):
+                _ = try updateCategoryUseCase.execute(.init(
+                    id: id,
+                    name: trimmedName,
+                    color: selectedColor,
+                    icon: selectedIcon
+                ))
+            }
             didSave = true
         } catch {
             errorMessage = error.localizedDescription
@@ -81,6 +122,7 @@ final class NewCategoryViewModel {
         isSaving = false
         errorMessage = nil
         didSave = false
+        mode = .create
     }
 }
 

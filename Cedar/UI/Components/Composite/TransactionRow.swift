@@ -4,9 +4,9 @@ import SwiftUI
 // Displays a single transaction in list contexts (Dashboard, Transactions, Accounts screens).
 // Layout: [icon badge] [description + meta] [date] [amount]
 // Amount: primary color for income (+), onSurface for expenses.
-// On hover (when onEdit/onDelete are wired), the date+amount slide left and
-// edit/delete action icons fade in on the trailing edge.
-// No divider — rows are separated by AppSpacing.sm gap in the parent list.
+// When onEdit/onDelete are wired, hover reveals edit/delete icons on the trailing
+// edge (see HoverRevealActions). No divider — rows are separated by
+// AppSpacing.sm gap in the parent list.
 
 struct TransactionRow: View {
     let transaction: Transaction
@@ -24,13 +24,6 @@ struct TransactionRow: View {
     // on the trailing edge.
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
-
-    @State private var isHovered = false
-
-    private var hasActions: Bool { onEdit != nil || onDelete != nil }
-
-    // Width reserved for the trailing actions cluster when revealed.
-    private static let actionsRowWidth: CGFloat = 72
 
     private var isIncome: Bool {
         transaction.amount > 0
@@ -95,22 +88,14 @@ struct TransactionRow: View {
                 .frame(minWidth: 110, alignment: .trailing)
         }
         .padding(.vertical, AppSpacing.sm)
-        // Reserve space on hover so date/amount slide left to make room.
-        .padding(.trailing, hasActions && isHovered ? Self.actionsRowWidth : 0)
-        .overlay(alignment: .trailing) {
-            if hasActions {
-                actionButtons
-                    .opacity(isHovered ? 1 : 0)
-                    .scaleEffect(isHovered ? 1 : 0.92, anchor: .trailing)
-                    .offset(x: isHovered ? 0 : 6)
-                    .allowsHitTesting(isHovered)
-            }
-        }
-        .contentShape(Rectangle())
-        .animation(.snappy(duration: 0.18, extraBounce: 0), value: isHovered)
-        .onHover { hovering in
-            isHovered = hovering
-        }
+        .hoverActions(
+            alignment: .trailing,
+            onEdit: onEdit,
+            onDelete: onDelete,
+            editLabel: "Edit transaction",
+            deleteLabel: "Delete transaction"
+        )
+        .hoverActionContext()
     }
 
     private var iconBadge: some View {
@@ -131,46 +116,6 @@ struct TransactionRow: View {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
         }
-    }
-
-    private var actionButtons: some View {
-        HStack(spacing: AppSpacing.xs) {
-            if let onEdit {
-                actionButton(
-                    systemImage: "pencil",
-                    tint: Color.appOnSurfaceVariant,
-                    accessibilityLabel: "Edit transaction",
-                    action: onEdit
-                )
-            }
-            if let onDelete {
-                actionButton(
-                    systemImage: "trash",
-                    tint: Color.appError,
-                    accessibilityLabel: "Delete transaction",
-                    action: onDelete
-                )
-            }
-        }
-    }
-
-    private func actionButton(
-        systemImage: String,
-        tint: Color,
-        accessibilityLabel: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .imageScale(.small)
-                .fontWeight(.regular)
-                .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .background(Color.appSurfaceContainerHigh.opacity(0.7))
-                .clipShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(accessibilityLabel)
     }
 }
 

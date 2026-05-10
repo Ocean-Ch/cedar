@@ -31,7 +31,7 @@ private extension NewCategoryView {
     var content: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(alignment: .top) {
-                Text("New Category")
+                Text(viewModel.headerTitle)
                     .font(.appHeadline)
                     .foregroundStyle(Color.appOnSurface)
                 Spacer()
@@ -146,7 +146,7 @@ private extension NewCategoryView {
             .buttonStyle(.plain)
 
             AppButton(
-                label: viewModel.isSaving ? "Saving..." : "Save Category",
+                label: viewModel.saveButtonLabel,
                 variant: .primary,
                 action: { viewModel.save() }
             )
