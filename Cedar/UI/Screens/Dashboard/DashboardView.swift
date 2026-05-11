@@ -16,6 +16,7 @@ struct DashboardView: View {
     @State private var selectedNetWorthRange: NetWorthRange = .allTime
     @State private var editingTransaction: Transaction?
     @State private var pendingDelete: Transaction?
+    @State private var hoveredNetWorthPoint: NetWorthDataPoint? = nil
     private let topCardHeight: CGFloat = 430
 
     init(viewModel: DashboardViewModel) {
@@ -96,13 +97,17 @@ private extension DashboardView {
 
     var spendingTrajectoryCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            cardHeader(eyebrow: "Trajectory", title: "Net Worth")
+            HStack(alignment: .top) {
+                cardHeader(eyebrow: "Trajectory", title: "Net Worth")
+                Spacer()
+                trajectoryHoverReadout
+            }
 
             if hasNetWorthData {
                 NetWorthLineChart(
                     dataPoints: filteredNetWorthHistory,
-                    range: selectedNetWorthRange,
-                    xDomain: selectedRangeDomain
+                    xDomain: selectedRangeDomain,
+                    onHover: { hoveredNetWorthPoint = $0 }
                 )
                     .frame(height: 280)
             } else {
@@ -117,6 +122,39 @@ private extension DashboardView {
         .padding(AppSpacing.lg)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        .onChange(of: filteredNetWorthHistory.count) { _, _ in
+            // Range switch resets the hover so a stale point can't linger.
+            hoveredNetWorthPoint = nil
+        }
+    }
+
+    /// Card-header readout shown on the right of the Net Worth title.
+    /// • Hovering: amount in serif + date in label.
+    /// • Idle: "SINCE …" caption when the requested range exceeds available
+    ///   data; otherwise blank (the trajectory speaks for itself).
+    @ViewBuilder
+    var trajectoryHoverReadout: some View {
+        if let point = hoveredNetWorthPoint {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(formattedAmount(point.amount))
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appPrimary)
+                    .monospacedDigit()
+                Text(point.date.formatted(.dateTime.month(.abbreviated).day().year()))
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.9))
+            }
+            .transition(.opacity)
+        } else if let caption = trackingSinceCaption {
+            Text(caption)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
+                .padding(.top, 2)
+        }
+    }
+
+    private func formattedAmount(_ value: Double) -> String {
+        value.formatted(.currency(code: "USD").precision(.fractionLength(0)))
     }
 
     // ── Budget Health card ────────────────────────────────────────────────
@@ -210,49 +248,38 @@ private extension DashboardView {
         .contentShape(Rectangle())
     }
 
+    /// Daily snapshots clamped to the requested range. The lower bound is the
+    /// later of (range floor, data start) — we never invent zero days before
+    /// the ledger actually began.
     var filteredNetWorthHistory: [NetWorthDataPoint] {
-        let sorted = viewModel.netWorthHistory.sorted { $0.date < $1.date }
-        guard !sorted.isEmpty else { return [] }
-
-        let calendar = Calendar.current
-        let now = Date()
-        let startDate = selectedNetWorthRange
-            .lowerBoundDate(from: now, earliestDataPoint: sorted.first?.date) ?? now
-        let startMonth = calendar.monthStart(for: startDate)
-        let endMonth = calendar.monthStart(for: now)
-
-        var valueByMonth: [Date: Double] = [:]
-        for point in sorted {
-            valueByMonth[calendar.monthStart(for: point.date)] = point.amount
-        }
-
-        var points: [NetWorthDataPoint] = []
-        var cursor = startMonth
-        while cursor <= endMonth {
-            points.append(
-                NetWorthDataPoint(
-                    date: cursor,
-                    amount: valueByMonth[cursor] ?? 0
-                )
-            )
-            guard let next = calendar.date(byAdding: .month, value: 1, to: cursor) else {
-                break
-            }
-            cursor = next
-        }
-
-        return points
+        let domain = selectedRangeDomain
+        return viewModel.netWorthHistory.filter { domain.contains($0.date) }
     }
 
+    /// Domain for the chart's x-scale. Clamps the requested range to actual
+    /// data — both ends.
     var selectedRangeDomain: ClosedRange<Date> {
-        let calendar = Calendar.current
         let now = Date()
         let sorted = viewModel.netWorthHistory.sorted { $0.date < $1.date }
-        let startDate = selectedNetWorthRange
-            .lowerBoundDate(from: now, earliestDataPoint: sorted.first?.date) ?? now
-        return calendar.monthStart(for: startDate)...now
+        guard let dataStart = sorted.first?.date else {
+            return now...now
+        }
+        let rangeFloor = selectedNetWorthRange.lowerBoundDate(from: now) ?? dataStart
+        let lower = max(rangeFloor, dataStart)
+        let upper = max(sorted.last?.date ?? now, lower)
+        // Guard against lower > upper if clock skew makes the math invalid.
+        return lower <= upper ? lower...upper : upper...upper
     }
 
+    /// Shown when the requested range would extend before the user's data —
+    /// reassures them the timeline is honest, not broken.
+    var trackingSinceCaption: String? {
+        guard let dataStart = viewModel.dataStartDate else { return nil }
+        let now = Date()
+        let rangeFloor = selectedNetWorthRange.lowerBoundDate(from: now)
+        guard let rangeFloor, rangeFloor < dataStart else { return nil }
+        return "Since \(dataStart.formatted(.dateTime.month(.abbreviated).day().year()))"
+    }
 }
 
 enum NetWorthRange: String, CaseIterable, Identifiable {
@@ -274,35 +301,25 @@ enum NetWorthRange: String, CaseIterable, Identifiable {
         }
     }
 
-    func lowerBoundDate(from referenceDate: Date, earliestDataPoint: Date? = nil) -> Date? {
+    /// Range floor measured back from `referenceDate`. `.allTime` returns nil —
+    /// the View clamps to the actual data start instead.
+    func lowerBoundDate(from referenceDate: Date) -> Date? {
         let calendar = Calendar.current
         switch self {
-        case .oneMonth:
-            return calendar.date(byAdding: .month, value: -1, to: referenceDate)
-        case .threeMonths:
-            return calendar.date(byAdding: .month, value: -3, to: referenceDate)
-        case .oneYear:
-            return calendar.date(byAdding: .year, value: -1, to: referenceDate)
-        case .fiveYears:
-            return calendar.date(byAdding: .year, value: -5, to: referenceDate)
-        case .allTime:
-            if let earliestDataPoint {
-                return calendar.monthStart(for: earliestDataPoint)
-            }
-            return nil
+        case .oneMonth:    return calendar.date(byAdding: .month, value: -1, to: referenceDate)
+        case .threeMonths: return calendar.date(byAdding: .month, value: -3, to: referenceDate)
+        case .oneYear:     return calendar.date(byAdding: .year,  value: -1, to: referenceDate)
+        case .fiveYears:   return calendar.date(byAdding: .year,  value: -5, to: referenceDate)
+        case .allTime:     return nil
         }
     }
 }
 
-private extension Calendar {
-    func monthStart(for date: Date) -> Date {
-        self.date(from: self.dateComponents([.year, .month], from: date)) ?? date
-    }
-}
-
 private extension DashboardView {
+    /// Chart is renderable as soon as we have at least two snapshots — one
+    /// point would render as a dot, not a line, which reads as broken.
     var hasNetWorthData: Bool {
-        filteredNetWorthHistory.contains { $0.amount > 0 }
+        filteredNetWorthHistory.count >= 2
     }
 }
 

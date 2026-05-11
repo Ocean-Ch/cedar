@@ -39,8 +39,14 @@ final class DashboardViewModel {
     /// the Dashboard "Top Categories" card. Capped at `topCategoriesLimit`.
     var topCategories: [TopCategorySpend] = []
     var spendingTrajectory: [SpendingDataPoint] = []
-    /// Net worth snapshots over time. Empty until historical tracking is implemented (Phase 5).
+    /// Net worth snapshots, one per day from `dataStartDate` to today. Derived
+    /// from transactions — never extrapolated before the user's actual ledger
+    /// begins.
     var netWorthHistory: [NetWorthDataPoint] = []
+    /// First day on which the user had any data (earliest of account creation
+    /// or first transaction). The chart clamps to this floor so range selectors
+    /// can never request phantom pre-history.
+    var dataStartDate: Date? = nil
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -60,6 +66,7 @@ final class DashboardViewModel {
 
     private let getNetWorthUseCase: GetNetWorthUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
+    private let getAccountsUseCase: GetAccountsUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let getSpendingOverTimeUseCase: GetSpendingOverTimeUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
@@ -71,6 +78,7 @@ final class DashboardViewModel {
         self.container = container
         self.getNetWorthUseCase = container.getNetWorth
         self.getTransactionsUseCase = container.getTransactions
+        self.getAccountsUseCase = container.getAccounts
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.getSpendingOverTimeUseCase = container.getSpendingOverTime
         self.deleteTransactionUseCase = container.deleteTransaction
@@ -103,7 +111,7 @@ final class DashboardViewModel {
             try loadRecentTransactions()
             try loadCategorySpending()
             try loadSpendingTrajectory()
-            rebuildNetWorthHistoryPlaceholder()
+            try rebuildNetWorthHistory()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -217,44 +225,60 @@ final class DashboardViewModel {
         }
     }
 
-    /// Phase 1B fallback:
-    /// historical net-worth snapshots are not persisted yet, so derive a gentle
-    /// month-by-month trend from current net worth + spending trajectory.
+    /// Builds a truthful daily net-worth series by walking transactions forward
+    /// from the pre-transaction balance (`currentNetWorth − Σ tx.amount`).
+    ///
+    /// History begins at the earliest of any account's `createdAt` or the first
+    /// transaction date — never before. There is no synthesized "pre-history"
+    /// stretch, so the chart can't show phantom $0 years on a 10-day-old ledger.
     @MainActor
-    private func rebuildNetWorthHistoryPlaceholder() {
-        guard netWorthHistory.isEmpty else { return }
-        let ordered = spendingTrajectory.sorted { $0.date < $1.date }
-        guard !ordered.isEmpty else { return }
+    private func rebuildNetWorthHistory() throws {
+        let allAccounts = try getAccountsUseCase.execute()
+        let allTransactions = try getTransactionsUseCase.execute(filter: TransactionFilter())
+        let sortedTransactions = allTransactions.sorted { $0.date < $1.date }
 
-        let currentWorth = NSDecimalNumber(decimal: netWorth).doubleValue
-        let monthlyInfluence = ordered.map { max(0, $0.amount) * 0.18 }
-        let totalInfluence = monthlyInfluence.reduce(0, +)
-
-        var runningWorth = max(0, currentWorth - totalInfluence)
-        var points: [NetWorthDataPoint] = []
-
-        for (index, point) in ordered.enumerated() {
-            runningWorth += monthlyInfluence[index]
-            points.append(
-                NetWorthDataPoint(
-                    date: point.date,
-                    amount: runningWorth
-                )
-            )
+        let earliestAccount = allAccounts.map(\.createdAt).min()
+        let earliestTransaction = sortedTransactions.first?.date
+        let candidates = [earliestAccount, earliestTransaction].compactMap { $0 }
+        guard let earliestRaw = candidates.min() else {
+            netWorthHistory = []
+            dataStartDate = nil
+            return
         }
 
-        // Normalize so the newest point aligns exactly with current net worth.
-        if let lastPoint = points.last {
-            let adjustment = currentWorth - lastPoint.amount
-            points = points.map {
-                NetWorthDataPoint(
-                    date: $0.date,
-                    amount: $0.amount + adjustment
-                )
+        let calendar = Calendar.current
+        let now = Date()
+        let startDay = calendar.startOfDay(for: earliestRaw)
+        let endDay = calendar.startOfDay(for: now)
+
+        let currentWorth = NSDecimalNumber(decimal: netWorth).doubleValue
+        let totalChange = sortedTransactions.reduce(0.0) {
+            $0 + NSDecimalNumber(decimal: $1.amount).doubleValue
+        }
+        var runningBalance = currentWorth - totalChange
+
+        var points: [NetWorthDataPoint] = []
+        var txIndex = 0
+        var day = startDay
+        while day <= endDay {
+            let nextDay = calendar.date(byAdding: .day, value: 1, to: day) ?? day
+            while txIndex < sortedTransactions.count, sortedTransactions[txIndex].date < nextDay {
+                runningBalance += NSDecimalNumber(decimal: sortedTransactions[txIndex].amount).doubleValue
+                txIndex += 1
             }
+            points.append(NetWorthDataPoint(date: day, amount: runningBalance))
+            if nextDay == day { break }
+            day = nextDay
+        }
+
+        // Snap the final point to the canonical current net worth — protects
+        // against floating-point drift across many transactions.
+        if let last = points.last, last.date == endDay {
+            points[points.count - 1] = NetWorthDataPoint(date: last.date, amount: currentWorth)
         }
 
         netWorthHistory = points
+        dataStartDate = points.first?.date
     }
 
 }
@@ -347,13 +371,20 @@ extension DashboardViewModel {
                 isProjected: true
             ),
         ]
-        let amounts: [Double] = [310_000, 318_000, 312_000, 325_000, 341_000, 352_000, 360_000]
-        vm.netWorthHistory = (-6...0).map { offset in
-            NetWorthDataPoint(
-                date: calendar.date(byAdding: .month, value: offset, to: now)!,
-                amount: amounts[offset + 6]
+        // 10-day window — mirrors a freshly-seeded ledger (account created ~10
+        // days ago, transactions added since). The chart should clamp here.
+        let dailyAmounts: [Double] = [
+            36_500, 36_780, 37_120, 37_900, 38_240,
+            38_410, 39_050, 39_320, 39_700, 40_000,
+        ]
+        vm.netWorthHistory = dailyAmounts.enumerated().compactMap { offset, amount in
+            let day = calendar.date(byAdding: .day, value: offset - (dailyAmounts.count - 1), to: now) ?? now
+            return NetWorthDataPoint(
+                date: calendar.startOfDay(for: day),
+                amount: amount
             )
         }
+        vm.dataStartDate = vm.netWorthHistory.first?.date
         return vm
     }
 }
