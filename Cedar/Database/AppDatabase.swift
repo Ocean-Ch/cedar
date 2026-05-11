@@ -26,6 +26,7 @@ class AppDatabase {
         var migrator = DatabaseMigrator()
         Migration_001_InitialSchema.register(in: &migrator)
         Migration_002_SeedSystemCategories.register(in: &migrator)
+        Migration_003_NormalizeCategoryIds.register(in: &migrator)
         try migrator.migrate(queue)
     }
 }

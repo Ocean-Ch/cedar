@@ -24,6 +24,9 @@ final class CategoriesViewModel {
     var healthScore: Int? = nil
     /// Month-over-month spend change. Nil until historical comparison data is available (Phase 5).
     var growthIndex: Double? = nil
+    /// How many of the built-in default categories are currently absent. Drives
+    /// the "Restore Defaults" affordance — shown only when > 0.
+    var missingSystemCount: Int = 0
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -33,6 +36,7 @@ final class CategoriesViewModel {
     private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let deleteCategoryUseCase: DeleteCategoryUseCase
+    private let restoreSystemCategoriesUseCase: RestoreSystemCategoriesUseCase
     private let container: DependencyContainer
 
     // MARK: - Init
@@ -43,6 +47,7 @@ final class CategoriesViewModel {
         self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.deleteCategoryUseCase = container.deleteCategory
+        self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
     }
 
     // MARK: - Edit / Delete
@@ -61,6 +66,18 @@ final class CategoriesViewModel {
         }
     }
 
+    // MARK: - Restore defaults
+
+    @MainActor
+    func restoreDefaults() {
+        do {
+            try restoreSystemCategoriesUseCase.execute()
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     // MARK: - Load
 
     @MainActor
@@ -70,6 +87,7 @@ final class CategoriesViewModel {
         do {
             try loadCategoryRows()
             try loadTreeRingData()
+            missingSystemCount = try restoreSystemCategoriesUseCase.missingCount()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -187,6 +205,7 @@ extension CategoriesViewModel {
         ]
         vm.totalSpendFormatted = "$2,890"
         vm.healthScore = 74
+        vm.missingSystemCount = 3
         // growthIndex left nil — requires historical data (Phase 5)
         return vm
     }

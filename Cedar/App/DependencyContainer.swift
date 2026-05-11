@@ -40,6 +40,7 @@ class DependencyContainer {
     lazy var updateCategory = UpdateCategoryUseCase(categories: categoryRepo)
     lazy var deleteCategory = DeleteCategoryUseCase(categories: categoryRepo, transactions: transactionRepo)
     lazy var getCategories = GetCategoriesUseCase(categories: categoryRepo)
+    lazy var restoreSystemCategories = RestoreSystemCategoriesUseCase(categories: categoryRepo)
 
     // MARK: - Tag Use Cases
 

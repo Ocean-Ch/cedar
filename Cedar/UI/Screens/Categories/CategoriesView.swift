@@ -148,12 +148,31 @@ private extension CategoriesView {
                         .foregroundStyle(Color.appOnSurfaceVariant)
                 }
                 Spacer()
-                Button { /* Phase 1B-v */ } label: {
-                    Text("Manage Budget →")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appPrimary)
+                HStack(spacing: AppSpacing.md) {
+                    // Only surfaces when one or more built-in defaults are missing.
+                    if viewModel.missingSystemCount > 0 {
+                        Button {
+                            viewModel.restoreDefaults()
+                        } label: {
+                            HStack(spacing: AppSpacing.xs) {
+                                Image(systemName: "arrow.counterclockwise")
+                                    .imageScale(.small)
+                                    .fontWeight(.regular)
+                                Text("Restore Defaults")
+                            }
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Re-add the \(viewModel.missingSystemCount) built-in \(viewModel.missingSystemCount == 1 ? "category" : "categories") you've removed.")
+                    }
+                    Button { /* Phase 1B-v */ } label: {
+                        Text("Manage Budget →")
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appPrimary)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
@@ -162,9 +181,11 @@ private extension CategoriesView {
                     CategoryCard(
                         category: row.category,
                         summary: row.summary,
-                        onEdit: { editingCategory = row.category },
-                        // System categories are protected from deletion.
-                        onDelete: row.category.isSystem ? nil : { pendingDelete = row.category }
+                        // System categories cannot be edited (their identity is
+                        // fixed) but they can be deleted — the user can re-add
+                        // them later via "Restore Defaults" above.
+                        onEdit: row.category.isSystem ? nil : { editingCategory = row.category },
+                        onDelete: { pendingDelete = row.category }
                     )
                 }
                 AddCategoryCard(action: { onAddCategory?() })
