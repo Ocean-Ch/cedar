@@ -145,10 +145,12 @@ struct BudgetHealthRings: View {
             return slices
         }
 
+        // Empty state still hints at the palette the user will see once
+        // categories carry spend — gives the rings a sense of latent color.
         return [
-            TreeRingSlice(label: "Placeholder 1", value: 0, color: .appPrimary),
-            TreeRingSlice(label: "Placeholder 2", value: 0, color: .appSecondary),
-            TreeRingSlice(label: "Placeholder 3", value: 0, color: .appTertiary),
+            TreeRingSlice(label: "Placeholder 1", value: 0, color: .indigo),
+            TreeRingSlice(label: "Placeholder 2", value: 0, color: .green),
+            TreeRingSlice(label: "Placeholder 3", value: 0, color: .orange),
         ]
     }
 

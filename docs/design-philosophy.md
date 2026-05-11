@@ -87,6 +87,19 @@ This distinction is intentional: serif connotes *wealth and permanence*, sans co
 ### Note on Numbers
 Large aggregate totals (net worth, account balances) always use the Cormorant Garamond Display at weight 300. Granular table values (individual transaction amounts) use Inter Body. The size difference creates an immediate focal point.
 
+### Weight Discipline
+- **Never** apply `.fontWeight(.semibold)` (or any other weight override) to a Cormorant headline. The serif is already designed at Regular; bolting on a sans-weight via SwiftUI makes the glyphs look synthesized and breaks the editorial feel.
+- Use **size and color**, not weight, to escalate hierarchy on serif text.
+- The only places we override Inter weight are inside `appLabelStyle` (already baked-in Medium) and on small icon glyphs that need to sit visually next to body text.
+
+### Card & Section Header Pattern
+Each card or major section uses an **eyebrow + title** pair:
+
+1. **Eyebrow** (Label role, uppercase, `on-surface-variant`) sits *above* the title and gives context — e.g. `TRAJECTORY`, `THIS MONTH`, `WHERE MONEY GOES`, `LEDGER`.
+2. **Title** (Headline SM, Cormorant Regular, `primary`) is the section name in serif.
+
+This echoes the hero pattern (`AGGREGATE VALUE` above the Display balance) and makes section headers easy to scan without raising serif weight.
+
 ---
 
 ## 4. Elevation & Depth
@@ -163,10 +176,13 @@ Read the corresponding `screen.png` before implementing each screen. These notes
 
 ### Dashboard (`designs/dashboard/screen.png`)
 - Sidebar: "Cedar" in Cormorant Garamond 24pt, "THE LIVING LEDGER" as a Label in Inter uppercase. Active nav item has a right-edge 2px `primary` bar, not a background fill.
-- Hero: "AGGREGATE VALUE" label (uppercase Inter) above a Display-weight balance. Delta badge is a small rounded pill — green for positive.
-- Spending Trajectory: a bar chart (not line), bars in `primary` for current and muted for projected. A subtle tree-ring texture sits behind the chart area.
-- Budget Health: shows a "Tree Ring" chart on the right with concentric rings + percentage in the core. Below it: a simple label/bar list (Essentials 64%, Growth 22%, Leisure 14%).
-- Recent Activity: `TransactionRow` list. Each row has a small icon/emoji-style category badge on the left.
+- Hero: "AGGREGATE VALUE" label (uppercase Inter) above a Display-weight balance. Delta pill: small rounded capsule with a directional arrow glyph (`arrow.up.right` / `arrow.down.right`) followed by the percentage. Positive uses `primary-fixed` on `primary`; negative uses `secondary-container` on `on-secondary-container`.
+- Spending Trajectory ("Net Worth" card): a line chart with a subtle gradient fill. The eyebrow reads `TRAJECTORY` and the title `Net Worth`.
+- Budget Health: shows a "Tree Ring" chart with concentric rings + total in the core. Ring colors are sourced from each `Category.color` (not the brand-only triad), so the dashboard echoes the colorful Categories grid. Below the rings: a list of **at most three** dominant categories, each prefixed with an 8pt colored dot — the full leaderboard lives in the Top Categories card below.
+- **Top Categories card**: full-width, sits between the chart row and Recent Activity. Renders the top 5 spending categories for the month as a row of equal-width tiles. Each tile: a vivid colored icon badge (`Color.from(categoryColor:)` at 15% fill) + share % overline, the category name in Body, the amount in Headline SM serif, and a thin gradient progress bar tinted with the category color. Empty state: a single line that nudges the user to categorize a few transactions.
+- Recent Activity: `TransactionRow` list. Each row sits on a `surface-container-lowest` card with `xl` corner radius. Small icon/emoji-style category badge on the left.
+
+> Dashboard color principle: the Net Worth chart stays in brand `primary`, but every category-driven surface (rings, Top Categories tiles, transaction-row badges) must pull color directly from `Category.color`. The "grayscale" feel on an empty dashboard is intentional — color arrives as the user fills the ledger.
 
 ### Accounts (`designs/accounts/screen.png`)
 - Three account cards in a row, each labeled with type tag (DAILY, GROWTH, MARKET) in the top-right corner.

@@ -1,5 +1,25 @@
 import SwiftUI
 
+// MARK: - TopCategorySpend
+// Compact summary for the Dashboard "Top Categories" card. Carries the resolved
+// SwiftUI color so the view layer doesn't re-parse `Category.color` strings.
+
+struct TopCategorySpend: Identifiable {
+    let id: UUID
+    let name: String
+    let icon: String
+    let color: Color
+    let amount: Double
+    /// share of the spending shown in the card (0…1).
+    let share: Double
+
+    var amountFormatted: String {
+        amount.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
+
+    var sharePercent: Int { Int((share * 100).rounded()) }
+}
+
 // MARK: - DashboardViewModel
 // Owns the use cases for aggregate net worth, recent transactions,
 // and category spending (Budget Health ring + Spending tab bar chart).
@@ -15,11 +35,16 @@ final class DashboardViewModel {
     var recentTransactions: [Transaction] = []
     var categoryMap: [UUID: Category] = [:]
     var categorySlices: [TreeRingSlice] = []
+    /// Top spending categories for the current month, descending by amount. Drives
+    /// the Dashboard "Top Categories" card. Capped at `topCategoriesLimit`.
+    var topCategories: [TopCategorySpend] = []
     var spendingTrajectory: [SpendingDataPoint] = []
     /// Net worth snapshots over time. Empty until historical tracking is implemented (Phase 5).
     var netWorthHistory: [NetWorthDataPoint] = []
     var isLoading = false
     var errorMessage: String? = nil
+
+    private let topCategoriesLimit = 5
 
     var netWorthFormatted: String {
         let value = NSDecimalNumber(decimal: abs(netWorth)).doubleValue
@@ -112,17 +137,38 @@ final class DashboardViewModel {
         let spending = try getSpendingByCategoryUseCase.execute(
             .init(interval: interval, includeSubcategories: false)
         )
-        let colors = TreeRingChart.defaultColors(for: spending.count)
-        categorySlices = zip(spending, colors).map { item, color in
+        // Source slice colors from each category's own hue so the rings echo
+        // the colorful CategoryCard grid — keeps Dashboard and Categories cohesive.
+        categorySlices = spending.map { item in
             TreeRingSlice(
                 label: item.category.name,
                 value: NSDecimalNumber(decimal: item.amount).doubleValue,
-                color: color
+                color: Color.from(categoryColor: item.category.color)
             )
         }
         categoryMap = Dictionary(
             uniqueKeysWithValues: spending.map { ($0.category.id, $0.category) }
         )
+
+        let top = Array(spending.prefix(topCategoriesLimit))
+        let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
+        topCategories = top.map { item in
+            let amount = NSDecimalNumber(decimal: item.amount).doubleValue
+            let share: Double
+            if topTotal > 0 {
+                share = NSDecimalNumber(decimal: item.amount / topTotal).doubleValue
+            } else {
+                share = 0
+            }
+            return TopCategorySpend(
+                id: item.category.id,
+                name: item.category.name,
+                icon: item.category.icon,
+                color: Color.from(categoryColor: item.category.color),
+                amount: amount,
+                share: share
+            )
+        }
     }
 
     @MainActor
@@ -251,9 +297,18 @@ extension DashboardViewModel {
             ),
         ]
         vm.categorySlices = [
-            TreeRingSlice(label: "Essentials", value: 64, color: .appPrimary),
-            TreeRingSlice(label: "Growth",     value: 22, color: .appSecondary),
-            TreeRingSlice(label: "Leisure",    value: 14, color: .appTertiary),
+            TreeRingSlice(label: "Housing",       value: 1850, color: .indigo),
+            TreeRingSlice(label: "Groceries",     value: 640,  color: .green),
+            TreeRingSlice(label: "Dining Out",    value: 410,  color: .orange),
+            TreeRingSlice(label: "Transport",     value: 280,  color: .blue),
+            TreeRingSlice(label: "Entertainment", value: 175,  color: .purple),
+        ]
+        vm.topCategories = [
+            TopCategorySpend(id: UUID(), name: "Housing",       icon: "house",       color: .indigo, amount: 1850, share: 0.54),
+            TopCategorySpend(id: UUID(), name: "Groceries",     icon: "cart",        color: .green,  amount: 640,  share: 0.19),
+            TopCategorySpend(id: UUID(), name: "Dining Out",    icon: "fork.knife",  color: .orange, amount: 410,  share: 0.12),
+            TopCategorySpend(id: UUID(), name: "Transport",     icon: "car",         color: .blue,   amount: 280,  share: 0.08),
+            TopCategorySpend(id: UUID(), name: "Entertainment", icon: "tv",          color: .purple, amount: 175,  share: 0.05),
         ]
         vm.spendingTrajectory = [
             SpendingDataPoint(

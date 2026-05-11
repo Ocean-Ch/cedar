@@ -5,7 +5,11 @@ import SwiftUI
 // Layout (top to bottom):
 //   1. Aggregate value header (label + display balance + delta pill)
 //   2. Two-column chart row: net-worth line card (~60%) | Budget Health card (~40%)
-//   3. Recent Activity section: SectionHeader + TransactionRow list
+//   3. Top Categories card: vivid per-category tiles showing this month's leading spend
+//   4. Recent Activity section: SectionHeader + TransactionRow list
+//
+// Typography: card titles use `appHeadlineSm` at Cormorant Regular weight.
+// No `.fontWeight(.semibold)` overrides — see design-philosophy §3.
 
 struct DashboardView: View {
     @State private var viewModel: DashboardViewModel
@@ -23,6 +27,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                 headerSection
                 chartsRow
+                topCategoriesSection
                 recentActivitySection
             }
             .frame(maxWidth: 1240, alignment: .leading)
@@ -91,12 +96,7 @@ private extension DashboardView {
 
     var spendingTrajectoryCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            HStack(alignment: .top) {
-                Text("Net Worth")
-                    .font(.appHeadlineSm)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.appPrimary)
-            }
+            cardHeader(eyebrow: "Trajectory", title: "Net Worth")
 
             if hasNetWorthData {
                 NetWorthLineChart(
@@ -123,10 +123,7 @@ private extension DashboardView {
 
     var budgetHealthCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            Text("Budget Health")
-                .font(.appHeadlineSm)
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.appPrimary)
+            cardHeader(eyebrow: "This Month", title: "Budget Health")
 
             BudgetHealthRings(
                 slices: viewModel.categorySlices,
@@ -146,7 +143,9 @@ private extension DashboardView {
                     .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.82))
             } else {
                 VStack(spacing: AppSpacing.sm) {
-                    ForEach(viewModel.categorySlices) { slice in
+                    // Cap to the top 3 to preserve the card's editorial proportions —
+                    // the full leaderboard lives in the Top Categories card below.
+                    ForEach(Array(viewModel.categorySlices.sorted { $0.value > $1.value }.prefix(3))) { slice in
                         categoryRow(slice: slice)
                     }
                 }
@@ -162,13 +161,16 @@ private extension DashboardView {
         let total = viewModel.categorySlices.reduce(0) { $0 + $1.value }
         let pct = total > 0 ? Int((slice.value / total) * 100) : 0
         return HStack(spacing: AppSpacing.sm) {
+            Circle()
+                .fill(slice.color)
+                .frame(width: 8, height: 8)
             Text(slice.label)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
             Spacer()
             Text("\(pct)%")
                 .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
+                .foregroundStyle(Color.appOnSurfaceVariant)
         }
         .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, AppSpacing.sm)
@@ -304,15 +306,120 @@ private extension DashboardView {
     }
 }
 
+// MARK: - Card headers
+// Shared eyebrow + serif title block for dashboard cards & sections. Keeps
+// hierarchy consistent: short uppercase Label sits above a Cormorant Headline.
+
+private extension DashboardView {
+    func cardHeader(eyebrow: String, title: String) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Text(eyebrow)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            Text(title)
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appPrimary)
+        }
+    }
+
+    func sectionHeader(eyebrow: String, title: String) -> some View {
+        cardHeader(eyebrow: eyebrow, title: title)
+    }
+}
+
+// MARK: - Top Categories section
+// Full-width card under the chart row. Five vivid tiles surface the leading
+// spend categories so the dashboard reads at a glance.
+
+private extension DashboardView {
+    var topCategoriesSection: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            cardHeader(eyebrow: "Where Money Goes", title: "Top Categories")
+
+            if viewModel.topCategories.isEmpty {
+                topCategoriesEmptyState
+            } else {
+                HStack(alignment: .top, spacing: AppSpacing.md) {
+                    ForEach(viewModel.topCategories) { item in
+                        topCategoryTile(item)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .padding(AppSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appSurfaceContainerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+    }
+
+    func topCategoryTile(_ item: TopCategorySpend) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(alignment: .center) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: AppRadius.lg)
+                        .fill(item.color.opacity(0.15))
+                        .frame(width: 32, height: 32)
+                    Image(systemName: item.icon)
+                        .imageScale(.small)
+                        .fontWeight(.thin)
+                        .foregroundStyle(item.color)
+                }
+                Spacer()
+                Text("\(item.sharePercent)%")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+
+            Text(item.name)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+                .lineLimit(1)
+
+            Text(item.amountFormatted)
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appOnSurface)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: AppRadius.full)
+                        .fill(item.color.opacity(0.16))
+                    RoundedRectangle(cornerRadius: AppRadius.full)
+                        .fill(item.color)
+                        .frame(width: max(4, geo.size.width * item.share))
+                }
+            }
+            .frame(height: 3)
+        }
+        .padding(AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+    }
+
+    var topCategoriesEmptyState: some View {
+        HStack(spacing: AppSpacing.md) {
+            Image(systemName: "tag")
+                .imageScale(.medium)
+                .fontWeight(.thin)
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
+            Text("Categorize a few transactions to surface your leading spend.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
+            Spacer()
+        }
+        .padding(.vertical, AppSpacing.sm)
+    }
+}
+
 // MARK: - Recent Activity section
 
 private extension DashboardView {
     var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Recent Activity")
-                .font(.appHeadlineSm)
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.appPrimary)
+            sectionHeader(eyebrow: "Ledger", title: "Recent Activity")
 
             if viewModel.recentTransactions.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -350,15 +457,19 @@ private struct DeltaPill: View {
     let isPositive: Bool
 
     var body: some View {
-        Text(label)
-            .appLabelStyle()
-            .foregroundStyle(isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
-            .padding(.horizontal, AppSpacing.sm)
-            .padding(.vertical, 4)
-            .background(
-                isPositive ? Color.appPrimaryFixed : Color.appSecondaryContainer
-            )
-            .clipShape(Capsule())
+        HStack(spacing: 4) {
+            Image(systemName: isPositive ? "arrow.up.right" : "arrow.down.right")
+                .font(.system(size: 9, weight: .semibold))
+            Text(label)
+                .appLabelStyle()
+        }
+        .foregroundStyle(isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
+        .padding(.horizontal, AppSpacing.sm)
+        .padding(.vertical, 4)
+        .background(
+            isPositive ? Color.appPrimaryFixed : Color.appSecondaryContainer
+        )
+        .clipShape(Capsule())
     }
 }
 
