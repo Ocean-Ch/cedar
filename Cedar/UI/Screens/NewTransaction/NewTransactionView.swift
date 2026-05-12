@@ -3,15 +3,17 @@ import SwiftUI
 // MARK: - NewTransactionView
 // Presented as a .sheet modal. Single column, premium minimal layout
 // inspired by the Wealthsimple input language: hero amount, bordered pill
-// fields with floating labels above the value, native popovers for date
-// and dropdowns. Receipt attachment is a compact inline pill at the bottom
-// — kept available but no longer competing with the form for visual weight.
+// fields with floating labels above the value, in-house dropdowns and
+// calendar popovers (no native macOS Menu / .graphical DatePicker). Receipt
+// attachment is a compact inline pill at the bottom.
 
 struct NewTransactionView: View {
     @State private var viewModel: NewTransactionViewModel
     @Environment(\.dismiss) private var dismiss
 
     @State private var showDatePopover = false
+    @State private var showCategoryDropdown = false
+    @State private var showAccountDropdown = false
     @FocusState private var focusedField: FocusedField?
 
     private enum FocusedField: Hashable {
@@ -111,8 +113,8 @@ private extension NewTransactionView {
                     .textFieldStyle(.plain)
                     .focused($focusedField, equals: .amount)
                     .onChange(of: viewModel.amountText) { _, newValue in
-                        let filtered = newValue.filter { $0.isNumber || $0 == "." || $0 == "," }
-                        if filtered != newValue { viewModel.amountText = filtered }
+                        let sanitized = sanitizeAmount(newValue)
+                        if sanitized != newValue { viewModel.amountText = sanitized }
                     }
             }
 
@@ -121,6 +123,31 @@ private extension NewTransactionView {
                 .frame(height: 1)
                 .padding(.top, AppSpacing.xs)
         }
+    }
+
+    /// Strips non-numeric input, accepts a single decimal point, and caps
+    /// the fractional component at 2 digits. Comma is normalized to period
+    /// so locales that paste 12,34 still land on 12.34.
+    func sanitizeAmount(_ raw: String) -> String {
+        var seenDot = false
+        var afterDot = 0
+        var out = ""
+        for ch in raw {
+            if ch.isNumber {
+                if seenDot {
+                    if afterDot < 2 {
+                        out.append(ch)
+                        afterDot += 1
+                    }
+                } else {
+                    out.append(ch)
+                }
+            } else if (ch == "." || ch == ",") && !seenDot {
+                seenDot = true
+                out.append(".")
+            }
+        }
+        return out
     }
 }
 
@@ -137,40 +164,64 @@ private extension NewTransactionView {
                     .focused($focusedField, equals: .payee)
             }
 
-            FormField(label: "Category") {
-                Menu {
-                    Button("None") { viewModel.selectedCategoryId = nil }
-                    Divider()
-                    ForEach(viewModel.categories) { category in
-                        Button {
-                            viewModel.selectedCategoryId = category.id
-                        } label: {
-                            Label(category.name, systemImage: category.icon)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: AppSpacing.sm) {
-                        if let cat = viewModel.selectedCategory {
-                            Image(systemName: cat.icon)
-                                .imageScale(.small)
-                                .foregroundStyle(Color(hex: cat.color))
-                            Text(cat.name)
-                                .font(.appBody)
-                                .foregroundStyle(Color.appOnSurface)
-                        } else {
-                            Text("Select Category")
-                                .font(.appBody)
-                                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.55))
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down")
+            categoryDropdown
+        }
+    }
+
+    var categoryDropdown: some View {
+        AppDropdown(isOpen: $showCategoryDropdown, minWidth: 280) {
+            FormField(label: "Category", isInteractive: true) {
+                HStack(spacing: AppSpacing.sm) {
+                    if let cat = viewModel.selectedCategory {
+                        Image(systemName: cat.icon)
                             .imageScale(.small)
-                            .fontWeight(.thin)
-                            .foregroundStyle(Color.appOnSurfaceVariant)
+                            .foregroundStyle(Color(hex: cat.color))
+                        Text(cat.name)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                    } else {
+                        Text("Select Category")
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.55))
                     }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .fontWeight(.thin)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .rotationEffect(.degrees(showCategoryDropdown ? 180 : 0))
+                        .animation(.easeInOut(duration: 0.15), value: showCategoryDropdown)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
+            }
+        } content: {
+            AppDropdownRow(
+                isSelected: viewModel.selectedCategoryId == nil,
+                action: {
+                    viewModel.selectedCategoryId = nil
+                    showCategoryDropdown = false
+                }
+            ) {
+                Text("None")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+
+            ForEach(viewModel.categories) { category in
+                AppDropdownRow(
+                    isSelected: viewModel.selectedCategoryId == category.id,
+                    action: {
+                        viewModel.selectedCategoryId = category.id
+                        showCategoryDropdown = false
+                    }
+                ) {
+                    Image(systemName: category.icon)
+                        .imageScale(.small)
+                        .foregroundStyle(Color(hex: category.color))
+                        .frame(width: 18)
+                    Text(category.name)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                }
             }
         }
     }
@@ -181,63 +232,70 @@ private extension NewTransactionView {
 private extension NewTransactionView {
     var contextSection: some View {
         HStack(alignment: .top, spacing: AppSpacing.md) {
-            FormField(label: "Date") {
-                Button {
-                    showDatePopover.toggle()
-                } label: {
-                    HStack(spacing: AppSpacing.sm) {
-                        Text(viewModel.date.formatted(.dateTime.month(.wide).day().year()))
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                        Spacer(minLength: 0)
-                        Image(systemName: "calendar")
-                            .imageScale(.small)
-                            .fontWeight(.thin)
-                            .foregroundStyle(Color.appOnSurfaceVariant)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: $showDatePopover, arrowEdge: .bottom) {
-                    datePopover
-                }
-            }
-
-            FormField(label: "Account") {
-                Menu {
-                    ForEach(viewModel.accounts) { account in
-                        Button(account.name) { viewModel.selectedAccountId = account.id }
-                    }
-                } label: {
-                    HStack(spacing: AppSpacing.sm) {
-                        Text(viewModel.selectedAccount?.name ?? "Select Account")
-                            .font(.appBody)
-                            .foregroundStyle(
-                                viewModel.selectedAccount != nil
-                                    ? Color.appOnSurface
-                                    : Color.appOnSurfaceVariant.opacity(0.55)
-                            )
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.down")
-                            .imageScale(.small)
-                            .fontWeight(.thin)
-                            .foregroundStyle(Color.appOnSurfaceVariant)
-                    }
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-            }
+            dateField
+            accountDropdown
         }
     }
 
-    var datePopover: some View {
-        DatePicker("", selection: $viewModel.date, displayedComponents: .date)
-            .datePickerStyle(.graphical)
-            .labelsHidden()
-            .padding(AppSpacing.md)
-            .frame(width: 320)
-            .background(Color.appSurfaceContainerLowest)
+    var dateField: some View {
+        Button {
+            showDatePopover.toggle()
+        } label: {
+            FormField(label: "Date", isInteractive: true) {
+                HStack(spacing: AppSpacing.sm) {
+                    Text(viewModel.date.formatted(.dateTime.month(.wide).day().year()))
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                    Spacer(minLength: 0)
+                    Image(systemName: "calendar")
+                        .imageScale(.small)
+                        .fontWeight(.thin)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showDatePopover, arrowEdge: .bottom) {
+            AppCalendar(selection: $viewModel.date)
+        }
+    }
+
+    var accountDropdown: some View {
+        AppDropdown(isOpen: $showAccountDropdown, minWidth: 260) {
+            FormField(label: "Account", isInteractive: true) {
+                HStack(spacing: AppSpacing.sm) {
+                    Text(viewModel.selectedAccount?.name ?? "Select Account")
+                        .font(.appBody)
+                        .foregroundStyle(
+                            viewModel.selectedAccount != nil
+                                ? Color.appOnSurface
+                                : Color.appOnSurfaceVariant.opacity(0.55)
+                        )
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .fontWeight(.thin)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .rotationEffect(.degrees(showAccountDropdown ? 180 : 0))
+                        .animation(.easeInOut(duration: 0.15), value: showAccountDropdown)
+                }
+            }
+        } content: {
+            ForEach(viewModel.accounts) { account in
+                AppDropdownRow(
+                    isSelected: viewModel.selectedAccountId == account.id,
+                    action: {
+                        viewModel.selectedAccountId = account.id
+                        showAccountDropdown = false
+                    }
+                ) {
+                    Text(account.name)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                }
+            }
+        }
     }
 }
 
@@ -361,11 +419,16 @@ private extension NewTransactionView {
 
 // MARK: - FormField
 // Bordered pill with the label sitting on top and the control below. One
-// field language across the sheet — text, menu, popover trigger all share
-// this container.
+// field language across the sheet — text input, custom dropdown trigger,
+// and date popover trigger all share this container.
+//
+// `isInteractive` switches the inner content alignment so that menu/popover
+// triggers expand to fill the row (so the whole pill is clickable when
+// wrapped in a Button).
 
 private struct FormField<Content: View>: View {
     let label: String
+    var isInteractive: Bool = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -379,6 +442,7 @@ private struct FormField<Content: View>: View {
         .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, AppSpacing.sm + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
         .overlay {
             RoundedRectangle(cornerRadius: AppRadius.lg)
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
