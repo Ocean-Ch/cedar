@@ -8,6 +8,7 @@ struct CreateCategoryUseCase {
         var color: String
         var icon: String
         var parentCategoryId: UUID?
+        var kind: CategoryKind = .expense
     }
 
     private let categories: CategoryRepositoryProtocol
@@ -28,7 +29,8 @@ struct CreateCategoryUseCase {
             color: input.color,
             icon: input.icon,
             parentCategoryId: input.parentCategoryId,
-            isSystem: false
+            isSystem: false,
+            kind: input.kind
         )
 
         try categories.save(category)

@@ -47,6 +47,7 @@ private extension NewCategoryView {
             }
 
             nameField
+            kindPicker
             colorPicker
             iconPicker
 
@@ -75,6 +76,38 @@ private extension NewCategoryView {
                         .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
                 }
         }
+    }
+
+    var kindPicker: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Text("Kind")
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            HStack(spacing: 0) {
+                kindButton(label: "Expense", kind: .expense)
+                kindButton(label: "Income",  kind: .income)
+            }
+            .padding(3)
+            .background(Color.appSurfaceContainerLow)
+            .clipShape(Capsule())
+            .frame(maxWidth: 240, alignment: .leading)
+        }
+    }
+
+    func kindButton(label: String, kind: CategoryKind) -> some View {
+        let isSelected = viewModel.selectedKind == kind
+        return Button {
+            viewModel.selectedKind = kind
+        } label: {
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurfaceVariant)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, AppSpacing.xs + 1)
+                .background(Capsule().fill(isSelected ? Color.appPrimary : Color.clear))
+        }
+        .buttonStyle(.plain)
+        .contentShape(Capsule())
     }
 
     var colorPicker: some View {

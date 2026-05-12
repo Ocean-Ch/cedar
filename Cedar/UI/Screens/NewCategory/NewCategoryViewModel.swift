@@ -17,6 +17,7 @@ final class NewCategoryViewModel {
     var name: String = ""
     var selectedColor: String = "indigo"
     var selectedIcon: String = "tag.fill"
+    var selectedKind: CategoryKind = .expense
 
     // MARK: - Mode
 
@@ -75,6 +76,7 @@ final class NewCategoryViewModel {
         self.name = category.name
         self.selectedColor = category.color
         self.selectedIcon = category.icon
+        self.selectedKind = category.kind
     }
 
     // MARK: - Save
@@ -95,14 +97,16 @@ final class NewCategoryViewModel {
                     name: trimmedName,
                     color: selectedColor,
                     icon: selectedIcon,
-                    parentCategoryId: nil
+                    parentCategoryId: nil,
+                    kind: selectedKind
                 ))
             case .edit(let id):
                 _ = try updateCategoryUseCase.execute(.init(
                     id: id,
                     name: trimmedName,
                     color: selectedColor,
-                    icon: selectedIcon
+                    icon: selectedIcon,
+                    kind: selectedKind
                 ))
             }
             didSave = true

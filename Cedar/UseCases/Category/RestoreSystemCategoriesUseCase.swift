@@ -29,7 +29,8 @@ struct RestoreSystemCategoriesUseCase {
                 color: seed.color,
                 icon: seed.icon,
                 parentCategoryId: nil,
-                isSystem: true
+                isSystem: true,
+                kind: seed.kind
             )
             try categories.save(category)
             restored.append(category)

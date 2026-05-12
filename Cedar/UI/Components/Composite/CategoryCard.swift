@@ -145,17 +145,17 @@ struct AddCategoryCard: View {
     let cats: [(Category, CategorySpendSummary)] = [
         (
             Category(id: UUID(), createdAt: .now, name: "Housing & Utilities",
-                     color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false),
+                     color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false, kind: .expense),
             CategorySpendSummary(spent: 1200, budgeted: 1500)
         ),
         (
             Category(id: UUID(), createdAt: .now, name: "Food & Dining",
-                     color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false),
+                     color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false, kind: .expense),
             CategorySpendSummary(spent: 930, budgeted: 800)   // overspent
         ),
         (
             Category(id: UUID(), createdAt: .now, name: "Wellness & Care",
-                     color: "#1f3025", icon: "heart", parentCategoryId: nil, isSystem: false),
+                     color: "#1f3025", icon: "heart", parentCategoryId: nil, isSystem: false, kind: .expense),
             CategorySpendSummary(spent: 310, budgeted: 400)
         ),
     ]

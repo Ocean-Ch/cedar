@@ -1,11 +1,12 @@
 import Foundation
 
-/// Returns categories, optionally filtered by system flag and parent.
+/// Returns categories, optionally filtered by system flag, parent, and kind.
 struct GetCategoriesUseCase {
 
     struct Input {
         var includeSystem: Bool
         var parentId: UUID?
+        var kind: CategoryKind? = nil
     }
 
     private let categories: CategoryRepositoryProtocol
@@ -15,11 +16,17 @@ struct GetCategoriesUseCase {
     }
 
     func execute(_ input: Input) throws -> [Category] {
+        let pool: [Category]
         if let parentId = input.parentId {
-            let children = try categories.fetchChildren(of: parentId)
-            return input.includeSystem ? children : children.filter { !$0.isSystem }
+            pool = try categories.fetchChildren(of: parentId)
+        } else {
+            pool = try categories.fetchAll()
         }
-        let all = try categories.fetchAll()
-        return input.includeSystem ? all : all.filter { !$0.isSystem }
+
+        return pool.filter { category in
+            if !input.includeSystem && category.isSystem { return false }
+            if let kind = input.kind, category.kind != kind { return false }
+            return true
+        }
     }
 }

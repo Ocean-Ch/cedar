@@ -15,6 +15,8 @@ struct NewTransactionView: View {
     @State private var showCategoryDropdown = false
     @State private var showAccountDropdown = false
     @State private var showTagsDropdown = false
+    @State private var showFrequencyDropdown = false
+    @State private var showEndDatePopover = false
     @FocusState private var focusedField: FocusedField?
 
     private enum FocusedField: Hashable {
@@ -30,9 +32,11 @@ struct NewTransactionView: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                    kindToggleSection
                     amountSection
                     essentialsSection
                     contextSection
+                    recurrenceSection
 
                     Divider()
                         .overlay(Color.appOutlineVariant.opacity(0.4))
@@ -85,6 +89,41 @@ private extension NewTransactionView {
         .padding(.horizontal, AppSpacing.xl)
         .padding(.top, AppSpacing.lg)
         .padding(.bottom, AppSpacing.md)
+    }
+}
+
+// MARK: - Kind toggle (Expense / Income)
+
+private extension NewTransactionView {
+    var kindToggleSection: some View {
+        HStack(spacing: 0) {
+            kindToggleButton(label: "Expense", isExpense: true)
+            kindToggleButton(label: "Income",  isExpense: false)
+        }
+        .padding(3)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(Capsule())
+        .frame(maxWidth: 240, alignment: .leading)
+    }
+
+    func kindToggleButton(label: String, isExpense: Bool) -> some View {
+        let isSelected = viewModel.isExpense == isExpense
+        return Button {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                viewModel.isExpense = isExpense
+            }
+        } label: {
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurfaceVariant)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, AppSpacing.xs + 1)
+                .background(
+                    Capsule().fill(isSelected ? Color.appPrimary : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .contentShape(Capsule())
     }
 }
 
@@ -151,8 +190,8 @@ private extension NewTransactionView {
 private extension NewTransactionView {
     var essentialsSection: some View {
         VStack(spacing: AppSpacing.md) {
-            FormField(label: "Payee") {
-                TextField("e.g. Hudson Coffee Roasters", text: $viewModel.merchant)
+            FormField(label: viewModel.merchantFieldLabel) {
+                TextField(viewModel.merchantPlaceholder, text: $viewModel.merchant)
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurface)
                     .textFieldStyle(.plain)
@@ -201,7 +240,7 @@ private extension NewTransactionView {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
-            ForEach(viewModel.categories) { category in
+            ForEach(viewModel.filteredCategories) { category in
                 AppDropdownRow(
                     isSelected: viewModel.selectedCategoryId == category.id,
                     action: {
@@ -291,6 +330,150 @@ private extension NewTransactionView {
                 }
             }
         }
+    }
+}
+
+// MARK: - Recurrence
+// Collapsible "Repeats" panel. The disclosure header *is* the recurrence
+// toggle — expanding the panel marks the transaction recurring; collapsing
+// it clears the flag. Lets the form stay compact for the 95% case.
+
+private extension NewTransactionView {
+    var recurrenceSection: some View {
+        VStack(spacing: 0) {
+            recurrenceHeader
+            if viewModel.isRepeating {
+                recurrenceBody
+                    .padding(.top, AppSpacing.md)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(AppSpacing.md)
+        .overlay {
+            RoundedRectangle(cornerRadius: AppRadius.lg)
+                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
+        }
+        .animation(.easeInOut(duration: 0.2), value: viewModel.isRepeating)
+    }
+
+    var recurrenceHeader: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                viewModel.isRepeating.toggle()
+            }
+        } label: {
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .imageScale(.small)
+                    .fontWeight(.thin)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Text("Repeats")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                Spacer(minLength: 0)
+                Text(viewModel.isRepeating ? viewModel.frequency.label : "Off")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Image(systemName: "chevron.down")
+                    .imageScale(.small)
+                    .fontWeight(.thin)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .rotationEffect(.degrees(viewModel.isRepeating ? 180 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    var recurrenceBody: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Frequency")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                frequencyPicker
+            }
+
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Ends")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                endsRow
+            }
+        }
+    }
+
+    var frequencyPicker: some View {
+        HStack(spacing: 0) {
+            ForEach(RecurrenceFrequency.allCases, id: \.rawValue) { freq in
+                let isSelected = viewModel.frequency == freq
+                Button {
+                    viewModel.frequency = freq
+                } label: {
+                    Text(freq.label)
+                        .appLabelStyle()
+                        .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurface)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, AppSpacing.xs + 1)
+                        .background(
+                            Capsule().fill(isSelected ? Color.appPrimary : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+                .contentShape(Capsule())
+            }
+        }
+        .padding(3)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(Capsule())
+    }
+
+    var endsRow: some View {
+        HStack(spacing: AppSpacing.sm) {
+            endsModePill(label: "Never",   active: !viewModel.endsOnDate) {
+                viewModel.endsOnDate = false
+            }
+            endsModePill(label: "On date", active: viewModel.endsOnDate) {
+                viewModel.endsOnDate = true
+            }
+
+            if viewModel.endsOnDate {
+                Button {
+                    showEndDatePopover.toggle()
+                } label: {
+                    HStack(spacing: AppSpacing.xs) {
+                        Text(viewModel.endDate.formatted(.dateTime.month(.abbreviated).day().year()))
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                        Image(systemName: "calendar")
+                            .imageScale(.small)
+                            .fontWeight(.thin)
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                    }
+                    .padding(.horizontal, AppSpacing.sm)
+                    .padding(.vertical, AppSpacing.xs)
+                    .overlay {
+                        Capsule().stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
+                    }
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showEndDatePopover, arrowEdge: .bottom) {
+                    AppCalendar(selection: $viewModel.endDate)
+                }
+            }
+        }
+    }
+
+    func endsModePill(label: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(active ? Color.appOnPrimary : Color.appOnSurface)
+                .padding(.horizontal, AppSpacing.md)
+                .padding(.vertical, AppSpacing.xs + 1)
+                .background(Capsule().fill(active ? Color.appPrimary : Color.appSurfaceContainerLow))
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -16,7 +16,18 @@ final class NewTransactionViewModel {
     // MARK: - Form state
 
     var amountText: String = ""
-    var isExpense: Bool = true
+    var isExpense: Bool = true {
+        didSet {
+            // A category from the other kind would silently invert meaning on
+            // save (an expense tagged "Salary" makes no sense). Clear it on
+            // toggle so the dropdown re-prompts the user.
+            if oldValue != isExpense, let id = selectedCategoryId,
+               let cat = categories.first(where: { $0.id == id }),
+               cat.kind != currentKind {
+                selectedCategoryId = nil
+            }
+        }
+    }
     var date: Date = Date()
     var selectedAccountId: UUID? = nil
     var merchant: String = ""
@@ -24,6 +35,16 @@ final class NewTransactionViewModel {
     var tagInput: String = ""
     var selectedTagIds: [UUID] = []
     var memo: String = ""
+
+    // MARK: - Recurrence
+    // The disclosure toggle drives both `isRepeating` and `isRepeatExpanded`
+    // — the panel can't be "open but off." That keeps the rule we encode on
+    // save unambiguously tied to what the user actually sees.
+
+    var isRepeating: Bool = false
+    var frequency: RecurrenceFrequency = .monthly
+    var endsOnDate: Bool = false
+    var endDate: Date = Calendar.current.date(byAdding: .year, value: 1, to: Date()) ?? Date()
 
     // MARK: - Mode
 
@@ -65,6 +86,23 @@ final class NewTransactionViewModel {
         let cleaned = amountText.replacingOccurrences(of: ",", with: "")
         guard let value = Decimal(string: cleaned), value > 0 else { return nil }
         return isExpense ? -value : value
+    }
+
+    /// Categories restricted to the side the user is currently entering. The
+    /// view binds to this — never to the raw `categories` array — so the
+    /// dropdown can't surface an expense bucket when Income is selected.
+    var filteredCategories: [Category] {
+        categories.filter { $0.kind == currentKind }
+    }
+
+    var currentKind: CategoryKind { isExpense ? .expense : .income }
+
+    /// Label that appears above the merchant input. "Source" reads more
+    /// honestly when logging income (a paycheck has a payer, not a payee).
+    var merchantFieldLabel: String { isExpense ? "Payee" : "Source" }
+
+    var merchantPlaceholder: String {
+        isExpense ? "e.g. Hudson Coffee Roasters" : "e.g. Acme Corp"
     }
 
     // MARK: - Use Cases
@@ -129,6 +167,20 @@ final class NewTransactionViewModel {
         selectedCategoryId = txn.categoryId
         memo = txn.note ?? ""
 
+        if txn.isRecurring, let stored = txn.recurrenceRule,
+           let parsed = RecurrenceRule.decode(stored) {
+            isRepeating = true
+            frequency = parsed.frequency
+            if case .on(let date) = parsed.end {
+                endsOnDate = true
+                endDate = date
+            } else {
+                endsOnDate = false
+            }
+        } else {
+            isRepeating = false
+        }
+
         if let existing = try? getTagsUseCase.execute(for: txn.id) {
             selectedTagIds = existing.map { $0.id }
         }
@@ -147,9 +199,20 @@ final class NewTransactionViewModel {
             return
         }
         guard !merchant.trimmingCharacters(in: .whitespaces).isEmpty else {
-            errorMessage = "Payee name is required."
+            errorMessage = "\(merchantFieldLabel) is required."
             return
         }
+        if isRepeating && endsOnDate && endDate <= date {
+            errorMessage = "Recurrence end date must be after the start date."
+            return
+        }
+
+        let rule: String? = isRepeating
+            ? RecurrenceRule.encode(
+                frequency: frequency,
+                end: endsOnDate ? .on(endDate) : .never
+            )
+            : nil
 
         isSaving = true
         errorMessage = nil
@@ -165,8 +228,8 @@ final class NewTransactionViewModel {
                     categoryId: selectedCategoryId,
                     tagIds: selectedTagIds,
                     receiptImagePath: nil,
-                    isRecurring: false,
-                    recurrenceRule: nil
+                    isRecurring: isRepeating,
+                    recurrenceRule: rule
                 ))
             case .edit(let id):
                 _ = try updateTransactionUseCase.execute(.init(
@@ -178,8 +241,8 @@ final class NewTransactionViewModel {
                     categoryId: selectedCategoryId,
                     tagIds: selectedTagIds,
                     receiptImagePath: nil,
-                    isRecurring: nil,
-                    recurrenceRule: nil
+                    isRecurring: isRepeating,
+                    recurrenceRule: rule
                 ))
             }
             didSave = true
@@ -227,6 +290,10 @@ final class NewTransactionViewModel {
         tagInput = ""
         selectedTagIds = []
         memo = ""
+        isRepeating = false
+        frequency = .monthly
+        endsOnDate = false
+        endDate = Calendar.current.date(byAdding: .year, value: 1, to: Date()) ?? Date()
         errorMessage = nil
         didSave = false
         mode = .create
@@ -249,8 +316,8 @@ extension NewTransactionViewModel {
         vm.selectedAccountId = acct0.id
 
         vm.categories = [
-            Category(id: UUID(), createdAt: now, name: "Food & Dining",       color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false),
-            Category(id: UUID(), createdAt: now, name: "Housing & Utilities", color: "#173124", icon: "house",      parentCategoryId: nil, isSystem: false),
+            Category(id: UUID(), createdAt: now, name: "Food & Dining",       color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false, kind: .expense),
+            Category(id: UUID(), createdAt: now, name: "Housing & Utilities", color: "#173124", icon: "house",      parentCategoryId: nil, isSystem: false, kind: .expense),
         ]
         vm.tags = [
             Tag(id: UUID(), createdAt: now, name: "Groceries"),

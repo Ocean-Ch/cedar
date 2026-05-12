@@ -175,25 +175,25 @@ extension CategoriesViewModel {
             CategoryBudgetRow(
                 id: UUID(),
                 category: Category(id: UUID(), createdAt: now, name: "Housing & Utilities",
-                                   color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false),
+                                   color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false, kind: .expense),
                 summary: CategorySpendSummary(spent: 1200, budgeted: 1500)
             ),
             CategoryBudgetRow(
                 id: UUID(),
                 category: Category(id: UUID(), createdAt: now, name: "Food & Dining",
-                                   color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false),
+                                   color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false, kind: .expense),
                 summary: CategorySpendSummary(spent: 930, budgeted: 800)
             ),
             CategoryBudgetRow(
                 id: UUID(),
                 category: Category(id: UUID(), createdAt: now, name: "Wellness & Care",
-                                   color: "#1f3025", icon: "heart", parentCategoryId: nil, isSystem: false),
+                                   color: "#1f3025", icon: "heart", parentCategoryId: nil, isSystem: false, kind: .expense),
                 summary: CategorySpendSummary(spent: 310, budgeted: 400)
             ),
             CategoryBudgetRow(
                 id: UUID(),
                 category: Category(id: UUID(), createdAt: now, name: "Transportation",
-                                   color: "#173124", icon: "car", parentCategoryId: nil, isSystem: false),
+                                   color: "#173124", icon: "car", parentCategoryId: nil, isSystem: false, kind: .expense),
                 summary: CategorySpendSummary(spent: 450, budgeted: 600)
             ),
         ]

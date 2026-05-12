@@ -13,6 +13,7 @@ extension Category: FetchableRecord, PersistableRecord {
         static let icon = Column("icon")
         static let parentCategoryId = Column("parentCategoryId")
         static let isSystem = Column("isSystem")
+        static let kind = Column("kind")
     }
 
     init(row: Row) throws {
@@ -23,6 +24,7 @@ extension Category: FetchableRecord, PersistableRecord {
         icon = row["icon"]
         parentCategoryId = (row["parentCategoryId"] as String?).flatMap(UUID.init(uuidString:))
         isSystem = row["isSystem"]
+        kind = CategoryKind(rawValue: row["kind"] ?? "expense") ?? .expense
     }
 
     func encode(to container: inout PersistenceContainer) throws {
@@ -33,6 +35,7 @@ extension Category: FetchableRecord, PersistableRecord {
         container["icon"] = icon
         container["parentCategoryId"] = parentCategoryId?.uuidString
         container["isSystem"] = isSystem
+        container["kind"] = kind.rawValue
     }
 }
 

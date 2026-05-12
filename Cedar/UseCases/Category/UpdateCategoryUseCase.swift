@@ -8,6 +8,7 @@ struct UpdateCategoryUseCase {
         var name: String?
         var color: String?
         var icon: String?
+        var kind: CategoryKind?
     }
 
     private let categories: CategoryRepositoryProtocol
@@ -31,6 +32,9 @@ struct UpdateCategoryUseCase {
         }
         if let icon = input.icon {
             category.icon = icon
+        }
+        if let kind = input.kind {
+            category.kind = kind
         }
 
         try categories.save(category)
