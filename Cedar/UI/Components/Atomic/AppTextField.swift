@@ -22,12 +22,13 @@ struct AppTextField: View {
                     .focused($isFocused)
                     .frame(minHeight: 80)
                     .overlay(alignment: .topLeading) {
-                        if text.isEmpty {
+                        if text.isEmpty && !isFocused {
                             Text(placeholder)
                                 .font(.appBody)
                                 .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
                                 .allowsHitTesting(false)
-                                .padding(.top, 2)
+                                .padding(.leading, 5)
+                                .padding(.top, 8)
                         }
                     }
             } else {

@@ -14,10 +14,11 @@ struct NewTransactionView: View {
     @State private var showDatePopover = false
     @State private var showCategoryDropdown = false
     @State private var showAccountDropdown = false
+    @State private var showTagsDropdown = false
     @FocusState private var focusedField: FocusedField?
 
     private enum FocusedField: Hashable {
-        case amount, payee, tag, memo
+        case amount, payee, memo
     }
 
     init(viewModel: NewTransactionViewModel) {
@@ -40,12 +41,6 @@ struct NewTransactionView: View {
                     tagsSection
                     memoSection
                     receiptAttachRow
-
-                    if let error = viewModel.errorMessage {
-                        Text(error)
-                            .font(.appBody)
-                            .foregroundStyle(Color.appError)
-                    }
                 }
                 .padding(.horizontal, AppSpacing.xl)
                 .padding(.vertical, AppSpacing.lg)
@@ -303,33 +298,50 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var tagsSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Tags")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-
-            if !viewModel.selectedTags.isEmpty {
+        AppDropdown(isOpen: $showTagsDropdown, minWidth: 280) {
+            FormField(label: "Tags", isInteractive: true) {
                 HStack(spacing: AppSpacing.sm) {
-                    ForEach(viewModel.selectedTags) { tag in
-                        TagChip(label: tag.name, onRemove: {
-                            viewModel.removeTag(tag.id)
-                        })
+                    if viewModel.selectedTags.isEmpty {
+                        Text(viewModel.tags.isEmpty ? "No tags yet" : "Select tags")
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.55))
+                    } else {
+                        // Compact, comma-joined preview in the trigger; full
+                        // chips with remove controls render below.
+                        Text(viewModel.selectedTags.map(\.name).joined(separator: ", "))
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .fontWeight(.thin)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .rotationEffect(.degrees(showTagsDropdown ? 180 : 0))
+                        .animation(.easeInOut(duration: 0.15), value: showTagsDropdown)
+                }
+            }
+        } content: {
+            if viewModel.tags.isEmpty {
+                Text("No tags yet — create one from the Tags screen.")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .padding(.horizontal, AppSpacing.md)
+                    .padding(.vertical, AppSpacing.sm)
+            } else {
+                ForEach(viewModel.tags) { tag in
+                    AppDropdownRow(
+                        isSelected: viewModel.selectedTagIds.contains(tag.id),
+                        // Multi-select: toggle without dismissing.
+                        action: { viewModel.toggleTag(tag.id) }
+                    ) {
+                        Text(tag.name)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
                     }
                 }
             }
-
-            TextField("Add tag and press Return", text: $viewModel.tagInput)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
-                .textFieldStyle(.plain)
-                .focused($focusedField, equals: .tag)
-                .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, AppSpacing.sm + 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: AppRadius.lg)
-                        .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
-                }
-                .onSubmit { viewModel.addTagByName() }
         }
     }
 }
@@ -389,8 +401,21 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var footerActions: some View {
-        HStack {
-            Spacer()
+        HStack(spacing: AppSpacing.md) {
+            if let error = viewModel.errorMessage {
+                HStack(spacing: AppSpacing.xs) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .imageScale(.small)
+                        .foregroundStyle(Color.appError)
+                    Text(error)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appError)
+                        .lineLimit(2)
+                }
+                .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
+
+            Spacer(minLength: 0)
 
             Button("Cancel") {
                 dismiss()
@@ -414,6 +439,7 @@ private extension NewTransactionView {
                 .fill(Color.appOutlineVariant.opacity(0.3))
                 .frame(height: 1)
         }
+        .animation(.easeInOut(duration: 0.2), value: viewModel.errorMessage)
     }
 }
 

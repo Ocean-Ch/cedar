@@ -99,22 +99,22 @@ struct TransactionRow: View {
     }
 
     private var iconBadge: some View {
-        ZStack {
+        // Uncategorized → neutral tag glyph in a muted surface circle.
+        // Categorized → category icon in the category's own colour.
+        let hasCategory = categoryIcon != nil
+        let symbol = categoryIcon ?? "tag"
+        let tint = hasCategory ? iconColor : Color.appOnSurfaceVariant
+        let bg = hasCategory ? iconColor.opacity(0.15) : Color.appSurfaceContainerHigh
+
+        return ZStack {
             Circle()
-                .fill(iconColor.opacity(0.15))
+                .fill(bg)
                 .frame(width: 36, height: 36)
 
-            if let sym = categoryIcon {
-                Image(systemName: sym)
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-                    .foregroundStyle(iconColor)
-            } else {
-                Text(String(transaction.merchant.prefix(1)))
-                    .font(.appLabel)
-                    .tracking(0.55)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-            }
+            Image(systemName: symbol)
+                .imageScale(.small)
+                .fontWeight(.thin)
+                .foregroundStyle(tint)
         }
     }
 }

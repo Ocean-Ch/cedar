@@ -127,7 +127,7 @@ final class TransactionsViewModel {
 
     @MainActor
     private func loadCategories() throws {
-        let cats = try getCategoriesUseCase.execute(.init(includeSystem: false, parentId: nil))
+        let cats = try getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))
         categoryMap = Dictionary(uniqueKeysWithValues: cats.map { ($0.id, $0) })
     }
 

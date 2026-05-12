@@ -103,7 +103,7 @@ final class NewTransactionViewModel {
         errorMessage = nil
         do {
             accounts = try getAccountsUseCase.execute()
-            categories = try getCategoriesUseCase.execute(.init(includeSystem: false, parentId: nil))
+            categories = try getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))
             tags = try getTagsUseCase.execute()
 
             if let seed = pendingSeed {
@@ -204,6 +204,14 @@ final class NewTransactionViewModel {
 
     func removeTag(_ id: UUID) {
         selectedTagIds.removeAll { $0 == id }
+    }
+
+    func toggleTag(_ id: UUID) {
+        if selectedTagIds.contains(id) {
+            selectedTagIds.removeAll { $0 == id }
+        } else {
+            selectedTagIds.append(id)
+        }
     }
 
     // MARK: - Reset
