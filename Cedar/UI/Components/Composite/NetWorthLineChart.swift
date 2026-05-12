@@ -128,22 +128,30 @@ struct NetWorthLineChart: View {
                     let xAbs = plot.minX + xRel
                     let yAbs = plot.minY + yRel
 
-                    // Vertical crosshair line spanning the plot height.
-                    Rectangle()
-                        .fill(Color.appPrimary.opacity(0.35))
-                        .frame(width: 1, height: plot.height)
-                        .position(x: xAbs, y: plot.midY)
+                    // Crosshair shapes must not intercept hover — when the
+                    // pointer enters the dot, the capture rect below fires
+                    // `.ended`, clears the hover, the dot vanishes, the
+                    // pointer is back over the capture, the dot reappears.
+                    // That feedback loop is the visible flicker.
+                    ZStack {
+                        // Vertical crosshair line spanning the plot height.
+                        Rectangle()
+                            .fill(Color.appPrimary.opacity(0.35))
+                            .frame(width: 1, height: plot.height)
+                            .position(x: xAbs, y: plot.midY)
 
-                    // Filled inner dot ringed by surface color so it reads on
-                    // top of the line.
-                    Circle()
-                        .fill(Color.appSurfaceContainerLowest)
-                        .frame(width: 12, height: 12)
-                        .overlay(
-                            Circle()
-                                .strokeBorder(Color.appPrimary, lineWidth: 2)
-                        )
-                        .position(x: xAbs, y: yAbs)
+                        // Filled inner dot ringed by surface color so it reads
+                        // on top of the line.
+                        Circle()
+                            .fill(Color.appSurfaceContainerLowest)
+                            .frame(width: 12, height: 12)
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(Color.appPrimary, lineWidth: 2)
+                            )
+                            .position(x: xAbs, y: yAbs)
+                    }
+                    .allowsHitTesting(false)
                 }
             }
         }
