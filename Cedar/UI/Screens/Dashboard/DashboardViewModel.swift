@@ -67,6 +67,7 @@ final class DashboardViewModel {
     private let getNetWorthUseCase: GetNetWorthUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let getAccountsUseCase: GetAccountsUseCase
+    private let getCategoriesUseCase: GetCategoriesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let getSpendingOverTimeUseCase: GetSpendingOverTimeUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
@@ -79,6 +80,7 @@ final class DashboardViewModel {
         self.getNetWorthUseCase = container.getNetWorth
         self.getTransactionsUseCase = container.getTransactions
         self.getAccountsUseCase = container.getAccounts
+        self.getCategoriesUseCase = container.getCategories
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.getSpendingOverTimeUseCase = container.getSpendingOverTime
         self.deleteTransactionUseCase = container.deleteTransaction
@@ -183,9 +185,14 @@ final class DashboardViewModel {
                 color: Color.from(categoryColor: item.category.color)
             )
         }
-        categoryMap = Dictionary(
-            uniqueKeysWithValues: spending.map { ($0.category.id, $0.category) }
+        // Map needs *every* category so the Recent Activity rows can resolve
+        // their icon — income categories and zero-spend expense categories
+        // wouldn't appear in `spending`, which is filtered to the current
+        // month's outflows.
+        let allCategories = try getCategoriesUseCase.execute(
+            .init(includeSystem: true, parentId: nil)
         )
+        categoryMap = Dictionary(uniqueKeysWithValues: allCategories.map { ($0.id, $0) })
 
         let top = Array(spending.prefix(topCategoriesLimit))
         let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
