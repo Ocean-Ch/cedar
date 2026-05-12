@@ -6,5 +6,10 @@ struct Account: Equatable, Identifiable {
     var name: String
     var type: AccountType
     var currency: String
-    var balance: Decimal
+    /// The balance recorded when the account was added to Cedar. The
+    /// **live** balance is derived: `openingBalance + sum(transactions)`,
+    /// always computed via `GetAccountBalanceUseCase`. This field is only
+    /// written at account creation time and never adjusted by transaction
+    /// activity.
+    var openingBalance: Decimal
 }

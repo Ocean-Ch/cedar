@@ -82,7 +82,7 @@ class DependencyContainer {
 
     // MARK: - Report Use Cases
 
-    lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, assets: assetRepo, liabilities: liabilityRepo)
+    lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, transactions: transactionRepo, assets: assetRepo, liabilities: liabilityRepo)
     lazy var getSpendingByCategory = GetSpendingByCategoryUseCase(transactions: transactionRepo, categories: categoryRepo)
     lazy var getSpendingOverTime = GetSpendingOverTimeUseCase(transactions: transactionRepo)
     lazy var getBudgetVsActual = GetBudgetVsActualUseCase(budgets: budgetRepo, transactions: transactionRepo, categories: categoryRepo)

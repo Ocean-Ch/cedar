@@ -27,6 +27,7 @@ class AppDatabase {
         Migration_001_InitialSchema.register(in: &migrator)
         Migration_002_SeedSystemCategories.register(in: &migrator)
         Migration_003_NormalizeCategoryIds.register(in: &migrator)
+        Migration_004_RenameAccountBalanceColumn.register(in: &migrator)
         try migrator.migrate(queue)
     }
 }

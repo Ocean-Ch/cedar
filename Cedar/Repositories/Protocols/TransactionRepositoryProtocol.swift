@@ -7,6 +7,9 @@ protocol TransactionRepositoryProtocol {
     func save(_ transaction: Transaction) throws
     func saveAll(_ transactions: [Transaction]) throws
     func delete(id: UUID) throws
+    /// Deletes every transaction belonging to the given account. Used when
+    /// an account is cascade-deleted; cheaper than a fetch-then-delete loop.
+    func deleteAll(accountId: UUID) throws
     func sumSpending(categoryId: UUID, interval: DateInterval) throws -> Decimal
     func fetchTransfer(pairId: UUID) throws -> [Transaction]
 }

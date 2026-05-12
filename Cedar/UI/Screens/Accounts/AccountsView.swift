@@ -47,7 +47,12 @@ struct AccountsView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { account in
-            Text("\(account.name) will be permanently removed. Accounts with transactions cannot be deleted.")
+            let count = viewModel.transactionCountMap[account.id] ?? 0
+            if count == 0 {
+                Text("\(account.name) will be permanently removed.")
+            } else {
+                Text("\(account.name) will be permanently removed along with \(count) transaction\(count == 1 ? "" : "s") tied to it. This cannot be undone.")
+            }
         }
     }
 }
@@ -66,6 +71,7 @@ private extension AccountsView {
                     ForEach(viewModel.accounts.prefix(3)) { account in
                         AccountCard(
                             account: account,
+                            liveBalance: viewModel.balanceMap[account.id],
                             onEdit: { editingAccount = account },
                             onDelete: { pendingDelete = account }
                         )

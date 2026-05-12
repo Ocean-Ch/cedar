@@ -1,6 +1,10 @@
 import Foundation
 
 /// Computes the user's net worth from accounts, assets, and liabilities.
+///
+/// Account values are *live* balances — opening balance plus every
+/// transaction recorded against the account. Net worth therefore moves in
+/// step with the ledger without needing any materialized account totals.
 struct GetNetWorthUseCase {
 
     struct NetWorthLineItem {
@@ -19,31 +23,41 @@ struct GetNetWorthUseCase {
     }
 
     private let accounts: AccountRepositoryProtocol
+    private let transactions: TransactionRepositoryProtocol
     private let assets: AssetRepositoryProtocol
     private let liabilities: LiabilityRepositoryProtocol
 
     init(
         accounts: AccountRepositoryProtocol,
+        transactions: TransactionRepositoryProtocol,
         assets: AssetRepositoryProtocol,
         liabilities: LiabilityRepositoryProtocol
     ) {
         self.accounts = accounts
+        self.transactions = transactions
         self.assets = assets
         self.liabilities = liabilities
     }
 
     func execute() throws -> Output {
         let allAccounts = try accounts.fetchAll()
+        let allTransactions = try transactions.fetchAll(filter: TransactionFilter())
         let allAssets = try assets.fetchAll()
         let allLiabilities = try liabilities.fetchAll()
 
-        let accountsTotal = allAccounts.reduce(Decimal.zero) { $0 + $1.balance }
+        let txByAccount = Dictionary(grouping: allTransactions, by: { $0.accountId })
+        let liveBalances: [(account: Account, balance: Decimal)] = allAccounts.map { account in
+            let sum = (txByAccount[account.id] ?? []).reduce(Decimal.zero) { $0 + $1.amount }
+            return (account, account.openingBalance + sum)
+        }
+
+        let accountsTotal = liveBalances.reduce(Decimal.zero) { $0 + $1.balance }
         let assetsTotal = allAssets.reduce(Decimal.zero) { $0 + $1.currentValue }
         let liabilitiesTotal = allLiabilities.reduce(Decimal.zero) { $0 + $1.currentBalance }
         let netWorth = accountsTotal + assetsTotal - liabilitiesTotal
 
         var breakdown: [NetWorthLineItem] = []
-        breakdown += allAccounts.map { NetWorthLineItem(name: $0.name, value: $0.balance, type: .account) }
+        breakdown += liveBalances.map { NetWorthLineItem(name: $0.account.name, value: $0.balance, type: .account) }
         breakdown += allAssets.map { NetWorthLineItem(name: $0.name, value: $0.currentValue, type: .asset) }
         breakdown += allLiabilities.map { NetWorthLineItem(name: $0.name, value: -$0.currentBalance, type: .liability) }
 

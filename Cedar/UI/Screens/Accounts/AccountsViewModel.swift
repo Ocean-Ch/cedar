@@ -10,6 +10,8 @@ final class AccountsViewModel {
     var accounts: [Account] = []
     var transfers: [Transaction] = []
     var accountMap: [UUID: Account] = [:]
+    var balanceMap: [UUID: Decimal] = [:]
+    var transactionCountMap: [UUID: Int] = [:]
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -20,6 +22,7 @@ final class AccountsViewModel {
     // MARK: - Use Cases
 
     private let getAccountsUseCase: GetAccountsUseCase
+    private let getAccountBalanceUseCase: GetAccountBalanceUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let updateAccountUseCase: UpdateAccountUseCase
     private let deleteAccountUseCase: DeleteAccountUseCase
@@ -28,6 +31,7 @@ final class AccountsViewModel {
 
     init(container: DependencyContainer) {
         self.getAccountsUseCase = container.getAccounts
+        self.getAccountBalanceUseCase = container.getAccountBalance
         self.getTransactionsUseCase = container.getTransactions
         self.updateAccountUseCase = container.updateAccount
         self.deleteAccountUseCase = container.deleteAccount
@@ -36,7 +40,11 @@ final class AccountsViewModel {
     // MARK: - Edit / Delete
 
     func makeEditViewModel(for account: Account) -> EditAccountViewModel {
-        EditAccountViewModel(account: account, updateAccountUseCase: updateAccountUseCase)
+        EditAccountViewModel(
+            account: account,
+            liveBalance: balanceMap[account.id] ?? account.openingBalance,
+            updateAccountUseCase: updateAccountUseCase
+        )
     }
 
     @MainActor
@@ -57,7 +65,7 @@ final class AccountsViewModel {
         errorMessage = nil
         do {
             try loadAccounts()
-            try loadTransfers()
+            try loadTransactionsAndBalances()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -73,9 +81,13 @@ final class AccountsViewModel {
     }
 
     @MainActor
-    private func loadTransfers() throws {
+    private func loadTransactionsAndBalances() throws {
         let all = try getTransactionsUseCase.execute(filter: TransactionFilter())
         transfers = all.filter { $0.transferPairId != nil }
+        transactionCountMap = all.reduce(into: [UUID: Int]()) { counts, tx in
+            counts[tx.accountId, default: 0] += 1
+        }
+        balanceMap = try getAccountBalanceUseCase.executeAll()
     }
 
     // MARK: - Relative timestamp
@@ -105,11 +117,13 @@ extension AccountsViewModel {
         let acctId1 = UUID()
         let acctId2 = UUID()
         vm.accounts = [
-            Account(id: acctId0, createdAt: now, name: "Premier Checking",   type: .chequing,   currency: "USD", balance: 42850),
-            Account(id: acctId1, createdAt: now, name: "High-Yield Reserve",  type: .savings,    currency: "USD", balance: 215400),
-            Account(id: acctId2, createdAt: now, name: "Capital Brokerage",   type: .investment, currency: "USD", balance: 1026252),
+            Account(id: acctId0, createdAt: now, name: "Premier Checking",   type: .chequing,   currency: "USD", openingBalance: 42850),
+            Account(id: acctId1, createdAt: now, name: "High-Yield Reserve",  type: .savings,    currency: "USD", openingBalance: 215400),
+            Account(id: acctId2, createdAt: now, name: "Capital Brokerage",   type: .investment, currency: "USD", openingBalance: 1026252),
         ]
         vm.accountMap = Dictionary(uniqueKeysWithValues: vm.accounts.map { ($0.id, $0) })
+        vm.balanceMap = Dictionary(uniqueKeysWithValues: vm.accounts.map { ($0.id, $0.openingBalance) })
+        vm.transactionCountMap = [acctId0: 14, acctId1: 3, acctId2: 27]
 
         let pairId = UUID()
         let calendar = Calendar.current

@@ -146,6 +146,18 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
         }
     }
 
+    func deleteAll(accountId: UUID) throws {
+        do {
+            _ = try db.queue.write { dbConn in
+                try Transaction
+                    .filter(Transaction.Columns.accountId == accountId.uuidString)
+                    .deleteAll(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
     func sumSpending(categoryId: UUID, interval: DateInterval) throws -> Decimal {
         do {
             return try db.queue.read { dbConn in

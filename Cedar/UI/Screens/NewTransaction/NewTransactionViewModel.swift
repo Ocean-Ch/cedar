@@ -243,8 +243,8 @@ extension NewTransactionViewModel {
         let vm = NewTransactionViewModel(container: container)
 
         let now = Date()
-        let acct0 = Account(id: UUID(), createdAt: now, name: "Premier Checking",   type: .chequing, currency: "USD", balance: 42850)
-        let acct1 = Account(id: UUID(), createdAt: now, name: "High-Yield Reserve", type: .savings,  currency: "USD", balance: 215400)
+        let acct0 = Account(id: UUID(), createdAt: now, name: "Premier Checking",   type: .chequing, currency: "USD", openingBalance: 42850)
+        let acct1 = Account(id: UUID(), createdAt: now, name: "High-Yield Reserve", type: .savings,  currency: "USD", openingBalance: 215400)
         vm.accounts = [acct0, acct1]
         vm.selectedAccountId = acct0.id
 

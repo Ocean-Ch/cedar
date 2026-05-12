@@ -6,5 +6,4 @@ protocol AccountRepositoryProtocol {
     func fetch(id: UUID) throws -> Account?
     func save(_ account: Account) throws
     func delete(id: UUID) throws
-    func updateBalance(id: UUID, newBalance: Decimal) throws
 }

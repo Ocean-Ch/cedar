@@ -9,6 +9,11 @@ import SwiftUI
 struct AccountCard: View {
     let account: Account?
 
+    // Live balance for the account — should be computed by the ViewModel via
+    // GetAccountBalanceUseCase. Falls back to the stored opening balance
+    // when nil (used for previews and the add-new tile).
+    var liveBalance: Decimal? = nil
+
     // Spend context provided by ViewModel — optional; bar hidden if nil.
     var budgetUsed: Double? = nil
     var budgetTotal: Double? = nil
@@ -51,7 +56,7 @@ struct AccountCard: View {
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
 
-                Text(account.balance.formatted(.currency(code: account.currency)))
+                Text((liveBalance ?? account.openingBalance).formatted(.currency(code: account.currency)))
                     .font(.appHeadlineSm)
                     .foregroundStyle(Color.appOnSurface)
             }
@@ -137,7 +142,7 @@ extension AccountType {
     HStack(spacing: AppSpacing.md) {
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "Premier Checking",
-                             type: .chequing, currency: "USD", balance: 42850.00),
+                             type: .chequing, currency: "USD", openingBalance: 42850.00),
             budgetUsed: 27000,
             budgetTotal: 42000,
             onEdit: {},
@@ -145,7 +150,7 @@ extension AccountType {
         )
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "High-Yield Reserve",
-                             type: .savings, currency: "USD", balance: 215400.12),
+                             type: .savings, currency: "USD", openingBalance: 215400.12),
             budgetUsed: nil,
             budgetTotal: nil,
             onEdit: {},
@@ -153,7 +158,7 @@ extension AccountType {
         )
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "Capital Brokerage",
-                             type: .investment, currency: "USD", balance: 1026252.30),
+                             type: .investment, currency: "USD", openingBalance: 1026252.30),
             budgetUsed: nil,
             budgetTotal: nil
         )

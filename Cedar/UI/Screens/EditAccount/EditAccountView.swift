@@ -229,11 +229,15 @@ private extension AccountType {
 #Preview("EditAccountView") {
     let account = Account(
         id: UUID(), createdAt: .now, name: "Premier Checking",
-        type: .chequing, currency: "USD", balance: 42850.00
+        type: .chequing, currency: "USD", openingBalance: 42850.00
     )
     let db = try! AppDatabase.makeInMemory()
     let container = DependencyContainer(db: db)
-    EditAccountView(viewModel: EditAccountViewModel(account: account, updateAccountUseCase: container.updateAccount))
+    EditAccountView(viewModel: EditAccountViewModel(
+        account: account,
+        liveBalance: 43_127.32,
+        updateAccountUseCase: container.updateAccount
+    ))
         .frame(width: 760, height: 640)
         .padding(AppSpacing.xl)
         .background(Color.appSurface)
