@@ -74,7 +74,13 @@ private extension DashboardView {
                     .font(.appDisplayLg)
                     .foregroundStyle(Color.appPrimary)
 
-                DeltaPill(label: viewModel.netWorthDelta, isPositive: viewModel.isDeltaPositive)
+                if !viewModel.netWorthDelta.isEmpty {
+                    DeltaPill(
+                        label: viewModel.netWorthDelta,
+                        context: "MTD",
+                        isPositive: viewModel.isDeltaPositive
+                    )
+                }
             }
         }
     }
@@ -130,8 +136,8 @@ private extension DashboardView {
 
     /// Card-header readout shown on the right of the Net Worth title.
     /// • Hovering: amount in serif + date in label.
-    /// • Idle: "SINCE …" caption when the requested range exceeds available
-    ///   data; otherwise blank (the trajectory speaks for itself).
+    /// • Idle: range-delta caption (% change across selected granularity) plus
+    ///   a "Since …" line when the requested range exceeds available data.
     @ViewBuilder
     var trajectoryHoverReadout: some View {
         if let point = hoveredNetWorthPoint {
@@ -145,11 +151,29 @@ private extension DashboardView {
                     .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.9))
             }
             .transition(.opacity)
-        } else if let caption = trackingSinceCaption {
-            Text(caption)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
-                .padding(.top, 2)
+        } else {
+            VStack(alignment: .trailing, spacing: 2) {
+                if let delta = rangeDelta {
+                    HStack(spacing: 4) {
+                        Image(systemName: delta.isPositive ? "arrow.up.right" : "arrow.down.right")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(delta.label)
+                            .appLabelStyle()
+                            .monospacedDigit()
+                        Text("·")
+                            .appLabelStyle()
+                            .opacity(0.5)
+                        Text(rangeContextLabel)
+                            .appLabelStyle()
+                    }
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+                if let caption = trackingSinceCaption {
+                    Text(caption)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
+                }
+            }
         }
     }
 
@@ -227,6 +251,30 @@ private extension DashboardView {
         .background(Color.appSurfaceBright.opacity(0.8))
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
         .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    /// Endpoint-to-endpoint % change across the currently filtered window.
+    /// Nil when there's nothing to compare against — single-point ranges or a
+    /// zero baseline (avoids divide-by-zero, e.g., bankruptcy edge case).
+    var rangeDelta: (label: String, isPositive: Bool)? {
+        let pts = filteredNetWorthHistory.sorted { $0.date < $1.date }
+        guard let first = pts.first, let last = pts.last, pts.count >= 2 else {
+            return nil
+        }
+        guard abs(first.amount) > 0.005 else { return nil }
+        let pct = (last.amount - first.amount) / abs(first.amount) * 100
+        let sign = pct >= 0 ? "+" : ""
+        return ("\(sign)\(String(format: "%.1f", pct))%", pct >= 0)
+    }
+
+    var rangeContextLabel: String {
+        switch selectedNetWorthRange {
+        case .oneMonth:    return "1M"
+        case .threeMonths: return "3M"
+        case .oneYear:     return "1Y"
+        case .fiveYears:   return "5Y"
+        case .allTime:     return "all-time"
+        }
     }
 
     func quickActionButton(range: NetWorthRange) -> some View {
@@ -471,6 +519,9 @@ private extension DashboardView {
 
 private struct DeltaPill: View {
     let label: String
+    /// Optional period qualifier rendered after a thin separator — e.g. "MTD"
+    /// next to the headline aggregate, so the pill's window is unambiguous.
+    var context: String? = nil
     let isPositive: Bool
 
     var body: some View {
@@ -479,6 +530,15 @@ private struct DeltaPill: View {
                 .font(.system(size: 9, weight: .semibold))
             Text(label)
                 .appLabelStyle()
+                .monospacedDigit()
+            if let context {
+                Text("·")
+                    .appLabelStyle()
+                    .opacity(0.5)
+                Text(context)
+                    .appLabelStyle()
+                    .opacity(0.85)
+            }
         }
         .foregroundStyle(isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
         .padding(.horizontal, AppSpacing.sm)

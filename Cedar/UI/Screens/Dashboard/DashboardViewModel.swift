@@ -112,6 +112,7 @@ final class DashboardViewModel {
             try loadCategorySpending()
             try loadSpendingTrajectory()
             try rebuildNetWorthHistory()
+            computeMonthToDateDelta()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -124,9 +125,37 @@ final class DashboardViewModel {
     private func loadNetWorth() throws {
         let output = try getNetWorthUseCase.execute()
         netWorth = output.netWorth
-        // Phase 1B: historical delta not yet tracked. Hardcode placeholder.
-        netWorthDelta = "+4.2%"
-        isDeltaPositive = true
+    }
+
+    /// MTD = (net worth today − net worth at end of prior month) ÷ prior baseline.
+    /// Falls back to the earliest snapshot when the ledger started this month, so
+    /// new users still get a meaningful number rather than a dash.
+    @MainActor
+    private func computeMonthToDateDelta() {
+        let calendar = Calendar.current
+        let now = Date()
+        guard let monthInterval = calendar.dateInterval(of: .month, for: now) else {
+            netWorthDelta = ""
+            isDeltaPositive = true
+            return
+        }
+        let monthStartDay = calendar.startOfDay(for: monthInterval.start)
+        let history = netWorthHistory.sorted { $0.date < $1.date }
+
+        let baseline = history.last(where: { $0.date < monthStartDay })?.amount
+            ?? history.first?.amount
+        let current = history.last?.amount
+            ?? NSDecimalNumber(decimal: netWorth).doubleValue
+
+        guard let baseline, abs(baseline) > 0.005 else {
+            netWorthDelta = ""
+            isDeltaPositive = true
+            return
+        }
+        let pct = (current - baseline) / abs(baseline) * 100
+        isDeltaPositive = pct >= 0
+        let sign = pct >= 0 ? "+" : ""
+        netWorthDelta = "\(sign)\(String(format: "%.1f", pct))%"
     }
 
     @MainActor
