@@ -7,7 +7,7 @@ struct SidebarView: View {
 
     // Top-level nav items
     private let primaryItems: [SidebarDestination] = [
-        .dashboard, .accounts, .transactions, .categories
+        .dashboard, .accounts, .transactions, .categories, .budgets
     ]
 
     var body: some View {

@@ -1,7 +1,9 @@
 import SwiftUI
 
 // MARK: - CategoryBudgetRow
-// Pairs a Category with its current-period spend summary. Identifiable by category id.
+// Used by the Budgets tab — kept here because BudgetsView already imports
+// the existing CategoryCard surface that pairs a Category with a spend
+// summary. The Categories tab itself no longer reads it.
 
 struct CategoryBudgetRow: Identifiable {
     let id: UUID
@@ -10,33 +12,46 @@ struct CategoryBudgetRow: Identifiable {
 }
 
 // MARK: - CategoriesViewModel
-// Owns use cases for categories, budget summaries, and spending-by-category for the TreeRingChart.
+// Pure taxonomy view model: list of categories with their identity (name,
+// color, icon, kind) plus filter and edit/delete affordances. Budget data
+// lives on BudgetsViewModel now.
 
 @Observable
 final class CategoriesViewModel {
 
     // MARK: - State
 
-    var categoryRows: [CategoryBudgetRow] = []
-    var treeRingSlices: [TreeRingSlice] = []
-    var totalSpendFormatted: String = "$0"
-    /// 0–100 composite budget health. Nil when no budgeted categories exist yet.
-    var healthScore: Int? = nil
-    /// Month-over-month spend change. Nil until historical comparison data is available (Phase 5).
-    var growthIndex: Double? = nil
+    var categories: [Category] = []
+    /// Filter pill state. `nil` = show all kinds.
+    var kindFilter: CategoryKind? = nil
     /// How many of the built-in default categories are currently absent. Drives
     /// the "Restore Defaults" affordance — shown only when > 0.
     var missingSystemCount: Int = 0
+    /// Top expense categories for the current month, descending by amount.
+    /// Drives the "Where Money Goes" distribution panel.
+    var topExpenseDistribution: [TopCategorySpend] = []
+    /// Top income categories for the current month, descending by amount.
+    /// Drives the "Where Money Comes From" distribution panel.
+    var topIncomeDistribution: [TopCategorySpend] = []
+    /// Pre-formatted month totals shown next to each panel header.
+    var expenseTotalFormatted: String = "$0"
+    var incomeTotalFormatted: String = "$0"
     var isLoading = false
     var errorMessage: String? = nil
+
+    private let distributionLimit = 5
+
+    var filteredCategories: [Category] {
+        guard let kind = kindFilter else { return categories }
+        return categories.filter { $0.kind == kind }
+    }
 
     // MARK: - Use Cases
 
     private let getCategoriesUseCase: GetCategoriesUseCase
-    private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
-    private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let deleteCategoryUseCase: DeleteCategoryUseCase
     private let restoreSystemCategoriesUseCase: RestoreSystemCategoriesUseCase
+    private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let container: DependencyContainer
 
     // MARK: - Init
@@ -44,10 +59,9 @@ final class CategoriesViewModel {
     init(container: DependencyContainer) {
         self.container = container
         self.getCategoriesUseCase = container.getCategories
-        self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
-        self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.deleteCategoryUseCase = container.deleteCategory
         self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
+        self.getSpendingByCategoryUseCase = container.getSpendingByCategory
     }
 
     // MARK: - Edit / Delete
@@ -85,78 +99,64 @@ final class CategoriesViewModel {
         isLoading = true
         errorMessage = nil
         do {
-            try loadCategoryRows()
-            try loadTreeRingData()
+            categories = try getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))
             missingSystemCount = try restoreSystemCategoriesUseCase.missingCount()
+            try loadDistributions()
         } catch {
             errorMessage = error.localizedDescription
         }
         isLoading = false
     }
 
-    // MARK: - Private helpers
-
     @MainActor
-    private func loadCategoryRows() throws {
-        let categories = try getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))
-
-        // Budget summaries only exist for categories that have a budget record.
-        let budgetSummaries = try getAllBudgetSummariesUseCase.execute(.init(asOf: Date()))
-        let summaryByCategory = Dictionary(
-            uniqueKeysWithValues: budgetSummaries.map { ($0.budget.categoryId, $0) }
-        )
-
-        categoryRows = categories.map { category in
-            if let bs = summaryByCategory[category.id] {
-                let summary = CategorySpendSummary(
-                    spent: NSDecimalNumber(decimal: bs.spent).doubleValue,
-                    budgeted: NSDecimalNumber(decimal: bs.budget.amount).doubleValue
-                )
-                return CategoryBudgetRow(id: category.id, category: category, summary: summary)
-            } else {
-                return CategoryBudgetRow(
-                    id: category.id,
-                    category: category,
-                    summary: CategorySpendSummary(spent: 0, budgeted: 0)
-                )
-            }
-        }
-
-        healthScore = computeHealthScore(from: budgetSummaries)
-    }
-
-    // Scores 0–100: how much of the total budget remains unspent.
-    // Returns nil when there are no budgeted categories to score against.
-    private func computeHealthScore(from summaries: [GetBudgetSummaryUseCase.Output]) -> Int? {
-        let budgeted = summaries.reduce(Decimal(0)) { $0 + $1.budget.amount }
-        guard budgeted > 0 else { return nil }
-        let spent = summaries.reduce(Decimal(0)) { $0 + $1.spent }
-        let remaining = budgeted > spent ? budgeted - spent : Decimal(0)
-        let ratio = NSDecimalNumber(decimal: remaining / budgeted).doubleValue
-        return Int((ratio * 100).rounded())
-    }
-
-    @MainActor
-    private func loadTreeRingData() throws {
+    private func loadDistributions() throws {
         let calendar = Calendar.current
         let now = Date()
         guard let monthInterval = calendar.dateInterval(of: .month, for: now) else { return }
         let interval = DateInterval(start: monthInterval.start, end: now)
 
-        let spending = try getSpendingByCategoryUseCase.execute(
-            .init(interval: interval, includeSubcategories: false)
+        let expenses = try getSpendingByCategoryUseCase.execute(
+            .init(interval: interval, includeSubcategories: false, kind: .expense)
+        )
+        let incomes = try getSpendingByCategoryUseCase.execute(
+            .init(interval: interval, includeSubcategories: false, kind: .income)
         )
 
-        let total = spending.reduce(Decimal(0)) { $0 + $1.amount }
-        totalSpendFormatted = NSDecimalNumber(decimal: total).doubleValue
-            .formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        topExpenseDistribution = makeTopItems(from: expenses)
+        topIncomeDistribution = makeTopItems(from: incomes)
 
-        let colors = TreeRingChart.defaultColors(for: spending.count)
-        treeRingSlices = zip(spending, colors).map { item, color in
-            TreeRingSlice(
-                label: item.category.name,
-                value: NSDecimalNumber(decimal: item.amount).doubleValue,
-                color: color
+        let fmt: (Decimal) -> String = { decimal in
+            NSDecimalNumber(decimal: decimal).doubleValue
+                .formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        }
+        expenseTotalFormatted = fmt(expenses.reduce(Decimal(0)) { $0 + $1.amount })
+        incomeTotalFormatted = fmt(incomes.reduce(Decimal(0)) { $0 + $1.amount })
+    }
+
+    /// Slices spending into the top `distributionLimit` rows and assigns the
+    /// themed palette so both panels render in the same colour vocabulary as
+    /// the dashboard.
+    private func makeTopItems(
+        from spending: [GetSpendingByCategoryUseCase.CategorySpending]
+    ) -> [TopCategorySpend] {
+        let top = Array(spending.prefix(distributionLimit))
+        let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
+        let colors = TreeRingChart.defaultColors(for: top.count)
+        return zip(top, colors).map { item, color in
+            let amount = NSDecimalNumber(decimal: item.amount).doubleValue
+            let share: Double
+            if topTotal > 0 {
+                share = NSDecimalNumber(decimal: item.amount / topTotal).doubleValue
+            } else {
+                share = 0
+            }
+            return TopCategorySpend(
+                id: item.category.id,
+                name: item.category.name,
+                icon: item.category.icon,
+                color: color,
+                amount: amount,
+                share: share
             )
         }
     }
@@ -171,42 +171,15 @@ extension CategoriesViewModel {
         let vm = CategoriesViewModel(container: container)
 
         let now = Date()
-        vm.categoryRows = [
-            CategoryBudgetRow(
-                id: UUID(),
-                category: Category(id: UUID(), createdAt: now, name: "Housing & Utilities",
-                                   color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false, kind: .expense),
-                summary: CategorySpendSummary(spent: 1200, budgeted: 1500)
-            ),
-            CategoryBudgetRow(
-                id: UUID(),
-                category: Category(id: UUID(), createdAt: now, name: "Food & Dining",
-                                   color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false, kind: .expense),
-                summary: CategorySpendSummary(spent: 930, budgeted: 800)
-            ),
-            CategoryBudgetRow(
-                id: UUID(),
-                category: Category(id: UUID(), createdAt: now, name: "Wellness & Care",
-                                   color: "#1f3025", icon: "heart", parentCategoryId: nil, isSystem: false, kind: .expense),
-                summary: CategorySpendSummary(spent: 310, budgeted: 400)
-            ),
-            CategoryBudgetRow(
-                id: UUID(),
-                category: Category(id: UUID(), createdAt: now, name: "Transportation",
-                                   color: "#173124", icon: "car", parentCategoryId: nil, isSystem: false, kind: .expense),
-                summary: CategorySpendSummary(spent: 450, budgeted: 600)
-            ),
+        vm.categories = [
+            Category(id: UUID(), createdAt: now, name: "Housing & Utilities",
+                     color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false, kind: .expense),
+            Category(id: UUID(), createdAt: now, name: "Food & Dining",
+                     color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false, kind: .expense),
+            Category(id: UUID(), createdAt: now, name: "Salary",
+                     color: "#1f3025", icon: "banknote", parentCategoryId: nil, isSystem: true, kind: .income),
         ]
-        vm.treeRingSlices = [
-            TreeRingSlice(label: "Housing",    value: 1200, color: .appPrimary),
-            TreeRingSlice(label: "Food",       value: 930,  color: .appSecondary),
-            TreeRingSlice(label: "Wellness",   value: 310,  color: .appTertiary),
-            TreeRingSlice(label: "Transport",  value: 450,  color: .appPrimaryFixed),
-        ]
-        vm.totalSpendFormatted = "$2,890"
-        vm.healthScore = 74
         vm.missingSystemCount = 3
-        // growthIndex left nil — requires historical data (Phase 5)
         return vm
     }
 }

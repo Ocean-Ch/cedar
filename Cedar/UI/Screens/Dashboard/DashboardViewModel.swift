@@ -20,6 +20,28 @@ struct TopCategorySpend: Identifiable {
     var sharePercent: Int { Int((share * 100).rounded()) }
 }
 
+// MARK: - BudgetUtilizationRow
+// Row data for the dashboard "Budget Health" card legend. One per budgeted
+// category, ordered by descending utilization.
+
+struct BudgetUtilizationRow: Identifiable {
+    let id: UUID
+    let name: String
+    let color: Color
+    let spent: Double
+    let budgeted: Double
+    let utilization: Double
+    let isOverBudget: Bool
+
+    var spentFormatted: String {
+        spent.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
+    var budgetedFormatted: String {
+        budgeted.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
+    var utilizationPercent: Int { Int((utilization * 100).rounded()) }
+}
+
 // MARK: - DashboardViewModel
 // Owns the use cases for aggregate net worth, recent transactions,
 // and category spending (Budget Health ring + Spending tab bar chart).
@@ -34,7 +56,22 @@ final class DashboardViewModel {
     var isDeltaPositive: Bool = true
     var recentTransactions: [Transaction] = []
     var categoryMap: [UUID: Category] = [:]
+    /// Distribution slices for screens that read "where money goes." Retained
+    /// on the view model in case future surfaces need it; the dashboard's own
+    /// Budget Health card now uses `budgetUtilizationSlices` instead.
     var categorySlices: [TreeRingSlice] = []
+    /// Per-category utilization (spent / budgeted) for the dashboard "Budget
+    /// Health" ring. Empty when the user hasn't created any budgets.
+    var budgetUtilizationSlices: [TreeRingSlice] = []
+    /// Headline shown inside the rings — overall budget consumption, e.g. "73%".
+    var overallUtilizationFormatted: String = "0%"
+    /// Caption above the ring with absolute totals, e.g. "$3,210 of $4,500".
+    var totalBudgetCaption: String = ""
+    /// Top-3 budget summaries (highest utilization), used for the legend rows
+    /// under the dashboard ring.
+    var topBudgetRows: [BudgetUtilizationRow] = []
+    /// True when the user has at least one budget — drives empty-state copy.
+    var hasBudgets: Bool = false
     /// Top spending categories for the current month, descending by amount. Drives
     /// the Dashboard "Top Categories" card. Capped at `topCategoriesLimit`.
     var topCategories: [TopCategorySpend] = []
@@ -70,6 +107,7 @@ final class DashboardViewModel {
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let getSpendingOverTimeUseCase: GetSpendingOverTimeUseCase
+    private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
     private let container: DependencyContainer
 
@@ -83,6 +121,7 @@ final class DashboardViewModel {
         self.getCategoriesUseCase = container.getCategories
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.getSpendingOverTimeUseCase = container.getSpendingOverTime
+        self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
         self.deleteTransactionUseCase = container.deleteTransaction
     }
 
@@ -112,6 +151,7 @@ final class DashboardViewModel {
             try loadNetWorth()
             try loadRecentTransactions()
             try loadCategorySpending()
+            try loadBudgetHealth()
             try loadSpendingTrajectory()
             try rebuildNetWorthHistory()
             computeMonthToDateDelta()
@@ -176,15 +216,7 @@ final class DashboardViewModel {
         let spending = try getSpendingByCategoryUseCase.execute(
             .init(interval: interval, includeSubcategories: false)
         )
-        // Source slice colors from each category's own hue so the rings echo
-        // the colorful CategoryCard grid — keeps Dashboard and Categories cohesive.
-        categorySlices = spending.map { item in
-            TreeRingSlice(
-                label: item.category.name,
-                value: NSDecimalNumber(decimal: item.amount).doubleValue,
-                color: Color.from(categoryColor: item.category.color)
-            )
-        }
+        categorySlices = TreeRingChart.makeSlices(from: spending)
         // Map needs *every* category so the Recent Activity rows can resolve
         // their icon — income categories and zero-spend expense categories
         // wouldn't appear in `spending`, which is filtered to the current
@@ -196,7 +228,8 @@ final class DashboardViewModel {
 
         let top = Array(spending.prefix(topCategoriesLimit))
         let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
-        topCategories = top.map { item in
+        let topColors = TreeRingChart.defaultColors(for: top.count)
+        topCategories = zip(top, topColors).map { item, color in
             let amount = NSDecimalNumber(decimal: item.amount).doubleValue
             let share: Double
             if topTotal > 0 {
@@ -208,9 +241,68 @@ final class DashboardViewModel {
                 id: item.category.id,
                 name: item.category.name,
                 icon: item.category.icon,
-                color: Color.from(categoryColor: item.category.color),
+                color: color,
                 amount: amount,
                 share: share
+            )
+        }
+    }
+
+    /// Pulls every budget summary, derives utilization slices for the dashboard
+    /// ring, and builds the top-3 legend rows. Empty arrays + 0% headline when
+    /// the user hasn't created any budgets yet.
+    @MainActor
+    private func loadBudgetHealth() throws {
+        let summaries = try getAllBudgetSummariesUseCase.execute(.init(asOf: Date()))
+        hasBudgets = !summaries.isEmpty
+
+        guard !summaries.isEmpty else {
+            budgetUtilizationSlices = []
+            topBudgetRows = []
+            overallUtilizationFormatted = "0%"
+            totalBudgetCaption = ""
+            return
+        }
+
+        let nameResolver: (UUID) -> String = { [categoryMap] id in
+            categoryMap[id]?.name ?? "Uncategorized"
+        }
+        budgetUtilizationSlices = TreeRingChart.makeUtilizationSlices(
+            from: summaries,
+            nameResolver: nameResolver
+        )
+
+        // Overall consumption — informative when budgets cover different
+        // amounts (a 50% category and a 90% category don't average to 70%).
+        let totalBudget = summaries.reduce(Decimal(0)) { $0 + $1.budget.amount }
+        let totalSpent = summaries.reduce(Decimal(0)) { $0 + $1.spent }
+        let budgetDbl = NSDecimalNumber(decimal: totalBudget).doubleValue
+        let spentDbl = NSDecimalNumber(decimal: totalSpent).doubleValue
+        if budgetDbl > 0 {
+            let pct = Int(((spentDbl / budgetDbl) * 100).rounded())
+            overallUtilizationFormatted = "\(pct)%"
+        } else {
+            overallUtilizationFormatted = "0%"
+        }
+        let fmt: (Double) -> String = { $0.formatted(.currency(code: "USD").precision(.fractionLength(0))) }
+        totalBudgetCaption = "\(fmt(spentDbl)) of \(fmt(budgetDbl))"
+
+        // Legend mirrors the ring order — outer ring = most-burdened budget.
+        let sorted = summaries.sorted { lhs, rhs in
+            NSDecimalNumber(decimal: lhs.percentUsed).doubleValue >
+            NSDecimalNumber(decimal: rhs.percentUsed).doubleValue
+        }
+        let colors = TreeRingChart.defaultColors(for: sorted.count)
+        topBudgetRows = Array(zip(sorted, colors).prefix(3)).map { summary, color in
+            let isOver = summary.isOverBudget
+            return BudgetUtilizationRow(
+                id: summary.budget.categoryId,
+                name: nameResolver(summary.budget.categoryId),
+                color: isOver ? .appError : color,
+                spent: NSDecimalNumber(decimal: summary.spent).doubleValue,
+                budgeted: NSDecimalNumber(decimal: summary.budget.amount).doubleValue,
+                utilization: NSDecimalNumber(decimal: summary.percentUsed).doubleValue,
+                isOverBudget: isOver
             )
         }
     }

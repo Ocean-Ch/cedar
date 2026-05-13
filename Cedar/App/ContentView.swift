@@ -10,6 +10,7 @@ enum SidebarDestination: String, CaseIterable, Hashable {
     case accounts     = "accounts"
     case transactions = "transactions"
     case categories   = "categories"
+    case budgets      = "budgets"
 
     var label: String {
         switch self {
@@ -17,6 +18,7 @@ enum SidebarDestination: String, CaseIterable, Hashable {
         case .accounts:     "Accounts"
         case .transactions: "Transactions"
         case .categories:   "Categories"
+        case .budgets:      "Budgets"
         }
     }
 
@@ -26,6 +28,7 @@ enum SidebarDestination: String, CaseIterable, Hashable {
         case .accounts:     "building.columns"
         case .transactions: "list.bullet.rectangle"
         case .categories:   "tag"
+        case .budgets:      "chart.pie"
         }
     }
 }
@@ -41,6 +44,7 @@ struct ContentView: View {
     @State private var dashboardViewModel: DashboardViewModel
     @State private var accountsViewModel: AccountsViewModel
     @State private var transactionsViewModel: TransactionsViewModel
+    @State private var budgetsViewModel: BudgetsViewModel
     @State private var categoriesViewModel: CategoriesViewModel
     @State private var newTransactionViewModel: NewTransactionViewModel
     @State private var newAccountViewModel: NewAccountViewModel
@@ -50,6 +54,7 @@ struct ContentView: View {
         _dashboardViewModel    = State(initialValue: DashboardViewModel(container: container))
         _accountsViewModel     = State(initialValue: AccountsViewModel(container: container))
         _transactionsViewModel = State(initialValue: TransactionsViewModel(container: container))
+        _budgetsViewModel      = State(initialValue: BudgetsViewModel(container: container))
         _categoriesViewModel   = State(initialValue: CategoriesViewModel(container: container))
         _newTransactionViewModel = State(initialValue: NewTransactionViewModel(container: container))
         _newAccountViewModel = State(initialValue: NewAccountViewModel(container: container))
@@ -99,6 +104,7 @@ struct ContentView: View {
             dashboardViewModel.load()
             transactionsViewModel.load()
             accountsViewModel.load()
+            budgetsViewModel.load()
             categoriesViewModel.load()
             newTransactionViewModel.reset()
         }) {
@@ -118,6 +124,7 @@ struct ContentView: View {
         .sheet(isPresented: $showNewCategory, onDismiss: {
             guard newCategoryViewModel.didSave else { return }
             categoriesViewModel.load()
+            budgetsViewModel.load()
             newCategoryViewModel.reset()
         }) {
             NewCategoryView(viewModel: newCategoryViewModel)
@@ -136,6 +143,8 @@ struct ContentView: View {
             )
         case .transactions:
             TransactionsView(viewModel: transactionsViewModel)
+        case .budgets:
+            BudgetsView(viewModel: budgetsViewModel)
         case .categories:
             CategoriesView(viewModel: categoriesViewModel, onAddCategory: { showNewCategory = true })
         }

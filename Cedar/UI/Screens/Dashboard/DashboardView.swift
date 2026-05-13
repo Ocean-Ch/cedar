@@ -185,30 +185,34 @@ private extension DashboardView {
 
     var budgetHealthCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            cardHeader(eyebrow: "This Month", title: "Budget Health")
+            HStack(alignment: .top) {
+                cardHeader(eyebrow: "This Month", title: "Budget Health")
+                Spacer()
+                if viewModel.hasBudgets {
+                    Text(viewModel.totalBudgetCaption)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .monospacedDigit()
+                }
+            }
 
             BudgetHealthRings(
-                slices: viewModel.categorySlices,
-                centerLabel: viewModel.totalSpendFormatted,
-                size: 230
+                slices: viewModel.budgetUtilizationSlices,
+                centerLabel: viewModel.hasBudgets ? viewModel.overallUtilizationFormatted : "0%",
+                size: 230,
+                mode: .utilization,
+                centerSubLabel: viewModel.hasBudgets ? "USED" : nil
             )
             .frame(maxWidth: .infinity, alignment: .center)
 
             Spacer(minLength: AppSpacing.sm)
 
-            if viewModel.categorySlices.isEmpty {
-                Text("No active budgets found.")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.86))
-                Text("+ Set budget")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.82))
+            if !viewModel.hasBudgets {
+                budgetHealthEmptyState
             } else {
                 VStack(spacing: AppSpacing.sm) {
-                    // Cap to the top 3 to preserve the card's editorial proportions —
-                    // the full leaderboard lives in the Top Categories card below.
-                    ForEach(Array(viewModel.categorySlices.sorted { $0.value > $1.value }.prefix(3))) { slice in
-                        categoryRow(slice: slice)
+                    ForEach(viewModel.topBudgetRows) { row in
+                        budgetUtilizationRow(row)
                     }
                 }
             }
@@ -219,20 +223,38 @@ private extension DashboardView {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 
-    func categoryRow(slice: TreeRingSlice) -> some View {
-        let total = viewModel.categorySlices.reduce(0) { $0 + $1.value }
-        let pct = total > 0 ? Int((slice.value / total) * 100) : 0
-        return HStack(spacing: AppSpacing.sm) {
+    /// Shown when no budgets exist — points the user at the Budgets tab rather
+    /// than dead-ending the card.
+    var budgetHealthEmptyState: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Text("No budgets set yet.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.86))
+            Text("Set monthly limits from the Budgets tab.")
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.78))
+        }
+    }
+
+    func budgetUtilizationRow(_ row: BudgetUtilizationRow) -> some View {
+        HStack(spacing: AppSpacing.sm) {
             Circle()
-                .fill(slice.color)
+                .fill(row.color)
                 .frame(width: 8, height: 8)
-            Text(slice.label)
+            Text(row.name)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
-            Spacer()
-            Text("\(pct)%")
-                .font(.appBody)
+                .lineLimit(1)
+            Spacer(minLength: AppSpacing.xs)
+            Text("\(row.spentFormatted) / \(row.budgetedFormatted)")
+                .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
+                .monospacedDigit()
+            Text("\(row.utilizationPercent)%")
+                .appLabelStyle()
+                .foregroundStyle(row.isOverBudget ? Color.appError : Color.appOnSurfaceVariant)
+                .monospacedDigit()
+                .frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, AppSpacing.sm)
@@ -398,84 +420,22 @@ private extension DashboardView {
 
 private extension DashboardView {
     var topCategoriesSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            cardHeader(eyebrow: "Where Money Goes", title: "Top Categories")
-
-            if viewModel.topCategories.isEmpty {
-                topCategoriesEmptyState
-            } else {
-                HStack(alignment: .top, spacing: AppSpacing.md) {
-                    ForEach(viewModel.topCategories) { item in
-                        topCategoryTile(item)
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-            }
-        }
-        .padding(AppSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appSurfaceContainerLowest)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        CategoryDistributionPanel(
+            eyebrow: "Where Money Goes",
+            title: "Top Categories",
+            items: viewModel.topCategories,
+            totalLabel: "Tracked Total",
+            totalFormatted: topCategoriesTotalFormatted,
+            emptyMessage: "Categorize a few transactions to surface your leading spend.",
+            legendColumns: 2
+        )
     }
 
-    func topCategoryTile(_ item: TopCategorySpend) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            HStack(alignment: .center) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: AppRadius.lg)
-                        .fill(item.color.opacity(0.15))
-                        .frame(width: 32, height: 32)
-                    Image(systemName: item.icon)
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(item.color)
-                }
-                Spacer()
-                Text("\(item.sharePercent)%")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-            }
-
-            Text(item.name)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
-                .lineLimit(1)
-
-            Text(item.amountFormatted)
-                .font(.appHeadlineSm)
-                .foregroundStyle(Color.appOnSurface)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: AppRadius.full)
-                        .fill(item.color.opacity(0.16))
-                    RoundedRectangle(cornerRadius: AppRadius.full)
-                        .fill(item.color)
-                        .frame(width: max(4, geo.size.width * item.share))
-                }
-            }
-            .frame(height: 3)
-        }
-        .padding(AppSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
-    }
-
-    var topCategoriesEmptyState: some View {
-        HStack(spacing: AppSpacing.md) {
-            Image(systemName: "tag")
-                .imageScale(.medium)
-                .fontWeight(.thin)
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
-            Text("Categorize a few transactions to surface your leading spend.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
-            Spacer()
-        }
-        .padding(.vertical, AppSpacing.sm)
+    /// Sum of the currently-surfaced top categories. Labeled "Tracked Total" so
+    /// it's not confused with the dashboard's headline net worth.
+    var topCategoriesTotalFormatted: String {
+        let total = viewModel.topCategories.reduce(0.0) { $0 + $1.amount }
+        return total.formatted(.currency(code: "USD").precision(.fractionLength(0)))
     }
 }
 

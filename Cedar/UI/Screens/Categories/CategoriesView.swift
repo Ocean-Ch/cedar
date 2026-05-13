@@ -1,12 +1,11 @@
 import SwiftUI
 
 // MARK: - CategoriesView
-// Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
+// Pure taxonomy surface — manage the *set* of categories (identity, kind,
+// color, icon). Budget allocations live on the Budgets tab.
 // Layout (top to bottom):
-//   1. "Monthly Growth" serif headline
-//   2. Hero two-column: shared BudgetHealthRings (left) | stats (right)
-//   3. Tapered branch divider
-//   4. "Allocation Ledger" section: serif header + current period + 3-column grid of CategoryCards
+//   1. "Categories" header + Expense/Income filter pill + Restore Defaults
+//   2. Grid of CategoryTaxonomyCard + AddCategoryCard
 
 struct CategoriesView: View {
     @State private var viewModel: CategoriesViewModel
@@ -23,9 +22,8 @@ struct CategoriesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 headerSection
-                heroSection
-                taperedDivider
-                allocationLedgerSection
+                distributionSection
+                gridSection
             }
             .padding(AppSpacing.xl)
         }
@@ -57,139 +55,109 @@ struct CategoriesView: View {
 
 private extension CategoriesView {
     var headerSection: some View {
-        Text("Monthly Growth")
-            .font(.appHeadline)
-            .foregroundStyle(Color.appOnSurface)
-    }
-}
-
-// MARK: - Hero Section
-
-private extension CategoriesView {
-    var heroSection: some View {
-        HStack(alignment: .center, spacing: AppSpacing.xxl) {
-            // Left: shared budget-health rings used on Dashboard too.
-            BudgetHealthRings(
-                slices: viewModel.treeRingSlices,
-                centerLabel: viewModel.totalSpendFormatted,
-                size: 260
-            )
-
-            // Right: health & growth stats
-            VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                heroStat(
-                    label: "Health Score",
-                    value: viewModel.healthScore.map { "\($0)" },
-                    suffix: "/100"
-                )
-                heroStat(
-                    label: "Growth Index",
-                    value: viewModel.growthIndex.map { $0 >= 0 ? "+\($0)%" : "\($0)%" },
-                    suffix: nil
-                )
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Categories")
+                    .font(.appHeadline)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("Taxonomy for the transactions ledger.")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer()
+            kindFilterPills
+            if viewModel.missingSystemCount > 0 {
+                Button {
+                    viewModel.restoreDefaults()
+                } label: {
+                    HStack(spacing: AppSpacing.xs) {
+                        Image(systemName: "arrow.counterclockwise")
+                            .imageScale(.small)
+                            .fontWeight(.regular)
+                        Text("Restore Defaults")
+                    }
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+                .buttonStyle(.plain)
+                .help("Re-add the \(viewModel.missingSystemCount) built-in \(viewModel.missingSystemCount == 1 ? "category" : "categories") you've removed.")
+            }
         }
     }
 
-    // value: nil → shows an em dash placeholder
-    // suffix: shown only when value is non-nil
-    func heroStat(label: String, value: String?, suffix: String?) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+    /// Three-segment capsule: All / Expense / Income. Sets `viewModel.kindFilter`.
+    var kindFilterPills: some View {
+        HStack(spacing: 0) {
+            kindPill(label: "All", value: nil)
+            kindPill(label: "Expense", value: .expense)
+            kindPill(label: "Income", value: .income)
+        }
+        .padding(3)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(Capsule())
+    }
+
+    func kindPill(label: String, value: CategoryKind?) -> some View {
+        let isSelected = viewModel.kindFilter == value
+        return Button {
+            viewModel.kindFilter = value
+        } label: {
             Text(label)
                 .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value ?? "—")
-                    .font(.appHeadline)
-                    .foregroundStyle(value != nil ? Color.appPrimary : Color.appOutlineVariant)
-                if let suffix, value != nil {
-                    Text(suffix)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-            }
+                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurfaceVariant)
+                .padding(.horizontal, AppSpacing.md)
+                .padding(.vertical, AppSpacing.xs + 1)
+                .background(Capsule().fill(isSelected ? Color.appPrimary : Color.clear))
+        }
+        .buttonStyle(.plain)
+        .contentShape(Capsule())
+    }
+}
+
+// MARK: - Distribution panels
+
+private extension CategoriesView {
+    /// Two side-by-side panels — expense distribution on the left, income on
+    /// the right. Same visual language as the dashboard's "Top Categories"
+    /// panel, narrower legend (one column) to fit the split layout.
+    var distributionSection: some View {
+        HStack(alignment: .top, spacing: AppSpacing.md) {
+            CategoryDistributionPanel(
+                eyebrow: "Where Money Goes",
+                title: "Top Expenses",
+                items: viewModel.topExpenseDistribution,
+                totalLabel: "This Month",
+                totalFormatted: viewModel.expenseTotalFormatted,
+                emptyMessage: "Tag a few expenses to surface where it goes.",
+                legendColumns: 1
+            )
+            CategoryDistributionPanel(
+                eyebrow: "Where Money Comes From",
+                title: "Top Income",
+                items: viewModel.topIncomeDistribution,
+                totalLabel: "This Month",
+                totalFormatted: viewModel.incomeTotalFormatted,
+                emptyMessage: "Tag a few inflows to surface income sources.",
+                legendColumns: 1
+            )
         }
     }
 }
 
-// MARK: - Tapered Divider
+// MARK: - Grid
 
 private extension CategoriesView {
-    var taperedDivider: some View {
-        Rectangle()
-            .fill(LinearGradient(
-                colors: [.clear, Color.appTertiaryFixedDim, .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            ))
-            .frame(height: 1)
-    }
-}
-
-// MARK: - Allocation Ledger
-
-private extension CategoriesView {
-    var currentPeriodLabel: String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: Date()).uppercased()
-    }
-
-    var allocationLedgerSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text("Allocation Ledger")
-                        .font(.appHeadlineSm)
-                        .foregroundStyle(Color.appOnSurface)
-                    Text("Current Period: \(currentPeriodLabel)")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-                Spacer()
-                HStack(spacing: AppSpacing.md) {
-                    // Only surfaces when one or more built-in defaults are missing.
-                    if viewModel.missingSystemCount > 0 {
-                        Button {
-                            viewModel.restoreDefaults()
-                        } label: {
-                            HStack(spacing: AppSpacing.xs) {
-                                Image(systemName: "arrow.counterclockwise")
-                                    .imageScale(.small)
-                                    .fontWeight(.regular)
-                                Text("Restore Defaults")
-                            }
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appOnSurfaceVariant)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Re-add the \(viewModel.missingSystemCount) built-in \(viewModel.missingSystemCount == 1 ? "category" : "categories") you've removed.")
-                    }
-                    Button { /* Phase 1B-v */ } label: {
-                        Text("Manage Budget →")
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appPrimary)
-                    }
-                    .buttonStyle(.plain)
-                }
+    var gridSection: some View {
+        let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        return LazyVGrid(columns: columns, spacing: AppSpacing.md) {
+            ForEach(viewModel.filteredCategories) { category in
+                CategoryTaxonomyCard(
+                    category: category,
+                    onEdit: category.isSystem ? nil : { editingCategory = category },
+                    onDelete: { pendingDelete = category }
+                )
             }
-
-            let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
-            LazyVGrid(columns: columns, spacing: AppSpacing.md) {
-                ForEach(viewModel.categoryRows) { row in
-                    CategoryCard(
-                        category: row.category,
-                        summary: row.summary,
-                        // System categories cannot be edited (their identity is
-                        // fixed) but they can be deleted — the user can re-add
-                        // them later via "Restore Defaults" above.
-                        onEdit: row.category.isSystem ? nil : { editingCategory = row.category },
-                        onDelete: { pendingDelete = row.category }
-                    )
-                }
-                AddCategoryCard(action: { onAddCategory?() })
-            }
+            AddCategoryCard(action: { onAddCategory?() })
         }
     }
 }
@@ -198,5 +166,5 @@ private extension CategoriesView {
 
 #Preview("CategoriesView") {
     CategoriesView(viewModel: .preview)
-        .frame(width: 800, height: 900)
+        .frame(width: 900, height: 600)
 }
