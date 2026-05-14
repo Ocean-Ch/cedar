@@ -101,7 +101,43 @@ private extension AccountsView {
             ChartRangePicker(selection: $viewModel.selectedRange)
             addAccountButton
             Spacer()
+            groupFilterPills
         }
+    }
+
+    /// Capsule pill row that scopes the cards section to a single account
+    /// group. Lives at the right edge of the controls row — opposite the
+    /// time picker — so "what window" and "which subset" read as peer
+    /// controls on opposite sides of the same band.
+    var groupFilterPills: some View {
+        HStack(spacing: 0) {
+            groupPill(label: "All", value: nil)
+            ForEach(AccountGroup.allCases) { group in
+                groupPill(label: group.displayName, value: group)
+            }
+        }
+        .padding(AppSpacing.xs)
+        .background(Color.appSurfaceBright.opacity(0.8))
+        .clipShape(Capsule())
+    }
+
+    func groupPill(label: String, value: AccountGroup?) -> some View {
+        let isSelected = viewModel.selectedGroupFilter == value
+        return Button {
+            viewModel.selectedGroupFilter = value
+        } label: {
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appPrimary)
+                .padding(.horizontal, AppSpacing.sm)
+                .padding(.vertical, AppSpacing.xs)
+                .background(
+                    RoundedRectangle(cornerRadius: AppRadius.full)
+                        .fill(isSelected ? Color.appPrimary : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
     }
 
     var addAccountButton: some View {
@@ -149,9 +185,13 @@ private extension AccountsView {
     /// hook alongside the header button.
     func accountGroupSection(group: AccountGroup, accounts: [Account]) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(group.displayName)
-                .font(.appHeadlineSm)
-                .foregroundStyle(Color.appPrimary)
+            // When a group filter is active, the pill itself announces what's
+            // on screen — re-stating the heading would be redundant.
+            if !viewModel.isFiltered {
+                Text(group.displayName)
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appPrimary)
+            }
 
             HStack(spacing: AppSpacing.md) {
                 ForEach(accounts.prefix(3)) { account in

@@ -63,6 +63,10 @@ final class AccountsViewModel {
     var selectedRange: ChartRange = .oneMonth {
         didSet { recomputePeriodStats() }
     }
+    /// Optional group filter — `nil` shows every group, otherwise only the
+    /// matching group's cards are rendered. Composition strip ignores this
+    /// too (always shows the global balance sheet).
+    var selectedGroupFilter: AccountGroup? = nil
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -81,12 +85,25 @@ final class AccountsViewModel {
 
     /// Accounts bucketed by `AccountGroup` in display order. Empty groups are
     /// omitted so the page never renders a header with nothing under it.
+    /// Honours `selectedGroupFilter` — when set, only the matching group
+    /// surfaces.
     var groupedAccounts: [(group: AccountGroup, accounts: [Account])] {
-        AccountGroup.allCases.compactMap { group in
+        let visibleGroups: [AccountGroup]
+        if let only = selectedGroupFilter {
+            visibleGroups = [only]
+        } else {
+            visibleGroups = AccountGroup.allCases
+        }
+        return visibleGroups.compactMap { group in
             let items = accounts.filter { AccountGroup.group(for: $0.type) == group }
             return items.isEmpty ? nil : (group, items)
         }
     }
+
+    /// True when the user has narrowed the view to a single group — the view
+    /// uses this to suppress the in-page group heading (the active filter
+    /// pill already announces what's on screen).
+    var isFiltered: Bool { selectedGroupFilter != nil }
 
     /// Bucketed transactions, kept in memory so range changes only need to
     /// recompute period stats — no new fetches.
