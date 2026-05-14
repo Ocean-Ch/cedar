@@ -18,6 +18,12 @@ struct AccountCard: View {
     var budgetUsed: Double? = nil
     var budgetTotal: Double? = nil
 
+    /// 30-day balance history, oldest → newest. When non-nil and non-empty,
+    /// renders a slim sparkline beneath the balance to give the card a sense
+    /// of trajectory. The Accounts screen passes this; other surfaces leave
+    /// it nil.
+    var sparklinePoints: [Double]? = nil
+
     // Optional row actions. When either is non-nil, hover reveals icon controls.
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -59,6 +65,12 @@ struct AccountCard: View {
                 Text((liveBalance ?? account.openingBalance).formatted(.currency(code: account.currency)))
                     .font(.appHeadlineSm)
                     .foregroundStyle(Color.appOnSurface)
+            }
+
+            // 30-day balance sparkline — silhouette only, no axes.
+            if let points = sparklinePoints, points.count >= 2 {
+                AccountSparkline(points: points)
+                    .frame(height: 36)
             }
 
             // Budget usage bar + label

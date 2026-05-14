@@ -1,10 +1,15 @@
 import SwiftUI
 
 // MARK: - AccountsView
-// Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
-// Layout (top to bottom):
-//   1. Accounts section — card grid or "No accounts yet." empty state + Add button
-//   2. Transfers section — transfers between the user's own accounts, or "No transfers yet."
+// Per-account perspective. Where Dashboard shows the trajectory of net worth,
+// this screen shows its *anatomy* — what's owned vs. owed, and how each
+// account is moving on its own.
+// Layout (top → bottom):
+//   1. BalanceCompositionStrip — assets · liabilities · net + stacked share bar
+//   2. Type-grouped account sections (Cash / Credit / Investments), each with
+//      sparkline-enriched cards.
+//   3. Centered Add Account button.
+//   4. Transfers — only rendered when at least one transfer exists.
 
 struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
@@ -23,8 +28,20 @@ struct AccountsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                accountsSection
-                transfersSection
+                if viewModel.hasAccounts {
+                    compositionSection
+                    ForEach(viewModel.groupedAccounts, id: \.group.id) { entry in
+                        accountGroupSection(group: entry.group, accounts: entry.accounts)
+                    }
+                } else {
+                    emptyAccountsCard
+                }
+
+                addAccountButton
+
+                if !viewModel.transfers.isEmpty {
+                    transfersSection
+                }
             }
             .padding(AppSpacing.xl)
         }
@@ -57,60 +74,49 @@ struct AccountsView: View {
     }
 }
 
-// MARK: - Accounts Section
+// MARK: - Composition
 
 private extension AccountsView {
-    var accountsSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            Text("ACCOUNTS")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
+    var compositionSection: some View {
+        BalanceCompositionStrip(
+            assets: viewModel.assetsTotal,
+            liabilities: viewModel.liabilitiesTotal,
+            currencyCode: viewModel.primaryCurrency
+        )
+    }
+}
 
-            if viewModel.hasAccounts {
-                HStack(spacing: AppSpacing.md) {
-                    ForEach(viewModel.accounts.prefix(3)) { account in
-                        AccountCard(
-                            account: account,
-                            liveBalance: viewModel.balanceMap[account.id],
-                            onEdit: { editingAccount = account },
-                            onDelete: { pendingDelete = account }
-                        )
-                            .frame(maxWidth: .infinity)
-                            .onTapGesture { editingAccount = account }
-                    }
-                    // Keep the 3-column rhythm stable when fewer accounts are present.
-                    if viewModel.accounts.count < 3 {
-                        ForEach(0 ..< (3 - viewModel.accounts.count), id: \.self) { _ in
-                            Color.clear.frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            } else {
-                emptyAccountsCard
-            }
+// MARK: - Grouped account sections
 
-            Button {
-                onAddAccount?()
-            } label: {
-                HStack(spacing: AppSpacing.sm) {
-                    Image(systemName: "plus")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                    Text("Add Account")
-                        .appLabelStyle()
+private extension AccountsView {
+    /// One section per occupied group: a serif heading paired with a
+    /// three-column row of sparkline-enriched cards. Empty slots in the row
+    /// are held by clear views so cards stay the same width across sections.
+    func accountGroupSection(group: AccountGroup, accounts: [Account]) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text(group.displayName)
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appPrimary)
+
+            HStack(spacing: AppSpacing.md) {
+                ForEach(accounts.prefix(3)) { account in
+                    AccountCard(
+                        account: account,
+                        liveBalance: viewModel.balanceMap[account.id],
+                        sparklinePoints: viewModel.sparklineMap[account.id],
+                        onEdit: { editingAccount = account },
+                        onDelete: { pendingDelete = account }
+                    )
+                    .frame(maxWidth: .infinity)
+                    .onTapGesture { editingAccount = account }
                 }
-                .foregroundStyle(Color.appSecondary)
-                .padding(.horizontal, AppSpacing.lg)
-                .padding(.vertical, AppSpacing.sm + 2)
-                .background(Color.clear)
-                .overlay {
-                    RoundedRectangle(cornerRadius: AppRadius.full)
-                        .stroke(Color.appSecondary.opacity(0.7), lineWidth: 1)
+                // Keep the 3-column rhythm stable when fewer accounts are present.
+                if accounts.count < 3 {
+                    ForEach(0 ..< (3 - accounts.count), id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
                 }
             }
-            .buttonStyle(.plain)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .accessibilityLabel("Add Account")
         }
     }
 
@@ -123,6 +129,31 @@ private extension AccountsView {
             .background(Color.appSurfaceContainerLowest)
             .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
+
+    var addAccountButton: some View {
+        Button {
+            onAddAccount?()
+        } label: {
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "plus")
+                    .imageScale(.small)
+                    .fontWeight(.thin)
+                Text("Add Account")
+                    .appLabelStyle()
+            }
+            .foregroundStyle(Color.appSecondary)
+            .padding(.horizontal, AppSpacing.lg)
+            .padding(.vertical, AppSpacing.sm + 2)
+            .background(Color.clear)
+            .overlay {
+                RoundedRectangle(cornerRadius: AppRadius.full)
+                    .stroke(Color.appSecondary.opacity(0.7), lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .accessibilityLabel("Add Account")
+    }
 }
 
 // MARK: - Transfers Section
@@ -131,33 +162,22 @@ private extension AccountsView {
     var transfersSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             SectionHeader(title: "Transfers")
-
-            if viewModel.transfers.isEmpty {
-                Text("No transfers yet.")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .padding(AppSpacing.lg)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.appSurfaceContainerLowest)
-                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-            } else {
-                VStack(spacing: 0) {
-                    ForEach(viewModel.transfers) { txn in
-                        let account = viewModel.accountMap[txn.accountId]
-                        TransactionRow(
-                            transaction: txn,
-                            categoryName: nil,
-                            categoryIcon: nil,
-                            categoryColor: nil,
-                            accountName: account?.name,
-                            relativeTimestamp: viewModel.relativeTimestamp(for: txn)
-                        )
-                        .padding(.horizontal, AppSpacing.sm)
-                    }
+            VStack(spacing: 0) {
+                ForEach(viewModel.transfers) { txn in
+                    let account = viewModel.accountMap[txn.accountId]
+                    TransactionRow(
+                        transaction: txn,
+                        categoryName: nil,
+                        categoryIcon: nil,
+                        categoryColor: nil,
+                        accountName: account?.name,
+                        relativeTimestamp: viewModel.relativeTimestamp(for: txn)
+                    )
+                    .padding(.horizontal, AppSpacing.sm)
                 }
-                .background(Color.appSurfaceContainerLowest)
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
             }
+            .background(Color.appSurfaceContainerLowest)
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         }
     }
 }
