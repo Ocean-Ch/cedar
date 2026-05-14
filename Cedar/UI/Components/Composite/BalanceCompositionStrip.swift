@@ -1,18 +1,24 @@
 import SwiftUI
 
 // MARK: - BalanceCompositionStrip
-// Balance-sheet anatomy for the Accounts screen. Mirrors the dashboard's
-// stacked-share visual vocabulary (CategoryDistributionPanel) but answers a
-// different question: how is net worth split between what's owned and what's
-// owed, *right now*. Three eyebrow stats (ASSETS · LIABILITIES · NET) sit
-// above a two-segment bar whose proportions encode the same numbers.
+// Balance-sheet anatomy for the Accounts screen. Two stats — ASSETS on the
+// left, LIABILITIES on the right — sit directly above the two-segment bar so
+// each label maps spatially onto its segment. Net is intentionally absent
+// here: the dashboard hero already carries that figure, and this strip's
+// job is *anatomy* (what's owned vs owed), not the derived result.
+//
+// Color tokens follow the rest of the app's negative-state pattern
+// (DeltaPill, StatCard): `appSecondaryContainer` — the design system's
+// literal "overspend backgrounds" token — fills the liability segment,
+// while `appSecondary` carries the text. Using the foreground-layer color
+// for a wide solid fill is what made the previous version read as muddy
+// brown — wrong tier of the token system for that surface area.
 
 struct BalanceCompositionStrip: View {
     let assets: Decimal
     let liabilities: Decimal
     let currencyCode: String
 
-    private var net: Decimal { assets - liabilities }
     private var totalMass: Decimal { assets + liabilities }
 
     private var assetShare: Double {
@@ -37,36 +43,36 @@ struct BalanceCompositionStrip: View {
     }
 
     // MARK: Stats row
+    // ASSETS hugs the leading edge, LIABILITIES hugs the trailing edge —
+    // each lives directly above its bar segment so the eye reads label →
+    // bar without any spatial detour.
 
     private var statsRow: some View {
-        HStack(alignment: .top, spacing: AppSpacing.xl) {
-            stat(label: "ASSETS", value: assets, tint: Color.appPrimary)
-            stat(label: "LIABILITIES", value: liabilities, tint: Color.appError)
-            Spacer(minLength: AppSpacing.lg)
-            netStat
+        HStack(alignment: .top) {
+            stat(
+                label: "ASSETS",
+                value: assets,
+                tint: Color.appPrimary,
+                alignment: .leading
+            )
+            Spacer(minLength: AppSpacing.xl)
+            stat(
+                label: "LIABILITIES",
+                value: liabilities,
+                tint: Color.appSecondary,
+                alignment: .trailing
+            )
         }
     }
 
-    private func stat(label: String, value: Decimal, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+    private func stat(label: String, value: Decimal, tint: Color, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: AppSpacing.xs) {
             Text(label)
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
             Text(formatted(value))
                 .font(.appHeadlineSm)
                 .foregroundStyle(tint)
-                .monospacedDigit()
-        }
-    }
-
-    private var netStat: some View {
-        VStack(alignment: .trailing, spacing: AppSpacing.xs) {
-            Text("NET")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            Text(formatted(net))
-                .font(.appHeadlineSm)
-                .foregroundStyle(net >= 0 ? Color.appPrimary : Color.appError)
                 .monospacedDigit()
         }
     }
@@ -85,7 +91,7 @@ struct BalanceCompositionStrip: View {
                         .fill(Color.appPrimary)
                         .frame(width: max(6, geo.size.width * assetShare))
                     RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.appError)
+                        .fill(Color.appSecondaryContainer)
                         .frame(width: max(6, geo.size.width * liabilityShare))
                 }
             } else {
