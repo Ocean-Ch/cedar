@@ -11,6 +11,67 @@ struct CategoryBudgetRow: Identifiable {
     let summary: CategorySpendSummary
 }
 
+// MARK: - CategorySpendMetric
+// Per-category month-to-date spend with a same-period comparison against last
+// month, used to label each card on the Categories tab.
+
+struct CategorySpendMetric {
+    /// Current month-to-date total (absolute, in account currency).
+    let currentAmount: Double
+    /// Same-day-range total from the previous month.
+    let previousAmount: Double
+
+    /// Fractional change vs. last month. `nil` when last month had no spend
+    /// (any positive amount this month would be infinite growth — show "new"
+    /// rather than a misleading percentage).
+    var percentChange: Double? {
+        guard previousAmount > 0 else { return nil }
+        return (currentAmount - previousAmount) / previousAmount
+    }
+
+    var amountFormatted: String {
+        currentAmount.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
+
+    /// "+12%" / "−5%" / "New" / "—". Sign uses the typographic minus.
+    var changeFormatted: String {
+        if currentAmount == 0 && previousAmount == 0 { return "—" }
+        guard let change = percentChange else {
+            return currentAmount > 0 ? "New" : "—"
+        }
+        let pct = Int((change * 100).rounded())
+        if pct == 0 { return "0%" }
+        return pct > 0 ? "+\(pct)%" : "−\(abs(pct))%"
+    }
+
+    /// `true` when this month spent more than the same period last month.
+    /// Used to colour the trend label.
+    var isIncrease: Bool {
+        guard let change = percentChange else { return false }
+        return change > 0
+    }
+}
+
+// MARK: - CategorySortOption
+// User-selectable ordering for the Categories grid. Default is `.highestSpend`
+// so the cards mirror the distribution panel's ranking.
+
+enum CategorySortOption: String, CaseIterable, Identifiable {
+    case highestSpend
+    case biggestIncrease
+    case nameAsc
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .highestSpend: return "Highest spend"
+        case .biggestIncrease: return "Biggest increase"
+        case .nameAsc: return "Name (A–Z)"
+        }
+    }
+}
+
 // MARK: - CategoriesViewModel
 // Pure taxonomy view model: list of categories with their identity (name,
 // color, icon, kind) plus filter and edit/delete affordances. Budget data
@@ -24,6 +85,9 @@ final class CategoriesViewModel {
     var categories: [Category] = []
     /// Filter pill state. `nil` = show all kinds.
     var kindFilter: CategoryKind? = nil
+    /// Card ordering. Defaults to highest-spend so the grid leads with the
+    /// categories that are pulling the most weight this month.
+    var sortOption: CategorySortOption = .highestSpend
     /// How many of the built-in default categories are currently absent. Drives
     /// the "Restore Defaults" affordance — shown only when > 0.
     var missingSystemCount: Int = 0
@@ -36,14 +100,46 @@ final class CategoriesViewModel {
     /// Pre-formatted month totals shown next to each panel header.
     var expenseTotalFormatted: String = "$0"
     var incomeTotalFormatted: String = "$0"
+    /// Per-category MTD spend + same-period MoM comparison. Keyed by category
+    /// id. Missing entries indicate no activity in either month.
+    var categorySpend: [UUID: CategorySpendMetric] = [:]
     var isLoading = false
     var errorMessage: String? = nil
 
     private let distributionLimit = 5
 
     var filteredCategories: [Category] {
-        guard let kind = kindFilter else { return categories }
-        return categories.filter { $0.kind == kind }
+        let base: [Category]
+        if let kind = kindFilter {
+            base = categories.filter { $0.kind == kind }
+        } else {
+            base = categories
+        }
+        return base.sorted(by: sortPredicate)
+    }
+
+    private func sortPredicate(_ a: Category, _ b: Category) -> Bool {
+        switch sortOption {
+        case .highestSpend:
+            let aAmt = categorySpend[a.id]?.currentAmount ?? 0
+            let bAmt = categorySpend[b.id]?.currentAmount ?? 0
+            if aAmt != bAmt { return aAmt > bAmt }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        case .biggestIncrease:
+            // Categories with no comparable history sort last; among those that
+            // do, larger positive % change comes first. Negative changes (a
+            // decrease) sort below positive ones but above no-history.
+            let aChange = categorySpend[a.id]?.percentChange
+            let bChange = categorySpend[b.id]?.percentChange
+            switch (aChange, bChange) {
+            case let (l?, r?): return l > r
+            case (_?, nil): return true
+            case (nil, _?): return false
+            case (nil, nil): return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
+        case .nameAsc:
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
     }
 
     // MARK: - Use Cases
@@ -115,15 +211,37 @@ final class CategoriesViewModel {
         guard let monthInterval = calendar.dateInterval(of: .month, for: now) else { return }
         let interval = DateInterval(start: monthInterval.start, end: now)
 
+        // Same-day-range comparison: e.g. on the 14th, compare days 1–14 of
+        // this month against days 1–14 of last month. Apples-to-apples even
+        // partway through the month.
+        let previousInterval = previousPeriodInterval(matching: interval, calendar: calendar)
+
         let expenses = try getSpendingByCategoryUseCase.execute(
             .init(interval: interval, includeSubcategories: false, kind: .expense)
         )
         let incomes = try getSpendingByCategoryUseCase.execute(
             .init(interval: interval, includeSubcategories: false, kind: .income)
         )
+        let previousExpenses: [GetSpendingByCategoryUseCase.CategorySpending]
+        let previousIncomes: [GetSpendingByCategoryUseCase.CategorySpending]
+        if let previousInterval {
+            previousExpenses = try getSpendingByCategoryUseCase.execute(
+                .init(interval: previousInterval, includeSubcategories: false, kind: .expense)
+            )
+            previousIncomes = try getSpendingByCategoryUseCase.execute(
+                .init(interval: previousInterval, includeSubcategories: false, kind: .income)
+            )
+        } else {
+            previousExpenses = []
+            previousIncomes = []
+        }
 
         topExpenseDistribution = makeTopItems(from: expenses)
         topIncomeDistribution = makeTopItems(from: incomes)
+        categorySpend = makeSpendMetrics(
+            current: expenses + incomes,
+            previous: previousExpenses + previousIncomes
+        )
 
         let fmt: (Decimal) -> String = { decimal in
             NSDecimalNumber(decimal: decimal).doubleValue
@@ -131,6 +249,47 @@ final class CategoriesViewModel {
         }
         expenseTotalFormatted = fmt(expenses.reduce(Decimal(0)) { $0 + $1.amount })
         incomeTotalFormatted = fmt(incomes.reduce(Decimal(0)) { $0 + $1.amount })
+    }
+
+    /// Build the equivalent date range one month earlier. Clamps the end day
+    /// to the previous month's length (e.g. comparing March 31 → MTD March
+    /// uses February 28 as its endpoint).
+    private func previousPeriodInterval(
+        matching interval: DateInterval,
+        calendar: Calendar
+    ) -> DateInterval? {
+        guard let prevStart = calendar.date(byAdding: .month, value: -1, to: interval.start),
+              let prevMonth = calendar.dateInterval(of: .month, for: prevStart) else {
+            return nil
+        }
+        let elapsed = interval.end.timeIntervalSince(interval.start)
+        let cappedEnd = min(prevMonth.start.addingTimeInterval(elapsed), prevMonth.end)
+        return DateInterval(start: prevMonth.start, end: cappedEnd)
+    }
+
+    /// Collapse the per-kind spending arrays into a single `[id: metric]` map.
+    /// A category appears here only when it had activity in at least one of
+    /// the two windows.
+    private func makeSpendMetrics(
+        current: [GetSpendingByCategoryUseCase.CategorySpending],
+        previous: [GetSpendingByCategoryUseCase.CategorySpending]
+    ) -> [UUID: CategorySpendMetric] {
+        var currentTotals: [UUID: Double] = [:]
+        for row in current {
+            currentTotals[row.category.id, default: 0] += NSDecimalNumber(decimal: row.amount).doubleValue
+        }
+        var previousTotals: [UUID: Double] = [:]
+        for row in previous {
+            previousTotals[row.category.id, default: 0] += NSDecimalNumber(decimal: row.amount).doubleValue
+        }
+        var out: [UUID: CategorySpendMetric] = [:]
+        for id in Set(currentTotals.keys).union(previousTotals.keys) {
+            out[id] = CategorySpendMetric(
+                currentAmount: currentTotals[id] ?? 0,
+                previousAmount: previousTotals[id] ?? 0
+            )
+        }
+        return out
     }
 
     /// Slices spending into the top `distributionLimit` rows and assigns the

@@ -108,12 +108,13 @@ struct CategoryCard: View {
 
 // MARK: - CategoryTaxonomyCard
 // Compact identity-only card used on the Categories tab. Shows icon, name,
-// and the expense/income kind — no budget data, since allocations live on
-// the Budgets tab. Edit/delete reveal on hover; system categories suppress
-// edit (their identity is fixed) but can still be deleted.
+// month-to-date spend, and a same-period MoM trend. Edit/delete reveal on
+// hover; system categories suppress edit (their identity is fixed) but can
+// still be deleted — a small lock glyph signals the locked identity.
 
 struct CategoryTaxonomyCard: View {
     let category: Category
+    var spendMetric: CategorySpendMetric? = nil
 
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -141,26 +142,62 @@ struct CategoryTaxonomyCard: View {
                 deleteLabel: "Delete category"
             )
 
-            Text(category.name)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
-                .lineLimit(1)
-
-            if category.isSystem {
-                Text("System default")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
-            } else {
-                Text("Custom")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
+            HStack(spacing: AppSpacing.xs) {
+                Text(category.name)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                    .lineLimit(1)
+                if category.isSystem {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9, weight: .regular))
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.45))
+                        .help("System category — identity is locked.")
+                }
             }
+
+            spendFooter
         }
         .padding(AppSpacing.md)
         .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .hoverActionContext()
+    }
+
+    @ViewBuilder
+    private var spendFooter: some View {
+        let metric = spendMetric
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
+            Text(metric?.amountFormatted ?? "—")
+                .font(.appHeadlineSm)
+                .foregroundStyle(
+                    (metric?.currentAmount ?? 0) > 0
+                        ? Color.appOnSurface
+                        : Color.appOnSurfaceVariant.opacity(0.6)
+                )
+            Spacer(minLength: AppSpacing.xs)
+            if let metric, metric.currentAmount > 0 || metric.previousAmount > 0 {
+                Text(metric.changeFormatted)
+                    .appLabelStyle()
+                    .foregroundStyle(trendColor(for: metric))
+            }
+        }
+    }
+
+    /// Increases are coloured with the warm secondary tone for expenses
+    /// (more spent is "bad") and the primary tone for income (more earned is
+    /// "good"). Decreases swap. New/flat reads as a neutral variant.
+    private func trendColor(for metric: CategorySpendMetric) -> Color {
+        let isIncome = category.kind == .income
+        guard metric.percentChange != nil else {
+            // "New" — treat as a positive signal for income, neutral for expense.
+            return isIncome ? Color.appPrimary : Color.appOnSurfaceVariant
+        }
+        if metric.isIncrease {
+            return isIncome ? Color.appPrimary : Color.appSecondary
+        } else {
+            return isIncome ? Color.appSecondary : Color.appPrimary
+        }
     }
 
     private var kindBadge: some View {

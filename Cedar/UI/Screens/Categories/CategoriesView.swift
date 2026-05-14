@@ -4,8 +4,10 @@ import SwiftUI
 // Pure taxonomy surface — manage the *set* of categories (identity, kind,
 // color, icon). Budget allocations live on the Budgets tab.
 // Layout (top to bottom):
-//   1. "Categories" header + Expense/Income filter pill + Restore Defaults
-//   2. Grid of CategoryTaxonomyCard + AddCategoryCard
+//   1. "Categories" header + Restore Defaults
+//   2. Top Expenses / Top Income distribution panels
+//   3. Controls row: kind filter (left) + sort menu (right)
+//   4. Grid of CategoryTaxonomyCard + AddCategoryCard
 
 struct CategoriesView: View {
     @State private var viewModel: CategoriesViewModel
@@ -23,6 +25,7 @@ struct CategoriesView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 headerSection
                 distributionSection
+                gridControlsSection
                 gridSection
             }
             .padding(AppSpacing.xl)
@@ -65,7 +68,6 @@ private extension CategoriesView {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
             Spacer()
-            kindFilterPills
             if viewModel.missingSystemCount > 0 {
                 Button {
                     viewModel.restoreDefaults()
@@ -144,6 +146,60 @@ private extension CategoriesView {
     }
 }
 
+// MARK: - Controls row
+
+private extension CategoriesView {
+    /// Filter pills sit directly above the grid (the surface they actually
+    /// affect); a sort menu mirrors them on the right. Same capsule vocabulary
+    /// as the header pill so the controls feel of a piece with the rest of
+    /// the surface.
+    var gridControlsSection: some View {
+        HStack(alignment: .center) {
+            kindFilterPills
+            Spacer()
+            sortMenu
+        }
+    }
+
+    var sortMenu: some View {
+        Menu {
+            ForEach(CategorySortOption.allCases) { option in
+                Button {
+                    viewModel.sortOption = option
+                } label: {
+                    if viewModel.sortOption == option {
+                        Label(option.label, systemImage: "checkmark")
+                    } else {
+                        Text(option.label)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .imageScale(.small)
+                    .fontWeight(.regular)
+                Text(viewModel.sortOption.label)
+                    .font(.appBody)
+                Image(systemName: "chevron.down")
+                    .imageScale(.small)
+                    .fontWeight(.thin)
+            }
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .padding(.horizontal, AppSpacing.md)
+            .padding(.vertical, AppSpacing.xs + 1)
+            .background(
+                Capsule().fill(Color.appSurfaceContainerLow)
+            )
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
 // MARK: - Grid
 
 private extension CategoriesView {
@@ -153,6 +209,7 @@ private extension CategoriesView {
             ForEach(viewModel.filteredCategories) { category in
                 CategoryTaxonomyCard(
                     category: category,
+                    spendMetric: viewModel.categorySpend[category.id],
                     onEdit: category.isSystem ? nil : { editingCategory = category },
                     onDelete: { pendingDelete = category }
                 )
