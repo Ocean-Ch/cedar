@@ -18,15 +18,30 @@ struct AccountCard: View {
     var budgetUsed: Double? = nil
     var budgetTotal: Double? = nil
 
-    /// 30-day balance history, oldest → newest. When non-nil and non-empty,
-    /// renders a slim sparkline beneath the balance to give the card a sense
-    /// of trajectory. The Accounts screen passes this; other surfaces leave
-    /// it nil.
+    /// Balance history for the selected period, oldest → newest. When non-nil
+    /// and non-empty, renders a slim sparkline beneath the balance to give the
+    /// card a sense of trajectory. The Accounts screen passes this; other
+    /// surfaces leave it nil.
     var sparklinePoints: [Double]? = nil
+
+    /// Period change as `(label, isPositive)` — e.g. `("+5.2%", true)`. When
+    /// non-nil, renders a DeltaPill next to the balance.
+    var periodChange: (label: String, isPositive: Bool)? = nil
+    /// Short qualifier shown inside the DeltaPill, e.g. "1M" / "all-time".
+    var periodContext: String? = nil
+    /// Pre-formatted "money in" total for the selected period — sums of
+    /// positive transactions. Nil hides the row.
+    var inflowFormatted: String? = nil
+    /// Pre-formatted "money out" total for the selected period — sums of
+    /// absolute values of negative transactions. Nil hides the row.
+    var outflowFormatted: String? = nil
 
     // Optional row actions. When either is non-nil, hover reveals icon controls.
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    /// Tap handler for the dashed "+" variant when used as a grid placeholder.
+    /// When non-nil, the empty card becomes a tappable button.
+    var onAddTap: (() -> Void)? = nil
 
     var body: some View {
         if let account {
@@ -56,21 +71,39 @@ struct AccountCard: View {
                 deleteLabel: "Delete account"
             )
 
-            // Balance
+            // Balance — name above, currency value with the period DeltaPill
+            // riding alongside it. The pill annotates *this* number, so they
+            // share a baseline rather than the pill living in its own corner.
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(account.name)
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
 
-                Text((liveBalance ?? account.openingBalance).formatted(.currency(code: account.currency)))
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appOnSurface)
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                    Text((liveBalance ?? account.openingBalance).formatted(.currency(code: account.currency)))
+                        .font(.appHeadlineSm)
+                        .foregroundStyle(Color.appOnSurface)
+                    if let change = periodChange {
+                        DeltaPill(
+                            label: change.label,
+                            context: periodContext,
+                            isPositive: change.isPositive
+                        )
+                    }
+                }
             }
 
-            // 30-day balance sparkline — silhouette only, no axes.
+            // Period balance sparkline — silhouette only, no axes.
             if let points = sparklinePoints, points.count >= 2 {
                 AccountSparkline(points: points)
                     .frame(height: 36)
+            }
+
+            // In / out activity for the period. Single row, faint arrows,
+            // separated by a thin middle dot — same vocabulary as DeltaPill's
+            // qualifier separator so the eye reads it as one statement.
+            if inflowFormatted != nil || outflowFormatted != nil {
+                flowRow
             }
 
             // Budget usage bar + label
@@ -91,9 +124,66 @@ struct AccountCard: View {
         .hoverActionContext()
     }
 
+    // MARK: In/out flow row
+
+    private var flowRow: some View {
+        HStack(spacing: AppSpacing.sm) {
+            if let inflow = inflowFormatted {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.appPrimary.opacity(0.7))
+                    Text(inflow)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .monospacedDigit()
+                    Text("in")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
+                }
+            }
+            if inflowFormatted != nil && outflowFormatted != nil {
+                Text("·")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.4))
+            }
+            if let outflow = outflowFormatted {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.down.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.appOnSecondaryContainer.opacity(0.7))
+                    Text(outflow)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .monospacedDigit()
+                    Text("out")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
+                }
+            }
+        }
+    }
+
     // MARK: Add-new card
+    // When `onAddTap` is set the tile becomes a tappable affordance — used as
+    // the trailing slot in the accounts grid so newcomers see a visual hook
+    // alongside the header "+ Add Account" button.
 
     private var addNewCard: some View {
+        Group {
+            if let onAddTap {
+                Button(action: onAddTap) {
+                    addNewBody
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add Account")
+            } else {
+                addNewBody
+            }
+        }
+    }
+
+    private var addNewBody: some View {
         ZStack {
             RoundedRectangle(cornerRadius: AppRadius.xl)
                 .stroke(

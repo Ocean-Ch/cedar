@@ -13,7 +13,7 @@ import SwiftUI
 
 struct DashboardView: View {
     @State private var viewModel: DashboardViewModel
-    @State private var selectedNetWorthRange: NetWorthRange = .allTime
+    @State private var selectedChartRange: ChartRange = .allTime
     @State private var editingTransaction: Transaction?
     @State private var pendingDelete: Transaction?
     @State private var hoveredNetWorthPoint: NetWorthDataPoint? = nil
@@ -264,7 +264,7 @@ private extension DashboardView {
 
     var dashboardQuickActionsBar: some View {
         HStack(spacing: 0) {
-            ForEach(NetWorthRange.allCases) { range in
+            ForEach(ChartRange.allCases) { range in
                 quickActionButton(range: range)
             }
         }
@@ -289,20 +289,12 @@ private extension DashboardView {
         return ("\(sign)\(String(format: "%.1f", pct))%", pct >= 0)
     }
 
-    var rangeContextLabel: String {
-        switch selectedNetWorthRange {
-        case .oneMonth:    return "1M"
-        case .threeMonths: return "3M"
-        case .oneYear:     return "1Y"
-        case .fiveYears:   return "5Y"
-        case .allTime:     return "all-time"
-        }
-    }
+    var rangeContextLabel: String { selectedChartRange.contextLabel }
 
-    func quickActionButton(range: NetWorthRange) -> some View {
-        let isSelected = selectedNetWorthRange == range
+    func quickActionButton(range: ChartRange) -> some View {
+        let isSelected = selectedChartRange == range
         return Button {
-            selectedNetWorthRange = range
+            selectedChartRange = range
         } label: {
             Text(range.label)
                 .appLabelStyle()
@@ -334,7 +326,7 @@ private extension DashboardView {
         guard let dataStart = sorted.first?.date else {
             return now...now
         }
-        let rangeFloor = selectedNetWorthRange.lowerBoundDate(from: now) ?? dataStart
+        let rangeFloor = selectedChartRange.lowerBoundDate(from: now) ?? dataStart
         let lower = max(rangeFloor, dataStart)
         let upper = max(sorted.last?.date ?? now, lower)
         // Guard against lower > upper if clock skew makes the math invalid.
@@ -346,42 +338,9 @@ private extension DashboardView {
     var trackingSinceCaption: String? {
         guard let dataStart = viewModel.dataStartDate else { return nil }
         let now = Date()
-        let rangeFloor = selectedNetWorthRange.lowerBoundDate(from: now)
+        let rangeFloor = selectedChartRange.lowerBoundDate(from: now)
         guard let rangeFloor, rangeFloor < dataStart else { return nil }
         return "Since \(dataStart.formatted(.dateTime.month(.abbreviated).day().year()))"
-    }
-}
-
-enum NetWorthRange: String, CaseIterable, Identifiable {
-    case oneMonth
-    case threeMonths
-    case oneYear
-    case fiveYears
-    case allTime
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .oneMonth: "1M"
-        case .threeMonths: "3M"
-        case .oneYear: "1Y"
-        case .fiveYears: "5Y"
-        case .allTime: "All Time"
-        }
-    }
-
-    /// Range floor measured back from `referenceDate`. `.allTime` returns nil —
-    /// the View clamps to the actual data start instead.
-    func lowerBoundDate(from referenceDate: Date) -> Date? {
-        let calendar = Calendar.current
-        switch self {
-        case .oneMonth:    return calendar.date(byAdding: .month, value: -1, to: referenceDate)
-        case .threeMonths: return calendar.date(byAdding: .month, value: -3, to: referenceDate)
-        case .oneYear:     return calendar.date(byAdding: .year,  value: -1, to: referenceDate)
-        case .fiveYears:   return calendar.date(byAdding: .year,  value: -5, to: referenceDate)
-        case .allTime:     return nil
-        }
     }
 }
 
@@ -472,41 +431,6 @@ private extension DashboardView {
                 }
             }
         }
-    }
-}
-
-// MARK: - DeltaPill
-
-private struct DeltaPill: View {
-    let label: String
-    /// Optional period qualifier rendered after a thin separator — e.g. "MTD"
-    /// next to the headline aggregate, so the pill's window is unambiguous.
-    var context: String? = nil
-    let isPositive: Bool
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: isPositive ? "arrow.up.right" : "arrow.down.right")
-                .font(.system(size: 9, weight: .semibold))
-            Text(label)
-                .appLabelStyle()
-                .monospacedDigit()
-            if let context {
-                Text("·")
-                    .appLabelStyle()
-                    .opacity(0.5)
-                Text(context)
-                    .appLabelStyle()
-                    .opacity(0.85)
-            }
-        }
-        .foregroundStyle(isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
-        .padding(.horizontal, AppSpacing.sm)
-        .padding(.vertical, 4)
-        .background(
-            isPositive ? Color.appPrimaryFixed : Color.appSecondaryContainer
-        )
-        .clipShape(Capsule())
     }
 }
 

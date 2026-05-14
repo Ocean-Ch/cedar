@@ -2,14 +2,14 @@ import SwiftUI
 
 // MARK: - AccountsView
 // Per-account perspective. Where Dashboard shows the trajectory of net worth,
-// this screen shows its *anatomy* — what's owned vs. owed, and how each
-// account is moving on its own.
+// this screen shows its *anatomy* and *activity* — what's owned vs. owed
+// right now, and how each account is moving over a selected window.
 // Layout (top → bottom):
-//   1. BalanceCompositionStrip — assets · liabilities · net + stacked share bar
-//   2. Type-grouped account sections (Cash / Credit / Investments), each with
-//      sparkline-enriched cards.
-//   3. Centered Add Account button.
-//   4. Transfers — only rendered when at least one transfer exists.
+//   1. Page header — "Holdings" + range picker + Add Account button.
+//   2. BalanceCompositionStrip — assets / liabilities / net (always "now").
+//   3. Type-grouped account sections (Cash / Credit / Investments), each with
+//      period-aware cards (sparkline + delta pill + in/out activity).
+//   4. Transfers — only when at least one transfer exists.
 
 struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
@@ -28,6 +28,7 @@ struct AccountsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                headerSection
                 if viewModel.hasAccounts {
                     compositionSection
                     ForEach(viewModel.groupedAccounts, id: \.group.id) { entry in
@@ -36,8 +37,6 @@ struct AccountsView: View {
                 } else {
                     emptyAccountsCard
                 }
-
-                addAccountButton
 
                 if !viewModel.transfers.isEmpty {
                     transfersSection
@@ -74,6 +73,48 @@ struct AccountsView: View {
     }
 }
 
+// MARK: - Header
+
+private extension AccountsView {
+    /// Title left, range picker and Add Account button right. The range picker
+    /// only governs the cards below — composition stays "now".
+    var headerSection: some View {
+        HStack(alignment: .center) {
+            Text("Holdings")
+                .font(.appHeadline)
+                .foregroundStyle(Color.appOnSurface)
+            Spacer()
+            if viewModel.hasAccounts {
+                ChartRangePicker(selection: $viewModel.selectedRange)
+            }
+            addAccountHeaderButton
+        }
+    }
+
+    var addAccountHeaderButton: some View {
+        Button {
+            onAddAccount?()
+        } label: {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: "plus")
+                    .imageScale(.small)
+                    .fontWeight(.thin)
+                Text("Add Account")
+                    .appLabelStyle()
+            }
+            .foregroundStyle(Color.appSecondary)
+            .padding(.horizontal, AppSpacing.md)
+            .padding(.vertical, AppSpacing.xs + 2)
+            .overlay {
+                RoundedRectangle(cornerRadius: AppRadius.full)
+                    .stroke(Color.appSecondary.opacity(0.7), lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add Account")
+    }
+}
+
 // MARK: - Composition
 
 private extension AccountsView {
@@ -90,8 +131,9 @@ private extension AccountsView {
 
 private extension AccountsView {
     /// One section per occupied group: a serif heading paired with a
-    /// three-column row of sparkline-enriched cards. Empty slots in the row
-    /// are held by clear views so cards stay the same width across sections.
+    /// three-column row of period-aware cards. The trailing slot in the last
+    /// section holds a dashed "+" placeholder so newcomers see an in-grid
+    /// hook alongside the header button.
     func accountGroupSection(group: AccountGroup, accounts: [Account]) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text(group.displayName)
@@ -100,22 +142,40 @@ private extension AccountsView {
 
             HStack(spacing: AppSpacing.md) {
                 ForEach(accounts.prefix(3)) { account in
+                    let stats = viewModel.display(for: account)
                     AccountCard(
                         account: account,
                         liveBalance: viewModel.balanceMap[account.id],
-                        sparklinePoints: viewModel.sparklineMap[account.id],
+                        sparklinePoints: viewModel.periodStatsMap[account.id]?.sparkline,
+                        periodChange: stats.delta,
+                        periodContext: viewModel.selectedRange.contextLabel,
+                        inflowFormatted: stats.inflow,
+                        outflowFormatted: stats.outflow,
                         onEdit: { editingAccount = account },
                         onDelete: { pendingDelete = account }
                     )
                     .frame(maxWidth: .infinity)
                     .onTapGesture { editingAccount = account }
                 }
-                // Keep the 3-column rhythm stable when fewer accounts are present.
-                if accounts.count < 3 {
-                    ForEach(0 ..< (3 - accounts.count), id: \.self) { _ in
-                        Color.clear.frame(maxWidth: .infinity)
-                    }
-                }
+                trailingSlots(for: group, accounts: accounts)
+            }
+        }
+    }
+
+    /// Fills the row to three columns. The very last grid slot — across the
+    /// whole page — gets a tappable dashed "+" card so the affordance is
+    /// always reachable without scrolling. Earlier groups pad with clear
+    /// space to keep card widths consistent.
+    @ViewBuilder
+    func trailingSlots(for group: AccountGroup, accounts: [Account]) -> some View {
+        let isLastGroup = viewModel.groupedAccounts.last?.group == group
+        let trailing = max(0, 3 - accounts.count)
+        ForEach(0 ..< trailing, id: \.self) { index in
+            if isLastGroup && index == 0 {
+                AccountCard(account: nil, onAddTap: { onAddAccount?() })
+                    .frame(maxWidth: .infinity)
+            } else {
+                Color.clear.frame(maxWidth: .infinity)
             }
         }
     }
@@ -128,31 +188,6 @@ private extension AccountsView {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.appSurfaceContainerLowest)
             .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-    }
-
-    var addAccountButton: some View {
-        Button {
-            onAddAccount?()
-        } label: {
-            HStack(spacing: AppSpacing.sm) {
-                Image(systemName: "plus")
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-                Text("Add Account")
-                    .appLabelStyle()
-            }
-            .foregroundStyle(Color.appSecondary)
-            .padding(.horizontal, AppSpacing.lg)
-            .padding(.vertical, AppSpacing.sm + 2)
-            .background(Color.clear)
-            .overlay {
-                RoundedRectangle(cornerRadius: AppRadius.full)
-                    .stroke(Color.appSecondary.opacity(0.7), lineWidth: 1)
-            }
-        }
-        .buttonStyle(.plain)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .accessibilityLabel("Add Account")
     }
 }
 
@@ -186,10 +221,10 @@ private extension AccountsView {
 
 #Preview("AccountsView") {
     AccountsView(viewModel: .preview)
-        .frame(width: 800, height: 700)
+        .frame(width: 1000, height: 800)
 }
 
 #Preview("AccountsView Empty") {
     AccountsView(viewModel: .emptyPreview)
-        .frame(width: 800, height: 700)
+        .frame(width: 1000, height: 800)
 }
