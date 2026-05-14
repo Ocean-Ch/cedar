@@ -322,12 +322,10 @@ final class AccountsViewModel {
         delta: (label: String, isPositive: Bool)?
     ) {
         guard let stats = periodStatsMap[account.id] else { return (nil, nil, nil) }
-        let inflow: String? = stats.inflow > 0
-            ? formatCurrency(stats.inflow, code: account.currency)
-            : nil
-        let outflow: String? = stats.outflow > 0
-            ? formatCurrency(stats.outflow, code: account.currency)
-            : nil
+        // Always return formatted values (even $0) so every card renders the
+        // flow row and keeps a consistent height across the grid.
+        let inflow = formatCurrency(stats.inflow, code: account.currency)
+        let outflow = formatCurrency(stats.outflow, code: account.currency)
         let delta: (String, Bool)?
         if let pct = stats.percentChange {
             let sign = pct >= 0 ? "+" : ""

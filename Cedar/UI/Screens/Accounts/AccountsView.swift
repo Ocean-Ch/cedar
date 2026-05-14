@@ -28,9 +28,10 @@ struct AccountsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                headerSection
+                titleSection
                 if viewModel.hasAccounts {
                     compositionSection
+                    ledgerControlsRow
                     ForEach(viewModel.groupedAccounts, id: \.group.id) { entry in
                         accountGroupSection(group: entry.group, accounts: entry.accounts)
                     }
@@ -73,25 +74,37 @@ struct AccountsView: View {
     }
 }
 
-// MARK: - Header
+// MARK: - Title
 
 private extension AccountsView {
-    /// Title left, range picker and Add Account button right. The range picker
-    /// only governs the cards below — composition stays "now".
-    var headerSection: some View {
-        HStack(alignment: .center) {
-            Text("Holdings")
-                .font(.appHeadline)
-                .foregroundStyle(Color.appOnSurface)
+    /// Page title alone. Controls live further down, anchored to the things
+    /// they actually govern — see `ledgerControlsRow`.
+    var titleSection: some View {
+        Text("Holdings")
+            .font(.appHeadline)
+            .foregroundStyle(Color.appOnSurface)
+    }
+}
+
+// MARK: - Ledger controls
+
+private extension AccountsView {
+    /// Left-aligned row of period + add controls that sit between the
+    /// composition strip and the first account group. Anchored to the same
+    /// left margin as the serif group headings beneath it so the eye reads
+    /// one continuous editorial column rather than orphaned controls
+    /// floating in white space. Picker leads (frequent gesture), Add Account
+    /// trails (rare action) — matching the pattern Mercury / Linear / Stripe
+    /// dashboards use for content-modifying vs secondary affordances.
+    var ledgerControlsRow: some View {
+        HStack(spacing: AppSpacing.md) {
+            ChartRangePicker(selection: $viewModel.selectedRange)
+            addAccountButton
             Spacer()
-            if viewModel.hasAccounts {
-                ChartRangePicker(selection: $viewModel.selectedRange)
-            }
-            addAccountHeaderButton
         }
     }
 
-    var addAccountHeaderButton: some View {
+    var addAccountButton: some View {
         Button {
             onAddAccount?()
         } label: {
@@ -157,25 +170,14 @@ private extension AccountsView {
                     .frame(maxWidth: .infinity)
                     .onTapGesture { editingAccount = account }
                 }
-                trailingSlots(for: group, accounts: accounts)
-            }
-        }
-    }
-
-    /// Fills the row to three columns. The very last grid slot — across the
-    /// whole page — gets a tappable dashed "+" card so the affordance is
-    /// always reachable without scrolling. Earlier groups pad with clear
-    /// space to keep card widths consistent.
-    @ViewBuilder
-    func trailingSlots(for group: AccountGroup, accounts: [Account]) -> some View {
-        let isLastGroup = viewModel.groupedAccounts.last?.group == group
-        let trailing = max(0, 3 - accounts.count)
-        ForEach(0 ..< trailing, id: \.self) { index in
-            if isLastGroup && index == 0 {
-                AccountCard(account: nil, onAddTap: { onAddAccount?() })
-                    .frame(maxWidth: .infinity)
-            } else {
-                Color.clear.frame(maxWidth: .infinity)
+                // Pad to three columns so card widths stay constant across
+                // groups. The Add Account affordance lives in the ledger
+                // controls row, not as an in-grid tile.
+                if accounts.count < 3 {
+                    ForEach(0 ..< (3 - accounts.count), id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity)
+                    }
+                }
             }
         }
     }

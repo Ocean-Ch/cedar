@@ -99,11 +99,14 @@ struct AccountCard: View {
                     .frame(height: 36)
             }
 
-            // In / out activity for the period. Single row, faint arrows,
-            // separated by a thin middle dot — same vocabulary as DeltaPill's
-            // qualifier separator so the eye reads it as one statement.
-            if inflowFormatted != nil || outflowFormatted != nil {
-                flowRow
+            // Activity row — semantics depend on account type. Cash uses
+            // IN/OUT (deposits vs withdrawals); credit uses PAID/CHARGED
+            // (debt down vs up, with arrows inverted so the positive
+            // direction always reads positive); investments hide the row
+            // entirely because cash flow isn't the meaningful signal — that
+            // story belongs to valuation change once we track it.
+            if let flow = flowDisplay(for: account.type) {
+                flowRow(flow)
             }
 
             // Budget usage bar + label
@@ -124,43 +127,94 @@ struct AccountCard: View {
         .hoverActionContext()
     }
 
-    // MARK: In/out flow row
+    // MARK: Activity flow row
 
-    private var flowRow: some View {
+    /// Per-type labeling for the period activity row. Returns nil to suppress
+    /// the row entirely (investments). For cash and credit, the *amounts*
+    /// remain the inflowFormatted / outflowFormatted strings passed in —
+    /// labels and arrow semantics are what differ.
+    private struct FlowDisplay {
+        var positiveAmount: String?      // inflowFormatted
+        var positiveLabel: String        // "in" / "paid"
+        var positiveArrow: String        // SF Symbol name
+        var negativeAmount: String?      // outflowFormatted
+        var negativeLabel: String        // "out" / "charged"
+        var negativeArrow: String        // SF Symbol name
+    }
+
+    private func flowDisplay(for type: AccountType) -> FlowDisplay? {
+        switch type {
+        case .chequing, .savings, .cash:
+            // Money entering the account (positive amounts) is good →
+            // up-and-out arrow, primary tint reads positive.
+            return FlowDisplay(
+                positiveAmount: inflowFormatted,
+                positiveLabel: "in",
+                positiveArrow: "arrow.up.right",
+                negativeAmount: outflowFormatted,
+                negativeLabel: "out",
+                negativeArrow: "arrow.down.right"
+            )
+        case .credit:
+            // Paying down debt (positive amounts on a credit account) is
+            // the desirable direction — arrow points DOWN to mean "debt
+            // decreasing" while keeping the primary tint as the "positive"
+            // signal. Charges (negative amounts) increase debt → up arrow,
+            // muted/warm tint.
+            return FlowDisplay(
+                positiveAmount: inflowFormatted,
+                positiveLabel: "paid",
+                positiveArrow: "arrow.down.right",
+                negativeAmount: outflowFormatted,
+                negativeLabel: "charged",
+                negativeArrow: "arrow.up.right"
+            )
+        case .investment:
+            // Cash flow isn't the meaningful signal for brokerage accounts —
+            // valuation change is. Until that's tracked, the row is hidden
+            // rather than rendering data that misleads.
+            return nil
+        }
+    }
+
+    private func flowRow(_ flow: FlowDisplay) -> some View {
         HStack(spacing: AppSpacing.sm) {
-            if let inflow = inflowFormatted {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color.appPrimary.opacity(0.7))
-                    Text(inflow)
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .monospacedDigit()
-                    Text("in")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
-                }
+            if let amount = flow.positiveAmount {
+                flowItem(
+                    amount: amount,
+                    label: flow.positiveLabel,
+                    arrow: flow.positiveArrow,
+                    arrowTint: Color.appPrimary.opacity(0.7)
+                )
             }
-            if inflowFormatted != nil && outflowFormatted != nil {
+            if flow.positiveAmount != nil && flow.negativeAmount != nil {
                 Text("·")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.4))
             }
-            if let outflow = outflowFormatted {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.down.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color.appOnSecondaryContainer.opacity(0.7))
-                    Text(outflow)
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .monospacedDigit()
-                    Text("out")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
-                }
+            if let amount = flow.negativeAmount {
+                flowItem(
+                    amount: amount,
+                    label: flow.negativeLabel,
+                    arrow: flow.negativeArrow,
+                    arrowTint: Color.appOnSecondaryContainer.opacity(0.7)
+                )
             }
+        }
+    }
+
+    private func flowItem(amount: String, label: String, arrow: String, arrowTint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: arrow)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(arrowTint)
+            Text(amount)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .monospacedDigit()
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
         }
     }
 
