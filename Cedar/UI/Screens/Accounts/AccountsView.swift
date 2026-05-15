@@ -99,7 +99,9 @@ private extension AccountsView {
     var ledgerControlsRow: some View {
         HStack(spacing: AppSpacing.md) {
             ChartRangePicker(selection: $viewModel.selectedRange)
-            addAccountButton
+            PillButton(label: "Add Account", style: .secondary) {
+                onAddAccount?()
+            }
             Spacer()
             groupFilterPills
         }
@@ -140,28 +142,6 @@ private extension AccountsView {
         .contentShape(Rectangle())
     }
 
-    var addAccountButton: some View {
-        Button {
-            onAddAccount?()
-        } label: {
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "plus")
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-                Text("Add Account")
-                    .appLabelStyle()
-            }
-            .foregroundStyle(Color.appSecondary)
-            .padding(.horizontal, AppSpacing.md)
-            .padding(.vertical, AppSpacing.xs + 2)
-            .overlay {
-                RoundedRectangle(cornerRadius: AppRadius.full)
-                    .stroke(Color.appSecondary.opacity(0.7), lineWidth: 1)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Add Account")
-    }
 }
 
 // MARK: - Composition
@@ -222,14 +202,26 @@ private extension AccountsView {
         }
     }
 
+    /// Empty state for the Accounts surface. Restraint over decoration —
+    /// the page title already explains the surface; a single primary pill in
+    /// generous whitespace reads as intentional, not barren. Mirrors the
+    /// "Set your first budget" hero on the Budgets tab so the two empty
+    /// surfaces share a vocabulary.
     var emptyAccountsCard: some View {
-        Text("No accounts yet.")
-            .font(.appBody)
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .padding(AppSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.appSurfaceContainerLowest)
-            .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        VStack(spacing: AppSpacing.md) {
+            Text("No accounts yet.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            PillButton(
+                label: "Add your first account",
+                style: .primary,
+                size: .large
+            ) {
+                onAddAccount?()
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, AppSpacing.xxl * 1.5)
     }
 }
 

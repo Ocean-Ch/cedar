@@ -67,9 +67,12 @@ private extension TransactionsView {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                // Utility actions — both rendered as the lighter outlined
+                // variant so neither dominates the other; they are peer
+                // exporters, not a primary / secondary pair.
                 HStack(spacing: AppSpacing.sm) {
                     AppButton(label: "Export CSV",           variant: .secondary, action: {})
-                    AppButton(label: "Generate PDF Report",  variant: .tertiary,  action: {})
+                    AppButton(label: "Generate PDF Report",  variant: .secondary, action: {})
                 }
             }
         }

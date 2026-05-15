@@ -71,22 +71,11 @@ struct ContentView: View {
                 .background(Color.appSurface)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        Button {
-                            showNewTransaction = true
-                        } label: {
-                            Text("+ New Transaction")
-                                .font(.appBody)
-                                .foregroundStyle(Color.appOnPrimary)
-                                .padding(.horizontal, AppSpacing.md)
-                                .padding(.vertical, AppSpacing.sm)
-                                .background(Color.appPrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
-                                // Flattens layers so the window toolbar’s material does not
-                                // fringe / shadow along the top edge of the custom label.
-                                .compositingGroup()
-                        }
-                        // Avoids the default toolbar item backing on macOS.
-                        .buttonStyle(.borderless)
+                        PillButton(
+                            label: "New Transaction",
+                            style: .primary,
+                            action: { showNewTransaction = true }
+                        )
                     }
                 }
                 #if os(macOS)

@@ -154,8 +154,11 @@ private extension CategoriesView {
     /// as the header pill so the controls feel of a piece with the rest of
     /// the surface.
     var gridControlsSection: some View {
-        HStack(alignment: .center) {
+        HStack(alignment: .center, spacing: AppSpacing.md) {
             kindFilterPills
+            PillButton(label: "Add Category", style: .secondary) {
+                onAddCategory?()
+            }
             Spacer()
             sortMenu
         }
@@ -214,7 +217,6 @@ private extension CategoriesView {
                     onDelete: { pendingDelete = category }
                 )
             }
-            AddCategoryCard(action: { onAddCategory?() })
         }
     }
 }

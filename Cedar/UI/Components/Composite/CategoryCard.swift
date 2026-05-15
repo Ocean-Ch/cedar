@@ -219,39 +219,6 @@ struct CategoryTaxonomyCard: View {
     }
 }
 
-// MARK: - Add-new Category Card
-
-struct AddCategoryCard: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            action()
-        } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: AppRadius.xl)
-                    .stroke(
-                        Color.appOutlineVariant.opacity(0.3),
-                        style: StrokeStyle(lineWidth: 1, dash: [6, 4])
-                    )
-
-                VStack(spacing: AppSpacing.sm) {
-                    Image(systemName: "plus")
-                        .imageScale(.large)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
-                    Text("Add New Category")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .frame(minHeight: 160)
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 // MARK: - Preview
 
 #Preview("CategoryCard") {
@@ -279,7 +246,6 @@ struct AddCategoryCard: View {
             ForEach(Array(cats.enumerated()), id: \.offset) { _, pair in
                 CategoryCard(category: pair.0, summary: pair.1, onEdit: {}, onDelete: {})
             }
-            AddCategoryCard(action: {})
         }
         .padding(AppSpacing.xl)
     }

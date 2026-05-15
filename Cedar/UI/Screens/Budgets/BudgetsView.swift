@@ -167,16 +167,14 @@ private extension BudgetsView {
     /// surface, the 0% rings already telegraph the state. A single capsule
     /// CTA in generous whitespace reads as intentional, not barren.
     var emptyAllocationState: some View {
-        Button { /* Phase 1B-v — wire to NewBudgetView */ } label: {
-            Text("Set your first budget")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnPrimary)
-                .padding(.horizontal, AppSpacing.lg)
-                .padding(.vertical, AppSpacing.sm + 2)
-                .background(Color.appPrimary)
-                .clipShape(Capsule())
+        PillButton(
+            icon: nil,
+            label: "Set your first budget",
+            style: .primary,
+            size: .large
+        ) {
+            /* Phase 1B-v — wire to NewBudgetView */
         }
-        .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
         .padding(.vertical, AppSpacing.xxl * 1.5)
     }
