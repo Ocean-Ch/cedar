@@ -75,7 +75,6 @@ final class DashboardViewModel {
     /// Top spending categories for the current month, descending by amount. Drives
     /// the Dashboard "Top Categories" card. Capped at `topCategoriesLimit`.
     var topCategories: [TopCategorySpend] = []
-    var spendingTrajectory: [SpendingDataPoint] = []
     /// Net worth snapshots, one per day from `dataStartDate` to today. Derived
     /// from transactions — never extrapolated before the user's actual ledger
     /// begins.
@@ -106,7 +105,6 @@ final class DashboardViewModel {
     private let getAccountsUseCase: GetAccountsUseCase
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
-    private let getSpendingOverTimeUseCase: GetSpendingOverTimeUseCase
     private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
     private let container: DependencyContainer
@@ -120,7 +118,6 @@ final class DashboardViewModel {
         self.getAccountsUseCase = container.getAccounts
         self.getCategoriesUseCase = container.getCategories
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
-        self.getSpendingOverTimeUseCase = container.getSpendingOverTime
         self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
         self.deleteTransactionUseCase = container.deleteTransaction
     }
@@ -152,7 +149,6 @@ final class DashboardViewModel {
             try loadRecentTransactions()
             try loadCategorySpending()
             try loadBudgetHealth()
-            try loadSpendingTrajectory()
             try rebuildNetWorthHistory()
             computeMonthToDateDelta()
         } catch {
@@ -307,52 +303,6 @@ final class DashboardViewModel {
         }
     }
 
-    @MainActor
-    private func loadSpendingTrajectory() throws {
-        let calendar = Calendar.current
-        let now = Date()
-        let currentMonth = calendar.date(
-            from: calendar.dateComponents([.year, .month], from: now)
-        ) ?? now
-
-        guard let startMonth = calendar.date(byAdding: .month, value: -6, to: currentMonth),
-              let endOfCurrentMonth = calendar.date(byAdding: .month, value: 1, to: currentMonth)
-        else {
-            spendingTrajectory = []
-            return
-        }
-
-        let output = try getSpendingOverTimeUseCase.execute(
-            .init(
-                interval: DateInterval(start: startMonth, end: endOfCurrentMonth),
-                granularity: .monthly
-            )
-        )
-
-        let outputByMonth = Dictionary(
-            uniqueKeysWithValues: output.map { ($0.date, $0.amount) }
-        )
-
-        spendingTrajectory = (0...6).compactMap { offset in
-            guard let monthDate = calendar.date(byAdding: .month, value: offset, to: startMonth)
-            else {
-                return nil
-            }
-
-            let amount = outputByMonth[monthDate] ?? 0
-            return SpendingDataPoint(
-                date: monthDate,
-                amount: NSDecimalNumber(decimal: amount).doubleValue,
-                // The in-progress current month is rendered as projected.
-                isProjected: calendar.isDate(
-                    monthDate,
-                    equalTo: currentMonth,
-                    toGranularity: .month
-                )
-            )
-        }
-    }
-
     /// Builds a truthful daily net-worth series by walking transactions forward
     /// from the pre-transaction balance (`currentNetWorth − Σ tx.amount`).
     ///
@@ -461,43 +411,6 @@ extension DashboardViewModel {
             TopCategorySpend(id: UUID(), name: "Dining Out",    icon: "fork.knife",  color: .orange, amount: 410,  share: 0.12),
             TopCategorySpend(id: UUID(), name: "Transport",     icon: "car",         color: .blue,   amount: 280,  share: 0.08),
             TopCategorySpend(id: UUID(), name: "Entertainment", icon: "tv",          color: .purple, amount: 175,  share: 0.05),
-        ]
-        vm.spendingTrajectory = [
-            SpendingDataPoint(
-                date: calendar.date(byAdding: .month, value: -6, to: now)!,
-                amount: 1800,
-                isProjected: false
-            ),
-            SpendingDataPoint(
-                date: calendar.date(byAdding: .month, value: -5, to: now)!,
-                amount: 2200,
-                isProjected: false
-            ),
-            SpendingDataPoint(
-                date: calendar.date(byAdding: .month, value: -4, to: now)!,
-                amount: 2100,
-                isProjected: false
-            ),
-            SpendingDataPoint(
-                date: calendar.date(byAdding: .month, value: -3, to: now)!,
-                amount: 2500,
-                isProjected: false
-            ),
-            SpendingDataPoint(
-                date: calendar.date(byAdding: .month, value: -2, to: now)!,
-                amount: 2700,
-                isProjected: false
-            ),
-            SpendingDataPoint(
-                date: calendar.date(byAdding: .month, value: -1, to: now)!,
-                amount: 2400,
-                isProjected: false
-            ),
-            SpendingDataPoint(
-                date: calendar.date(byAdding: .month, value: 0, to: now)!,
-                amount: 2900,
-                isProjected: true
-            ),
         ]
         // 10-day window — mirrors a freshly-seeded ledger (account created ~10
         // days ago, transactions added since). The chart should clamp here.

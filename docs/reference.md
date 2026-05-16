@@ -1,0 +1,98 @@
+# Cedar — Reference
+
+> This is the conceptual map: the entities Cedar models and the shape of the service layer. Field-level detail (types, optional flags, exact method signatures) lives in source — read `Cedar/Domain/`, `Cedar/Repositories/Protocols/`, and `Cedar/UseCases/` for the live values. What lives here is the *concept*, which is stable.
+
+---
+
+## Domain entities
+
+### Account
+A financial account the user owns. Every transaction belongs to one. Types span everyday banking and brokerage: chequing, savings, credit, investment, cash. Each account carries an opening balance recorded at creation; the **live balance is always derived** (`openingBalance + Σ transactions`) — never edited directly. Each account holds a single currency.
+
+### Transaction
+A single money event — in, out, or a transfer between accounts. Signed `amount` (negative = expense, positive = income). Has exactly **one category** and zero or more **tags**. Optional note and receipt path. Transfers are represented as two linked transactions joined by a shared `transferPairId`; transfers are excluded from spending reports. Pending vs. posted is tracked for bank imports.
+
+### Category
+A label that classifies *what* a transaction was. Carries a color and SF Symbol icon for UI; carries a `kind` (`expense` | `income`) so reporting and totals can partition cleanly without inference. System categories are seeded on first launch and cannot be renamed (their identity is fixed) but can be deleted; a "Restore Defaults" affordance re-adds removed ones. Categories support a self-reference for subcategories.
+
+### Tag
+A freeform, user-created label applied to transactions. Many-to-many with Transaction. Tags do not affect budgets or category totals — they exist purely for cross-cutting filters (Subscription, Joint, Business, Reimbursable, etc.).
+
+### Budget
+A spending limit scoped to a category for a period (weekly, monthly, or custom date range). Carries an alert threshold and an optional rollover flag. One budget per category per period is the current model.
+
+### Rule
+A condition/action pair that auto-categorizes or auto-tags a transaction at creation or import time. Condition and action are stored as structured JSON (`RuleCondition`, `RuleAction` enums on the Swift side) so the vocabulary can grow without schema migrations. Priority resolves conflicts when multiple rules match.
+
+### Asset
+A non-financial asset the user owns (vehicle, real estate, other). Carries an optional purchase price and date, a current value, a `valuationSource` (manual vs. AI-estimated), and a `valuedAt` timestamp. Type-specific metadata (make/model/year, address/type) lives in a flexible JSON bag so different asset shapes don't pollute the main schema.
+
+### Liability
+A debt the user owes (mortgage, auto loan, student loan, credit line, other). Carries `originalAmount`, `currentBalance`, optional interest rate, and optional links to an Asset (e.g., mortgage → property) and/or an Account (e.g., the chequing account that pays it).
+
+### Relationships at a glance
+
+```
+Account      ──< Transaction      (many transactions per account)
+Category     ──< Transaction      (one category per transaction, optional)
+Transaction  >──< Tag             (many-to-many via TransactionTag)
+Category     ──< Budget           (one budget per category per period)
+Category     ──< Category         (self-reference for subcategories)
+Transaction  ── Transaction       (self-reference via transferPairId)
+Asset        ──< Liability        (optional: liability linked to an asset)
+Account      ──< Liability        (optional: liability linked to a payment account)
+```
+
+### Net worth
+
+```
+Net Worth = Σ(account live balances) + Σ(asset current values) − Σ(liability current balances)
+```
+
+Computed by `GetNetWorthUseCase`. Today, accounts and assets in different currencies are summed at face value — multi-currency conversion is a Phase 1D concern.
+
+---
+
+## Service layer shape
+
+The service layer is the contract between the UI (and, eventually, agents) and the data. It is two things:
+
+### Repositories — thin protocols for data access
+
+One protocol per domain (`AccountRepositoryProtocol`, `TransactionRepositoryProtocol`, etc.). They expose CRUD plus a small number of domain-meaningful queries (`sumSpending(categoryId:interval:)`, `fetchActive()` for rules, `updateBalance(id:newBalance:)`). They contain no business logic. `save()` is upsert; `fetch(id:)` returns Optional and never throws `notFound`; `fetchAll()` returns `[]` on empty. The live list lives in `Cedar/Repositories/Protocols/`.
+
+### Use cases — one operation per file
+
+Every meaningful operation is its own `struct` with an `execute(Input) throws -> Output` method. Naming: `{Verb}{Noun}UseCase`. Inputs and outputs are nested types on the use case. The live list lives in `Cedar/UseCases/`.
+
+The use case grid spans:
+
+- **Account** — Create, Update, Delete, GetAccounts, GetAccountBalance
+- **Transaction** — Create, Update, Delete, Get, GetMany (filtered), CreateTransfer, Import (CSV), Export
+- **Category** — Create, Update, Delete (with reassign), GetCategories, RestoreSystemCategories
+- **Tag** — Create, Update, Delete, GetTags
+- **Budget** — Create, Update, Delete, GetBudgetSummary, GetAllBudgetSummaries
+- **Rule** — Create, Update, Delete, GetRules, ReorderRules
+- **Asset** — Create, Update, Delete, GetAssets, UpdateAssetValuation
+- **Liability** — Create, Update, Delete, GetLiabilities
+- **Reports** — GetNetWorth, GetSpendingByCategory, GetSpendingOverTime, GetBudgetVsActual
+
+### Helpers (stateless)
+
+| Helper | Responsibility |
+|---|---|
+| `RuleEngine` | Evaluates a `[Rule]` against a `Transaction` and returns the modified transaction |
+| `CSVParser` | Parses raw CSV data into transaction inputs |
+| `CurrencyConverter` | Converts amounts between currencies given a rate (rate source TBD) |
+| `RecurrenceCalculator` | Given a recurrence rule + start date, generates next occurrence dates |
+
+---
+
+## Reading this map alongside the code
+
+- For the exact field shape of a domain entity, open `Cedar/Domain/{Entity}.swift`.
+- For the exact methods on a repository, open `Cedar/Repositories/Protocols/{Entity}RepositoryProtocol.swift`.
+- For the exact `Input` / `Output` of a use case, open the use case file directly.
+- For supporting enums (`AccountType`, `CategoryKind`, `BudgetPeriod`, `AssetType`, `LiabilityType`, `ValuationSource`, `Granularity`, `ExportFormat`, `TransactionFilter`, `RuleCondition`, `RuleAction`, `AppError`), open `Cedar/Domain/Supporting/`.
+
+If something in this doc disagrees with the source, the source wins and the doc is stale — fix the doc.

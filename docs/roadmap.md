@@ -1,96 +1,70 @@
-# Cedar — Project Roadmap
+# Cedar — Roadmap
 
-> **Note:** This is a high-level overview for orientation purposes — for AI agents, collaborators, and future reference. All phases, decisions, and scope are preliminary and subject to change. Do not treat anything here as locked in.
-
----
-
-## Guiding Principles
-
-- **Local-first, cloud-ready** — app works fully offline; sync is additive, not required
-- **Contract-driven** — a clean service layer is the single point of interaction for UI, tests, and AI agents
-- **Platform-first, not platform-only** — start macOS, expand to iOS without a rewrite
-- **Defer complexity** — don't build what you don't need yet, but don't design yourself into a corner
+> Status-focused. Where the project is, what's next, what's deferred. For "what does this do today," read `product.md`. For "how is it built," read `architecture.md`.
 
 ---
 
-## Phase 0 — Foundation & Architecture ✅
+## Guiding principles
 
-*Goal: Make decisions that won't need to be undone later.*
-
-- Define the core domain model (Account, Transaction, Category, Tag, Budget, Rule, Asset, Liability)
-- Choose architecture pattern: use cases + thin repositories (no service-to-service dependencies)
-- Define the service layer contract — repository protocols and use case list
-- Choose and validate the database (GRDB selected)
-- Set up project structure and folder layout
-- Define coding conventions and error handling patterns
-
-**Deliverable:** ✅ Running app that writes and reads a single transaction from local SQLite storage.
+- **Local-first, cloud-ready** — the app works fully offline; sync is additive, never required.
+- **Contract-driven** — the service layer (use cases) is the single way to drive Cedar, whether the caller is a person, a test, or an AI agent.
+- **Platform-first, not platform-only** — macOS today, iOS without a logic rewrite.
+- **Defer complexity** — don't build what isn't needed yet, but don't design into a corner.
 
 ---
 
-## Phase 1 — Core App (macOS)
+## Phase 0 — Foundation ✅
 
-*Goal: A genuinely useful budgeting app on one platform.*
+Domain model, architecture pattern (use cases + thin repositories), folder layout, error model, GRDB chosen and validated. Coding conventions written down.
 
-- **1A — Backend Layer** ✅ — Full schema + migrations for all entities, repository protocols + GRDB implementations, all use cases for every domain including budgeting logic, reports, import/export, and RuleEngine. All backend logic for Phase 1 is complete.
-- **1B — Core UI** — Design system, component library, and primary screens (Dashboard, Accounts, Transactions, Categories, New Transaction). See `ui-build-plan.md` for the detailed step-by-step build sequence.
-  - **1B-i — Design System** — Translate all design tokens (colors, fonts, spacing) from `designs/` into SwiftUI constants. App shell `NavigationSplitView` scaffold.
-  - **1B-ii — Atomic Components** — Individual UI pieces built and Xcode-previewed in isolation: `AppButton`, `AppTextField`, `SidebarNavItem`, `StatCard`, `TagChip`, `FilterPill`, `SectionHeader`.
-  - **1B-iii — Composite Components** — Assembled pieces: `TransactionRow`, `AccountCard`, `CategoryCard`, `BudgetProgressBar`, `SpendingChart` (using Swift Charts).
-  - **1B-iv — Screens + ViewModels** — One screen at a time, each with its own ViewModel that connects to existing Use Cases. Order: Dashboard → Accounts → Transactions → Categories → New Transaction.
-  - **1B-v — Navigation & Wiring** — Connect all screens into the `NavigationSplitView` shell. Sidebar selection drives content area. Deep links and modal sheets.
-- **1C — Budgeting UI** — Budget setup screens, spend tracking views, alerts, reports (spending by category, over time, budget vs actual)
-- **1D — Assets, Liabilities & Import/Export UI** — Net worth screen, asset/liability management, CSV import flow, export
+## Phase 1 — Core macOS app
 
-**Deliverable:** A complete, usable macOS budgeting app — no server required.
+### 1A — Backend ✅
+Full schema and migrations. Repository protocols and GRDB implementations for every entity. Every documented use case implemented and wired into `DependencyContainer`.
 
----
+### 1B — Core UI ✅
+Design system (tokens for color, typography, spacing, radius). Atomic and composite component libraries. Five screens shipped and reachable from the sidebar: Dashboard, Accounts (titled "Holdings"), Transactions, Categories, Budgets. Create/edit flows for Transaction, Account, Category. Hover-reveal action vocabulary. Net worth chart with range selector. Budget utilization rings. Category distribution panels.
 
-## Phase 2 — iOS Port
+### 1C — Assets, Liabilities, Rules UI — next
+Surface the backend work that already exists. Net-worth-relevant entities (Asset, Liability) need creation, list, and valuation flows. Rules need a management screen so users can express auto-categorization without code.
 
-*Goal: Same app, new form factor — minimal logic rewrite.*
+### 1D — Import/Export, multi-currency, recurring — after 1C
+CSV import flow (the use case exists; the screen does not). Export to CSV/JSON. Currency conversion for net worth aggregation across accounts in different currencies. Surface the recurring-transaction modeling that already lives in the domain layer.
 
-- Add iOS target to the same Xcode project
-- Adapt UI for mobile (navigation, touch targets, smaller screen)
-- Shared service layer and database — no duplication of business logic
-- Platform-specific features: Face ID, haptics, widgets (optional)
+### Cross-cutting — running alongside 1C / 1D
+- Fill out the use case test grid (today's coverage is sparse).
+- Resolve the known cleanup items listed in `architecture.md` (sidebar duplication, segmented-pill picker extraction, the `AppButton`/`PillButton` overlap once forms are next touched).
 
-**Deliverable:** App running on iPhone, sharing all logic with the macOS version.
+**Deliverable for Phase 1:** a complete, usable macOS app — accounts, transactions, categories, budgets, assets, liabilities, rules, import/export — no server required.
 
 ---
 
-## Phase 3 — Cloud Sync & Backend
+## Phase 2 — iOS port
 
-*Goal: Data lives on all your devices, not just one.*
+Add an iOS target to the same Xcode project. Adapt navigation and touch targets. Share the service layer and database verbatim. Optional: Face ID, haptics, widgets.
 
-- **Option A (Apple path):** CloudKit integration, conflict resolution, iCloud backup
-- **Option B (cross-platform path):** Lightweight backend, PostgreSQL, REST/GraphQL sync API, offline queue
-
-**Deliverable:** Changes on Mac appear on iPhone and vice versa.
+**Deliverable:** Cedar on iPhone, sharing all logic with the Mac version.
 
 ---
 
-## Phase 4 — Agent Contract & AI Readiness
+## Phase 3 — Cloud sync
 
-*Goal: Expose the service layer so external actors (including AI) can drive the app.*
+Either CloudKit (Apple path: conflict resolution, iCloud backup) or a lightweight backend (cross-platform path: Postgres, sync API, offline queue). This is where the synchronous service-layer surface migrates to `async throws`.
 
-- Formalize the service layer as a typed command/query interface
-- Embed a local HTTP server or define an RPC/tool-call interface
-- Define the full action vocabulary (CreateTransaction, CategorizeTransaction, QueryTransactions, etc.)
-- Auth/permission model for external callers
-- Logging and audit trail for agent actions
-
-**Deliverable:** A documented, testable contract that any system — including an LLM — can talk to.
+**Deliverable:** changes on Mac appear on iPhone and vice versa.
 
 ---
 
-## Phase 5 — AI Integration
+## Phase 4 — Agent contract
 
-*Goal: Agents and automation that feel native.*
+Formalize the service layer as a typed command/query interface external callers can drive. Embed a local server or define an RPC/tool-call interface. Define the action vocabulary (CreateTransaction, CategorizeTransaction, QueryTransactions, …). Auth, permissioning, and an audit trail.
 
-- **5A — Receipt Processing:** Camera/photo picker, OCR (Apple Vision), LLM-based extraction with confidence scoring
-- **5B — Intent-Based Actions:** Natural language input → service layer commands, ambiguity handling
-- **5C — Proactive Insights:** Anomaly detection, budget forecasting, recurring transaction detection, rule suggestions
-- **5D — Agent API:** Expose Phase 4 contract to external LLM orchestration, webhook support
+**Deliverable:** a documented, testable contract that any system — including an LLM — can talk to.
 
-**Deliverable:** App can be driven by voice, text, photo, or external agent.
+---
+
+## Phase 5 — AI integration
+
+Receipt OCR (Vision + LLM extraction). Natural-language transaction entry. Anomaly detection, budget forecasting, recurring-transaction detection, rule suggestions. AI asset valuation (user provides metadata → AI estimates current value → user can always override). External agent orchestration via the Phase 4 contract.
+
+**Deliverable:** Cedar can be driven by voice, text, photo, or external agent — without compromising the editorial restraint of the visual layer.
