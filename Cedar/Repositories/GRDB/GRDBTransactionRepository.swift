@@ -92,6 +92,11 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
                     ).map { row -> String in row["transactionId"] }
                     request = request.filter(tagged.contains(Transaction.Columns.id))
                 }
+                // Default sort: most-recent date first, then most-recent insert
+                // for ties on the same date. List screens (Dashboard "Recent
+                // Activity", Transactions table) rely on this order.
+                request = request
+                    .order(Transaction.Columns.date.desc, Transaction.Columns.createdAt.desc)
                 return try request.fetchAll(dbConn)
             }
         } catch {
@@ -135,6 +140,18 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
         do {
             _ = try db.queue.write { dbConn in
                 try Transaction.filter(Transaction.Columns.id == id.uuidString).deleteAll(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func deleteAll(accountId: UUID) throws {
+        do {
+            _ = try db.queue.write { dbConn in
+                try Transaction
+                    .filter(Transaction.Columns.accountId == accountId.uuidString)
+                    .deleteAll(dbConn)
             }
         } catch {
             throw AppError.databaseError(error)

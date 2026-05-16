@@ -5,14 +5,24 @@ import SwiftUI
 // Layout (top to bottom):
 //   1. Aggregate value header (label + display balance + delta pill)
 //   2. Two-column chart row: net-worth line card (~60%) | Budget Health card (~40%)
-//   3. Recent Activity section: SectionHeader + TransactionRow list
+//   3. Top Categories card: vivid per-category tiles showing this month's leading spend
+//   4. Recent Activity section: SectionHeader + TransactionRow list
+//
+// Typography: card titles use `appHeadlineSm` at Cormorant Regular weight.
+// No `.fontWeight(.semibold)` overrides — see design-philosophy §3.
 
 struct DashboardView: View {
     @State private var viewModel: DashboardViewModel
+    @State private var selectedChartRange: ChartRange = .allTime
+    @State private var editingTransaction: Transaction?
+    @State private var pendingDelete: Transaction?
+    @State private var hoveredNetWorthPoint: NetWorthDataPoint? = nil
     private let topCardHeight: CGFloat = 430
+    var onNavigateToBudgets: (() -> Void)?
 
-    init(viewModel: DashboardViewModel) {
+    init(viewModel: DashboardViewModel, onNavigateToBudgets: (() -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onNavigateToBudgets = onNavigateToBudgets
     }
 
     var body: some View {
@@ -20,6 +30,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                 headerSection
                 chartsRow
+                topCategoriesSection
                 recentActivitySection
             }
             .frame(maxWidth: 1240, alignment: .leading)
@@ -28,6 +39,26 @@ struct DashboardView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
+            NewTransactionView(viewModel: viewModel.makeEditViewModel(for: txn))
+                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+        }
+        .alert(
+            "Delete this transaction?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { txn in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteTransaction(txn.id)
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { txn in
+            Text("\(txn.merchant) will be permanently removed.")
+        }
     }
 }
 
@@ -45,7 +76,13 @@ private extension DashboardView {
                     .font(.appDisplayLg)
                     .foregroundStyle(Color.appPrimary)
 
-                DeltaPill(label: viewModel.netWorthDelta, isPositive: viewModel.isDeltaPositive)
+                if !viewModel.netWorthDelta.isEmpty {
+                    DeltaPill(
+                        label: viewModel.netWorthDelta,
+                        context: "MTD",
+                        isPositive: viewModel.isDeltaPositive
+                    )
+                }
             }
         }
     }
@@ -69,14 +106,17 @@ private extension DashboardView {
     var spendingTrajectoryCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(alignment: .top) {
-                Text("Net Worth")
-                    .font(.appHeadlineSm)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color.appPrimary)
+                cardHeader(eyebrow: "Trajectory", title: "Net Worth")
+                Spacer()
+                trajectoryHoverReadout
             }
 
             if hasNetWorthData {
-                NetWorthLineChart(dataPoints: viewModel.netWorthHistory)
+                NetWorthLineChart(
+                    dataPoints: filteredNetWorthHistory,
+                    xDomain: selectedRangeDomain,
+                    onHover: { hoveredNetWorthPoint = $0 }
+                )
                     .frame(height: 280)
             } else {
                 EmptyDashboardChart()
@@ -90,37 +130,91 @@ private extension DashboardView {
         .padding(AppSpacing.lg)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        .onChange(of: filteredNetWorthHistory.count) { _, _ in
+            // Range switch resets the hover so a stale point can't linger.
+            hoveredNetWorthPoint = nil
+        }
+    }
+
+    /// Card-header readout shown on the right of the Net Worth title.
+    /// • Hovering: amount in serif + date in label.
+    /// • Idle: range-delta caption (% change across selected granularity) plus
+    ///   a "Since …" line when the requested range exceeds available data.
+    @ViewBuilder
+    var trajectoryHoverReadout: some View {
+        if let point = hoveredNetWorthPoint {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(formattedAmount(point.amount))
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appPrimary)
+                    .monospacedDigit()
+                Text(point.date.formatted(.dateTime.month(.abbreviated).day().year()))
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.9))
+            }
+            .transition(.opacity)
+        } else {
+            VStack(alignment: .trailing, spacing: 2) {
+                if let delta = rangeDelta {
+                    HStack(spacing: 4) {
+                        Image(systemName: delta.isPositive ? "arrow.up.right" : "arrow.down.right")
+                            .font(.system(size: 9, weight: .semibold))
+                        Text(delta.label)
+                            .appLabelStyle()
+                            .monospacedDigit()
+                        Text("·")
+                            .appLabelStyle()
+                            .opacity(0.5)
+                        Text(rangeContextLabel)
+                            .appLabelStyle()
+                    }
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+                if let caption = trackingSinceCaption {
+                    Text(caption)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
+                }
+            }
+        }
+    }
+
+    private func formattedAmount(_ value: Double) -> String {
+        value.formatted(.currency(code: "USD").precision(.fractionLength(0)))
     }
 
     // ── Budget Health card ────────────────────────────────────────────────
 
     var budgetHealthCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            Text("Budget Health")
-                .font(.appHeadlineSm)
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.appPrimary)
+            HStack(alignment: .top) {
+                cardHeader(eyebrow: "This Month", title: "Budget Health")
+                Spacer()
+                if viewModel.hasBudgets {
+                    Text(viewModel.totalBudgetCaption)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .monospacedDigit()
+                }
+            }
 
             BudgetHealthRings(
-                slices: viewModel.categorySlices,
-                centerLabel: viewModel.totalSpendFormatted,
-                size: 230
+                slices: viewModel.budgetUtilizationSlices,
+                centerLabel: viewModel.hasBudgets ? viewModel.overallUtilizationFormatted : "0%",
+                size: 230,
+                mode: .utilization,
+                centerSubLabel: viewModel.hasBudgets ? "USED" : nil
             )
             .frame(maxWidth: .infinity, alignment: .center)
 
             Spacer(minLength: AppSpacing.sm)
 
-            if viewModel.categorySlices.isEmpty {
-                Text("No active budgets found.")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.86))
-                Text("+ Set budget")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.82))
+            if !viewModel.hasBudgets {
+                budgetHealthEmptyState
             } else {
                 VStack(spacing: AppSpacing.sm) {
-                    ForEach(viewModel.categorySlices) { slice in
-                        categoryRow(slice: slice)
+                    ForEach(viewModel.topBudgetRows) { row in
+                        budgetUtilizationRow(row)
                     }
                 }
             }
@@ -131,17 +225,43 @@ private extension DashboardView {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 
-    func categoryRow(slice: TreeRingSlice) -> some View {
-        let total = viewModel.categorySlices.reduce(0) { $0 + $1.value }
-        let pct = total > 0 ? Int((slice.value / total) * 100) : 0
-        return HStack(spacing: AppSpacing.sm) {
-            Text(slice.label)
+    /// Shown when no budgets exist. A single outlined pill in the same
+    /// vocabulary as the Budgets tab's empty state — replaces the older
+    /// instructional copy ("Set monthly limits from the Budgets tab.")
+    /// with a direct affordance that takes the user there.
+    /// Centered horizontally so it sits on the same vertical axis as the
+    /// rings above; left-aligned would orphan the CTA off the card's
+    /// gravitational anchor.
+    var budgetHealthEmptyState: some View {
+        PillButton(
+            icon: nil,
+            label: "Set budget",
+            style: .secondary
+        ) {
+            onNavigateToBudgets?()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    func budgetUtilizationRow(_ row: BudgetUtilizationRow) -> some View {
+        HStack(spacing: AppSpacing.sm) {
+            Circle()
+                .fill(row.color)
+                .frame(width: 8, height: 8)
+            Text(row.name)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
-            Spacer()
-            Text("\(pct)%")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
+                .lineLimit(1)
+            Spacer(minLength: AppSpacing.xs)
+            Text("\(row.spentFormatted) / \(row.budgetedFormatted)")
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .monospacedDigit()
+            Text("\(row.utilizationPercent)%")
+                .appLabelStyle()
+                .foregroundStyle(row.isOverBudget ? Color.appError : Color.appOnSurfaceVariant)
+                .monospacedDigit()
+                .frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, AppSpacing.sm)
@@ -151,7 +271,9 @@ private extension DashboardView {
 
     var dashboardQuickActionsBar: some View {
         HStack(spacing: 0) {
-            quickActionButton(icon: "calendar", label: "Quarterly View")
+            ForEach(ChartRange.allCases) { range in
+                quickActionButton(range: range)
+            }
         }
         .padding(.vertical, AppSpacing.sm)
         .padding(.horizontal, AppSpacing.md)
@@ -160,22 +282,127 @@ private extension DashboardView {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    func quickActionButton(icon: String, label: String) -> some View {
-        Button(action: {}) {
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: icon)
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-                Text(label)
-                    .appLabelStyle()
-            }
-            .foregroundStyle(Color.appPrimary)
-            .padding(.horizontal, AppSpacing.sm)
-            .padding(.vertical, AppSpacing.xs)
+    /// Endpoint-to-endpoint % change across the currently filtered window.
+    /// Nil when there's nothing to compare against — single-point ranges or a
+    /// zero baseline (avoids divide-by-zero, e.g., bankruptcy edge case).
+    var rangeDelta: (label: String, isPositive: Bool)? {
+        let pts = filteredNetWorthHistory.sorted { $0.date < $1.date }
+        guard let first = pts.first, let last = pts.last, pts.count >= 2 else {
+            return nil
         }
-        .buttonStyle(.plain)
+        guard abs(first.amount) > 0.005 else { return nil }
+        let pct = (last.amount - first.amount) / abs(first.amount) * 100
+        let sign = pct >= 0 ? "+" : ""
+        return ("\(sign)\(String(format: "%.1f", pct))%", pct >= 0)
     }
 
+    var rangeContextLabel: String { selectedChartRange.contextLabel }
+
+    func quickActionButton(range: ChartRange) -> some View {
+        let isSelected = selectedChartRange == range
+        return Button {
+            selectedChartRange = range
+        } label: {
+            Text(range.label)
+                .appLabelStyle()
+                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appPrimary)
+                .padding(.horizontal, AppSpacing.sm)
+                .padding(.vertical, AppSpacing.xs)
+                .background(
+                    RoundedRectangle(cornerRadius: AppRadius.full)
+                        .fill(isSelected ? Color.appPrimary : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+        .contentShape(Rectangle())
+    }
+
+    /// Daily snapshots clamped to the requested range. The lower bound is the
+    /// later of (range floor, data start) — we never invent zero days before
+    /// the ledger actually began.
+    var filteredNetWorthHistory: [NetWorthDataPoint] {
+        let domain = selectedRangeDomain
+        return viewModel.netWorthHistory.filter { domain.contains($0.date) }
+    }
+
+    /// Domain for the chart's x-scale. Clamps the requested range to actual
+    /// data — both ends.
+    var selectedRangeDomain: ClosedRange<Date> {
+        let now = Date()
+        let sorted = viewModel.netWorthHistory.sorted { $0.date < $1.date }
+        guard let dataStart = sorted.first?.date else {
+            return now...now
+        }
+        let rangeFloor = selectedChartRange.lowerBoundDate(from: now) ?? dataStart
+        let lower = max(rangeFloor, dataStart)
+        let upper = max(sorted.last?.date ?? now, lower)
+        // Guard against lower > upper if clock skew makes the math invalid.
+        return lower <= upper ? lower...upper : upper...upper
+    }
+
+    /// Shown when the requested range would extend before the user's data —
+    /// reassures them the timeline is honest, not broken.
+    var trackingSinceCaption: String? {
+        guard let dataStart = viewModel.dataStartDate else { return nil }
+        let now = Date()
+        let rangeFloor = selectedChartRange.lowerBoundDate(from: now)
+        guard let rangeFloor, rangeFloor < dataStart else { return nil }
+        return "Since \(dataStart.formatted(.dateTime.month(.abbreviated).day().year()))"
+    }
+}
+
+private extension DashboardView {
+    /// Chart is renderable as soon as we have at least two snapshots — one
+    /// point would render as a dot, not a line, which reads as broken.
+    var hasNetWorthData: Bool {
+        filteredNetWorthHistory.count >= 2
+    }
+}
+
+// MARK: - Card headers
+// Shared eyebrow + serif title block for dashboard cards & sections. Keeps
+// hierarchy consistent: short uppercase Label sits above a Cormorant Headline.
+
+private extension DashboardView {
+    func cardHeader(eyebrow: String, title: String) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Text(eyebrow)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            Text(title)
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appPrimary)
+        }
+    }
+
+    func sectionHeader(eyebrow: String, title: String) -> some View {
+        cardHeader(eyebrow: eyebrow, title: title)
+    }
+}
+
+// MARK: - Top Categories section
+// Full-width card under the chart row. Five vivid tiles surface the leading
+// spend categories so the dashboard reads at a glance.
+
+private extension DashboardView {
+    var topCategoriesSection: some View {
+        CategoryDistributionPanel(
+            eyebrow: "Where Money Goes",
+            title: "Top Categories",
+            items: viewModel.topCategories,
+            totalLabel: "Tracked Total",
+            totalFormatted: topCategoriesTotalFormatted,
+            emptyMessage: "Categorize a few transactions to surface your leading spend.",
+            legendColumns: 2
+        )
+    }
+
+    /// Sum of the currently-surfaced top categories. Labeled "Tracked Total" so
+    /// it's not confused with the dashboard's headline net worth.
+    var topCategoriesTotalFormatted: String {
+        let total = viewModel.topCategories.reduce(0.0) { $0 + $1.amount }
+        return total.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+    }
 }
 
 // MARK: - Recent Activity section
@@ -183,10 +410,7 @@ private extension DashboardView {
 private extension DashboardView {
     var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Recent Activity")
-                .font(.appHeadlineSm)
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.appPrimary)
+            sectionHeader(eyebrow: "Ledger", title: "Recent Activity")
 
             if viewModel.recentTransactions.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -203,7 +427,9 @@ private extension DashboardView {
                             transaction: txn,
                             categoryName: category?.name,
                             categoryIcon: category?.icon,
-                            categoryColor: category?.color
+                            categoryColor: category?.color,
+                            onEdit: { editingTransaction = txn },
+                            onDelete: { pendingDelete = txn }
                         )
                         .padding(.horizontal, AppSpacing.md)
                         .background(Color.appSurfaceContainerLowest)
@@ -212,31 +438,6 @@ private extension DashboardView {
                 }
             }
         }
-    }
-}
-
-// MARK: - DeltaPill
-
-private struct DeltaPill: View {
-    let label: String
-    let isPositive: Bool
-
-    var body: some View {
-        Text(label)
-            .appLabelStyle()
-            .foregroundStyle(isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
-            .padding(.horizontal, AppSpacing.sm)
-            .padding(.vertical, 4)
-            .background(
-                isPositive ? Color.appPrimaryFixed : Color.appSecondaryContainer
-            )
-            .clipShape(Capsule())
-    }
-}
-
-private extension DashboardView {
-    var hasNetWorthData: Bool {
-        viewModel.netWorthHistory.contains { $0.amount > 0 }
     }
 }
 

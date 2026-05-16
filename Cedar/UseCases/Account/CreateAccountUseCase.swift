@@ -30,7 +30,7 @@ struct CreateAccountUseCase {
             name: input.name,
             type: input.type,
             currency: input.currency.uppercased(),
-            balance: input.openingBalance
+            openingBalance: input.openingBalance
         )
 
         try accounts.save(account)

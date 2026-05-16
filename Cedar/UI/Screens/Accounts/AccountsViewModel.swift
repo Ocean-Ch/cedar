@@ -1,5 +1,48 @@
 import SwiftUI
 
+// MARK: - AccountGroup
+// Editorial grouping for the Accounts screen. Type-based sections give the
+// page rhythm and frame each account in its role (cash you can spend, debt
+// you owe, capital you've placed). Order is fixed top→bottom.
+
+enum AccountGroup: String, CaseIterable, Identifiable {
+    case cash, credit, investments
+
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .cash:        "Cash"
+        case .credit:      "Credit"
+        case .investments: "Investments"
+        }
+    }
+
+    /// Maps an `AccountType` to its display group. Chequing / savings / cash
+    /// all share the "Cash" rhythm because the user interacts with them the
+    /// same way day-to-day.
+    static func group(for type: AccountType) -> AccountGroup {
+        switch type {
+        case .chequing, .savings, .cash: .cash
+        case .credit:                    .credit
+        case .investment:                .investments
+        }
+    }
+}
+
+// MARK: - AccountPeriodStats
+// Per-account stats scoped to the currently selected `ChartRange`. The view
+// model recomputes these as a unit whenever the range changes so the cards
+// can read everything from one source.
+
+struct AccountPeriodStats {
+    var sparkline: [Double]
+    var inflow: Decimal
+    var outflow: Decimal
+    /// Endpoint-to-endpoint % change across the window — nil when the start
+    /// balance is zero (no meaningful denominator).
+    var percentChange: Double?
+}
+
 // MARK: - AccountsViewModel
 
 @Observable
@@ -10,31 +53,103 @@ final class AccountsViewModel {
     var accounts: [Account] = []
     var transfers: [Transaction] = []
     var accountMap: [UUID: Account] = [:]
+    var balanceMap: [UUID: Decimal] = [:]
+    var transactionCountMap: [UUID: Int] = [:]
+    /// Per-account stats for the selected range — sparkline, inflow,
+    /// outflow, percent change. Recomputed on range change.
+    var periodStatsMap: [UUID: AccountPeriodStats] = [:]
+    /// Currently selected granularity for cards. Composition strip ignores
+    /// this — the balance sheet is always a "now" snapshot.
+    var selectedRange: ChartRange = .oneMonth {
+        didSet { recomputePeriodStats() }
+    }
+    /// Optional group filter — `nil` shows every group, otherwise only the
+    /// matching group's cards are rendered. Composition strip ignores this
+    /// too (always shows the global balance sheet).
+    var selectedGroupFilter: AccountGroup? = nil
     var isLoading = false
     var errorMessage: String? = nil
 
-    var hasAccounts: Bool {
-        !accounts.isEmpty
+    /// Sum of every positive live balance. Sign-based — an overdrawn chequing
+    /// account counts toward liabilities, not assets, regardless of type.
+    var assetsTotal: Decimal = 0
+    /// Sum of `|balance|` across accounts whose live balance is negative.
+    var liabilitiesTotal: Decimal = 0
+    /// Display currency for the composition strip. We pick the most common
+    /// currency across the user's accounts and use that — Cedar is single
+    /// currency in practice today, so this just resolves the empty case
+    /// gracefully.
+    var primaryCurrency: String = "USD"
+
+    var hasAccounts: Bool { !accounts.isEmpty }
+
+    /// Accounts bucketed by `AccountGroup` in display order. Empty groups are
+    /// omitted so the page never renders a header with nothing under it.
+    /// Honours `selectedGroupFilter` — when set, only the matching group
+    /// surfaces.
+    var groupedAccounts: [(group: AccountGroup, accounts: [Account])] {
+        let visibleGroups: [AccountGroup]
+        if let only = selectedGroupFilter {
+            visibleGroups = [only]
+        } else {
+            visibleGroups = AccountGroup.allCases
+        }
+        return visibleGroups.compactMap { group in
+            let items = accounts.filter { AccountGroup.group(for: $0.type) == group }
+            return items.isEmpty ? nil : (group, items)
+        }
     }
+
+    /// True when the user has narrowed the view to a single group — the view
+    /// uses this to suppress the in-page group heading (the active filter
+    /// pill already announces what's on screen).
+    var isFiltered: Bool { selectedGroupFilter != nil }
+
+    /// Bucketed transactions, kept in memory so range changes only need to
+    /// recompute period stats — no new fetches.
+    private var transactionsByAccount: [UUID: [Transaction]] = [:]
 
     // MARK: - Use Cases
 
     private let getAccountsUseCase: GetAccountsUseCase
+    private let getAccountBalanceUseCase: GetAccountBalanceUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let updateAccountUseCase: UpdateAccountUseCase
+    private let deleteAccountUseCase: DeleteAccountUseCase
+
+    /// Soft cap on sparkline samples so a 5-year window doesn't render 1,800
+    /// micro-points. The card's sparkline frame is ~150pt wide; ~60 samples
+    /// keep the silhouette smooth without over-detailing.
+    private let maxSparklineSamples = 60
 
     // MARK: - Init
 
     init(container: DependencyContainer) {
         self.getAccountsUseCase = container.getAccounts
+        self.getAccountBalanceUseCase = container.getAccountBalance
         self.getTransactionsUseCase = container.getTransactions
         self.updateAccountUseCase = container.updateAccount
+        self.deleteAccountUseCase = container.deleteAccount
     }
 
-    // MARK: - Edit support
+    // MARK: - Edit / Delete
 
     func makeEditViewModel(for account: Account) -> EditAccountViewModel {
-        EditAccountViewModel(account: account, updateAccountUseCase: updateAccountUseCase)
+        EditAccountViewModel(
+            account: account,
+            liveBalance: balanceMap[account.id] ?? account.openingBalance,
+            updateAccountUseCase: updateAccountUseCase
+        )
+    }
+
+    @MainActor
+    func deleteAccount(_ id: UUID) {
+        do {
+            try deleteAccountUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Load
@@ -45,7 +160,7 @@ final class AccountsViewModel {
         errorMessage = nil
         do {
             try loadAccounts()
-            try loadTransfers()
+            try loadTransactionsAndBalances()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -60,10 +175,187 @@ final class AccountsViewModel {
         accountMap = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
     }
 
+    /// Loads transactions, live balances, and composition totals. Per-period
+    /// stats are then derived from the cached transaction bucket so changing
+    /// the range later doesn't refetch anything.
     @MainActor
-    private func loadTransfers() throws {
+    private func loadTransactionsAndBalances() throws {
         let all = try getTransactionsUseCase.execute(filter: TransactionFilter())
         transfers = all.filter { $0.transferPairId != nil }
+        transactionCountMap = all.reduce(into: [UUID: Int]()) { counts, tx in
+            counts[tx.accountId, default: 0] += 1
+        }
+        balanceMap = try getAccountBalanceUseCase.executeAll()
+        transactionsByAccount = Dictionary(grouping: all, by: { $0.accountId })
+
+        recomputeComposition()
+        recomputePeriodStats()
+    }
+
+    /// Sign-based asset/liability split. Resolved at load time so the
+    /// composition strip can render synchronously from cached state.
+    private func recomputeComposition() {
+        var assets = Decimal.zero
+        var liabilities = Decimal.zero
+        for account in accounts {
+            let balance = balanceMap[account.id] ?? account.openingBalance
+            if balance > 0 {
+                assets += balance
+            } else if balance < 0 {
+                liabilities += -balance
+            }
+        }
+        assetsTotal = assets
+        liabilitiesTotal = liabilities
+        primaryCurrency = mostCommonCurrency()
+    }
+
+    private func mostCommonCurrency() -> String {
+        let counts = accounts.reduce(into: [String: Int]()) { $0[$1.currency, default: 0] += 1 }
+        return counts.max(by: { $0.value < $1.value })?.key ?? "USD"
+    }
+
+    /// Rebuild every per-account stat block from the cached transaction
+    /// bucket. Called on initial load and whenever `selectedRange` changes.
+    private func recomputePeriodStats() {
+        let now = Date()
+        let windowStart = effectiveStartDate(for: selectedRange, referenceDate: now)
+        periodStatsMap = accounts.reduce(into: [UUID: AccountPeriodStats]()) { dict, account in
+            let live = balanceMap[account.id] ?? account.openingBalance
+            let txs = transactionsByAccount[account.id] ?? []
+            dict[account.id] = makePeriodStats(
+                account: account,
+                liveBalance: live,
+                transactions: txs,
+                windowStart: windowStart,
+                referenceDate: now
+            )
+        }
+    }
+
+    /// Resolves the effective start date of the window. For `.allTime` we
+    /// clamp to the earliest transaction across the whole ledger so the
+    /// sparkline shows real history, not invented zeros before the first
+    /// entry. Falls back to "now" if there's truly nothing.
+    private func effectiveStartDate(for range: ChartRange, referenceDate: Date) -> Date {
+        if let floor = range.lowerBoundDate(from: referenceDate) {
+            return floor
+        }
+        let earliest = transactionsByAccount.values
+            .flatMap { $0 }
+            .map(\.date)
+            .min()
+        return earliest ?? referenceDate
+    }
+
+    /// Build the sparkline + inflow/outflow + percent change for a single
+    /// account inside `[windowStart, referenceDate]`. Sparkline samples are
+    /// taken at evenly spaced end-of-day cutoffs; balance at each cutoff is
+    /// the live balance minus transactions that landed after that cutoff.
+    private func makePeriodStats(
+        account: Account,
+        liveBalance: Decimal,
+        transactions: [Transaction],
+        windowStart: Date,
+        referenceDate: Date
+    ) -> AccountPeriodStats {
+        let inWindow = transactions.filter { $0.date >= windowStart && $0.date <= referenceDate }
+
+        // Inflow / outflow over the window. Signed: deposits are positive
+        // amounts; expenses are absolute value of negatives.
+        var inflow = Decimal.zero
+        var outflow = Decimal.zero
+        for tx in inWindow {
+            if tx.amount > 0 { inflow += tx.amount }
+            else if tx.amount < 0 { outflow += -tx.amount }
+        }
+
+        // Balance at start of window = live - (sum of transactions in window).
+        let netInWindow = inWindow.reduce(Decimal.zero) { $0 + $1.amount }
+        let startBalance = liveBalance - netInWindow
+
+        // Percent change endpoint-to-endpoint. Guard against zero-denominator
+        // edge cases (brand-new account, exactly-zero opening balance).
+        let percentChange: Double?
+        if startBalance == 0 {
+            percentChange = nil
+        } else {
+            let startD = NSDecimalNumber(decimal: startBalance).doubleValue
+            let liveD = NSDecimalNumber(decimal: liveBalance).doubleValue
+            let pct = (liveD - startD) / abs(startD) * 100
+            percentChange = pct.isFinite ? pct : nil
+        }
+
+        let sparkline = makeSparkline(
+            liveBalance: liveBalance,
+            transactions: transactions,
+            from: windowStart,
+            to: referenceDate
+        )
+
+        return AccountPeriodStats(
+            sparkline: sparkline,
+            inflow: inflow,
+            outflow: outflow,
+            percentChange: percentChange
+        )
+    }
+
+    /// Evenly sample `[windowStart, referenceDate]` and compute the balance
+    /// at each sample by reversing the ledger: live − sum(transactions after
+    /// the sample point). Capped at `maxSparklineSamples` so 5-year windows
+    /// stay smooth without over-rendering.
+    private func makeSparkline(
+        liveBalance: Decimal,
+        transactions: [Transaction],
+        from start: Date,
+        to end: Date
+    ) -> [Double] {
+        let totalSeconds = end.timeIntervalSince(start)
+        guard totalSeconds > 0 else { return [NSDecimalNumber(decimal: liveBalance).doubleValue] }
+
+        let sampleCount = min(maxSparklineSamples, max(2, Int(totalSeconds / 86_400) + 1))
+        let step = totalSeconds / Double(sampleCount - 1)
+
+        return (0..<sampleCount).map { i in
+            let t = start.addingTimeInterval(step * Double(i))
+            // Transactions strictly after this sample point are the ones we
+            // must subtract from the live balance to get the balance as of t.
+            let afterT = transactions
+                .filter { $0.date > t }
+                .reduce(Decimal.zero) { $0 + $1.amount }
+            return NSDecimalNumber(decimal: liveBalance - afterT).doubleValue
+        }
+    }
+
+    // MARK: - Formatting helpers
+
+    /// Pre-formatted in/out / delta strings for the card. Returning a tuple
+    /// keeps formatting logic out of the view and uses each account's own
+    /// currency so multi-currency setups render correctly per row.
+    func display(for account: Account) -> (
+        inflow: String?,
+        outflow: String?,
+        delta: (label: String, isPositive: Bool)?
+    ) {
+        guard let stats = periodStatsMap[account.id] else { return (nil, nil, nil) }
+        // Always return formatted values (even $0) so every card renders the
+        // flow row and keeps a consistent height across the grid.
+        let inflow = formatCurrency(stats.inflow, code: account.currency)
+        let outflow = formatCurrency(stats.outflow, code: account.currency)
+        let delta: (String, Bool)?
+        if let pct = stats.percentChange {
+            let sign = pct >= 0 ? "+" : ""
+            delta = ("\(sign)\(String(format: "%.1f", pct))%", pct >= 0)
+        } else {
+            delta = nil
+        }
+        return (inflow, outflow, delta)
+    }
+
+    private func formatCurrency(_ value: Decimal, code: String) -> String {
+        NSDecimalNumber(decimal: value).doubleValue
+            .formatted(.currency(code: code).precision(.fractionLength(0)))
     }
 
     // MARK: - Relative timestamp
@@ -93,11 +385,30 @@ extension AccountsViewModel {
         let acctId1 = UUID()
         let acctId2 = UUID()
         vm.accounts = [
-            Account(id: acctId0, createdAt: now, name: "Premier Checking",   type: .chequing,   currency: "USD", balance: 42850),
-            Account(id: acctId1, createdAt: now, name: "High-Yield Reserve",  type: .savings,    currency: "USD", balance: 215400),
-            Account(id: acctId2, createdAt: now, name: "Capital Brokerage",   type: .investment, currency: "USD", balance: 1026252),
+            Account(id: acctId0, createdAt: now, name: "Premier Checking",   type: .chequing,   currency: "USD", openingBalance: 42850),
+            Account(id: acctId1, createdAt: now, name: "High-Yield Reserve",  type: .savings,    currency: "USD", openingBalance: 215400),
+            Account(id: acctId2, createdAt: now, name: "Capital Brokerage",   type: .investment, currency: "USD", openingBalance: 1026252),
         ]
         vm.accountMap = Dictionary(uniqueKeysWithValues: vm.accounts.map { ($0.id, $0) })
+        vm.balanceMap = Dictionary(uniqueKeysWithValues: vm.accounts.map { ($0.id, $0.openingBalance) })
+        vm.transactionCountMap = [acctId0: 14, acctId1: 3, acctId2: 27]
+        vm.assetsTotal = 42850 + 215400 + 1026252
+        vm.liabilitiesTotal = 0
+        vm.primaryCurrency = "USD"
+        vm.periodStatsMap = [
+            acctId0: AccountPeriodStats(
+                sparkline: [42_000, 42_200, 42_100, 42_400, 42_600, 42_500, 42_850],
+                inflow: 5_400, outflow: 4_550, percentChange: 2.0
+            ),
+            acctId1: AccountPeriodStats(
+                sparkline: [214_900, 215_000, 215_100, 215_200, 215_300, 215_400, 215_400],
+                inflow: 500, outflow: 0, percentChange: 0.2
+            ),
+            acctId2: AccountPeriodStats(
+                sparkline: [1_010_000, 1_014_500, 1_018_000, 1_021_300, 1_023_100, 1_025_000, 1_026_252],
+                inflow: 16_252, outflow: 0, percentChange: 1.6
+            ),
+        ]
 
         let pairId = UUID()
         let calendar = Calendar.current

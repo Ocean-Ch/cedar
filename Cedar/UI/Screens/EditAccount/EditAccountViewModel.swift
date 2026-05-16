@@ -34,12 +34,16 @@ final class EditAccountViewModel {
 
     // MARK: - Init
 
-    init(account: Account, updateAccountUseCase: UpdateAccountUseCase) {
+    init(
+        account: Account,
+        liveBalance: Decimal,
+        updateAccountUseCase: UpdateAccountUseCase
+    ) {
         self.accountId = account.id
         self.name = account.name
         self.selectedType = account.type
         self.selectedCurrency = account.currency
-        self.currentBalance = account.balance
+        self.currentBalance = liveBalance
         self.updateAccountUseCase = updateAccountUseCase
     }
 

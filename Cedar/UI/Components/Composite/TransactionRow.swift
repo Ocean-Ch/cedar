@@ -4,7 +4,9 @@ import SwiftUI
 // Displays a single transaction in list contexts (Dashboard, Transactions, Accounts screens).
 // Layout: [icon badge] [description + meta] [date] [amount]
 // Amount: primary color for income (+), onSurface for expenses.
-// No divider — rows are separated by AppSpacing.sm gap in the parent list.
+// When onEdit/onDelete are wired, hover reveals edit/delete icons on the trailing
+// edge (see HoverRevealActions). No divider — rows are separated by
+// AppSpacing.sm gap in the parent list.
 
 struct TransactionRow: View {
     let transaction: Transaction
@@ -17,6 +19,11 @@ struct TransactionRow: View {
 
     // Optional: show relative timestamp instead of plain date (e.g. "Today, 10:42 AM")
     var relativeTimestamp: String? = nil
+
+    // Optional row actions. When either is non-nil, hover reveals icon controls
+    // on the trailing edge.
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
 
     private var isIncome: Bool {
         transaction.amount > 0
@@ -38,12 +45,22 @@ struct TransactionRow: View {
         return Color.appSurfaceContainerHigh
     }
 
+    /// Frequency word ("Weekly", "Monthly", …) parsed from the stored rule, or
+    /// just "Recurring" if the row is flagged but the rule didn't round-trip
+    /// (defensive — shouldn't happen since the use cases require both).
+    private var recurrenceLabel: String? {
+        guard transaction.isRecurring else { return nil }
+        if let rule = transaction.recurrenceRule,
+           let parsed = RecurrenceRule.decode(rule) {
+            return parsed.frequency.label
+        }
+        return "Recurring"
+    }
+
     var body: some View {
         HStack(spacing: AppSpacing.md) {
-            // Category icon badge
             iconBadge
 
-            // Description + secondary meta
             VStack(alignment: .leading, spacing: 2) {
                 Text(transaction.merchant)
                     .font(.appBody)
@@ -68,42 +85,74 @@ struct TransactionRow: View {
                             .foregroundStyle(Color.appOnSurfaceVariant)
                             .lineLimit(1)
                     }
+                    if let recurrence = recurrenceLabel {
+                        if categoryName != nil || accountName != nil {
+                            Text("·")
+                                .font(.appBody)
+                                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
+                        }
+                        recurrenceBadge(label: recurrence)
+                    }
                 }
             }
 
-            Spacer()
+            Spacer(minLength: 0)
 
-            // Date
             Text(formattedDate)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            // Amount
             Text(formattedAmount)
                 .font(.appBody)
                 .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
                 .frame(minWidth: 110, alignment: .trailing)
         }
         .padding(.vertical, AppSpacing.sm)
+        .hoverActions(
+            alignment: .trailing,
+            onEdit: onEdit,
+            onDelete: onDelete,
+            editLabel: "Edit transaction",
+            deleteLabel: "Delete transaction"
+        )
+        .hoverActionContext()
+    }
+
+    /// Inline glyph + label in the meta row. Capsule outline keeps it distinct
+    /// from the surrounding category/account text without competing visually.
+    private func recurrenceBadge(label: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.triangle.2.circlepath")
+                .font(.system(size: 9, weight: .regular))
+            Text(label)
+                .appLabelStyle()
+        }
+        .foregroundStyle(Color.appOnSurfaceVariant)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1)
+        .overlay {
+            Capsule()
+                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
+        }
     }
 
     private var iconBadge: some View {
-        ZStack {
+        // Uncategorized → neutral tag glyph in a muted surface circle.
+        // Categorized → category icon in the category's own colour.
+        let hasCategory = categoryIcon != nil
+        let symbol = categoryIcon ?? "tag"
+        let tint = hasCategory ? iconColor : Color.appOnSurfaceVariant
+        let bg = hasCategory ? iconColor.opacity(0.15) : Color.appSurfaceContainerHigh
+
+        return ZStack {
             Circle()
-                .fill(iconColor.opacity(0.15))
+                .fill(bg)
                 .frame(width: 36, height: 36)
 
-            if let sym = categoryIcon {
-                Image(systemName: sym)
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-                    .foregroundStyle(iconColor)
-            } else {
-                Text(String(transaction.merchant.prefix(1)))
-                    .font(.appLabel)
-                    .tracking(0.55)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-            }
+            Image(systemName: symbol)
+                .imageScale(.small)
+                .fontWeight(.thin)
+                .foregroundStyle(tint)
         }
     }
 }
@@ -130,7 +179,7 @@ struct TransactionRow: View {
             Transaction(id: UUID(), createdAt: .now, accountId: UUID(), amount: 3204.00,
                         date: Date(timeIntervalSinceNow: -86400), merchant: "Dividend Payment: CEDR",
                         note: nil, categoryId: nil, receiptImagePath: nil,
-                        isRecurring: true, recurrenceRule: nil, transferPairId: nil, isPending: false),
+                        isRecurring: true, recurrenceRule: "FREQ=MONTHLY", transferPairId: nil, isPending: false),
             "Investment", "building.columns", "#1f3025", "Brokerage"
         ),
     ]
@@ -143,7 +192,9 @@ struct TransactionRow: View {
                 categoryName: cat,
                 categoryIcon: icon,
                 categoryColor: color,
-                accountName: acc
+                accountName: acc,
+                onEdit: {},
+                onDelete: {}
             )
             .padding(.horizontal, AppSpacing.xl)
         }

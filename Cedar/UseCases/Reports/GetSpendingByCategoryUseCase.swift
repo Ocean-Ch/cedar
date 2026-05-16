@@ -12,6 +12,10 @@ struct GetSpendingByCategoryUseCase {
     struct Input {
         var interval: DateInterval
         var includeSubcategories: Bool
+        /// Which side of the ledger to aggregate. `.expense` → negative amounts,
+        /// `.income` → positive amounts. Defaults to `.expense` to preserve
+        /// every pre-existing call site's contract.
+        var kind: CategoryKind = .expense
     }
 
     private let transactions: TransactionRepositoryProtocol
@@ -24,10 +28,16 @@ struct GetSpendingByCategoryUseCase {
 
     func execute(_ input: Input) throws -> [CategorySpending] {
         let allTransactions = try transactions.fetchAll(filter: TransactionFilter(interval: input.interval))
-        let expenses = allTransactions.filter { $0.amount < 0 && $0.transferPairId == nil }
+        let filtered: [Transaction]
+        switch input.kind {
+        case .expense:
+            filtered = allTransactions.filter { $0.amount < 0 && $0.transferPairId == nil }
+        case .income:
+            filtered = allTransactions.filter { $0.amount > 0 && $0.transferPairId == nil }
+        }
 
         var totals: [UUID: Decimal] = [:]
-        for t in expenses {
+        for t in filtered {
             guard let categoryId = t.categoryId else { continue }
             totals[categoryId, default: 0] += abs(t.amount)
         }
@@ -39,6 +49,10 @@ struct GetSpendingByCategoryUseCase {
         for (categoryId, amount) in totals {
             guard let category = try categories.fetch(id: categoryId) else { continue }
             if !input.includeSubcategories && category.parentCategoryId != nil { continue }
+            // Drop rows whose category kind doesn't match the requested kind —
+            // protects against income posted under an expense category (or vice
+            // versa) showing up in the wrong distribution.
+            if category.kind != input.kind { continue }
             let percent = grandTotal > 0 ? amount / grandTotal : 0
             results.append(CategorySpending(category: category, amount: amount, percentOfTotal: percent))
         }

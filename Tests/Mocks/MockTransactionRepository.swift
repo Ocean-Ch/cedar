@@ -45,6 +45,12 @@ class MockTransactionRepository: TransactionRepositoryProtocol {
         saved.removeAll { $0.id == id }
     }
 
+    func deleteAll(accountId: UUID) throws {
+        let removed = saved.filter { $0.accountId == accountId }
+        deleted.append(contentsOf: removed.map(\.id))
+        saved.removeAll { $0.accountId == accountId }
+    }
+
     func sumSpending(categoryId: UUID, interval: DateInterval) throws -> Decimal {
         saved
             .filter { $0.categoryId == categoryId && interval.contains($0.date) && $0.amount < 0 }

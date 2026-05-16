@@ -15,17 +15,20 @@ struct CategorySpendSummary {
 // MARK: - CategoryCard
 // Shows category icon, name, budget amount, spent amount, a BudgetProgressBar,
 // and a "X% utilized / $Y left" footer. Overspent variant shows OVERSPENT badge.
-// Last-in-grid add-new variant: dashed border, centered +.
+// When onEdit/onDelete are wired, hover reveals action icons in the top-right;
+// any existing top-right content (e.g. OVERSPENT badge) nudges left to make
+// room. See HoverRevealActions.
 
 struct CategoryCard: View {
     let category: Category
     let summary: CategorySpendSummary
 
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
+
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            // Header row: icon + name + overspent badge
             HStack(alignment: .top) {
-                // Icon badge
                 ZStack {
                     RoundedRectangle(cornerRadius: AppRadius.lg)
                         .fill(Color.from(categoryColor: category.color).opacity(0.15))
@@ -48,14 +51,19 @@ struct CategoryCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: AppRadius.default))
                 }
             }
+            .hoverActions(
+                alignment: .topTrailing,
+                onEdit: onEdit,
+                onDelete: onDelete,
+                editLabel: "Edit category",
+                deleteLabel: "Delete category"
+            )
 
-            // Category name
             Text(category.name)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
                 .lineLimit(1)
 
-            // Budget amounts
             HStack(alignment: .firstTextBaseline) {
                 Text(summary.spent.formatted(.currency(code: "USD")))
                     .font(.appHeadlineSm)
@@ -68,7 +76,6 @@ struct CategoryCard: View {
 
             BudgetProgressBar(spent: summary.spent, total: summary.budgeted)
 
-            // Footer: utilization % + remaining
             HStack {
                 Text("\(Int(summary.utilization * 100))% utilized")
                     .appLabelStyle()
@@ -90,39 +97,7 @@ struct CategoryCard: View {
         .padding(AppSpacing.md)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-    }
-}
-
-// MARK: - Add-new Category Card
-
-struct AddCategoryCard: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            action()
-        } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: AppRadius.xl)
-                    .stroke(
-                        Color.appOutlineVariant.opacity(0.3),
-                        style: StrokeStyle(lineWidth: 1, dash: [6, 4])
-                    )
-
-                VStack(spacing: AppSpacing.sm) {
-                    Image(systemName: "plus")
-                        .imageScale(.large)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
-                    Text("Add New Category")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .frame(minHeight: 160)
-        }
-        .buttonStyle(.plain)
+        .hoverActionContext()
     }
 }
 
@@ -132,17 +107,17 @@ struct AddCategoryCard: View {
     let cats: [(Category, CategorySpendSummary)] = [
         (
             Category(id: UUID(), createdAt: .now, name: "Housing & Utilities",
-                     color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false),
+                     color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false, kind: .expense),
             CategorySpendSummary(spent: 1200, budgeted: 1500)
         ),
         (
             Category(id: UUID(), createdAt: .now, name: "Food & Dining",
-                     color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false),
-            CategorySpendSummary(spent: 930, budgeted: 800)   // overspent
+                     color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false, kind: .expense),
+            CategorySpendSummary(spent: 930, budgeted: 800)
         ),
         (
             Category(id: UUID(), createdAt: .now, name: "Wellness & Care",
-                     color: "#1f3025", icon: "heart", parentCategoryId: nil, isSystem: false),
+                     color: "#1f3025", icon: "heart", parentCategoryId: nil, isSystem: false, kind: .expense),
             CategorySpendSummary(spent: 310, budgeted: 400)
         ),
     ]
@@ -151,9 +126,8 @@ struct AddCategoryCard: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
                   spacing: AppSpacing.md) {
             ForEach(Array(cats.enumerated()), id: \.offset) { _, pair in
-                CategoryCard(category: pair.0, summary: pair.1)
+                CategoryCard(category: pair.0, summary: pair.1, onEdit: {}, onDelete: {})
             }
-            AddCategoryCard(action: {})
         }
         .padding(AppSpacing.xl)
     }

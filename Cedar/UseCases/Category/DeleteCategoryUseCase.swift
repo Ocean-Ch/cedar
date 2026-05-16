@@ -1,7 +1,9 @@
 import Foundation
 
 /// Deletes a category, reassigning its transactions to another category first.
-/// Fails if the category is a system category.
+///
+/// System categories may be deleted — users can re-add them via
+/// `RestoreSystemCategoriesUseCase`, which re-inserts any missing defaults.
 struct DeleteCategoryUseCase {
 
     struct Input {
@@ -18,11 +20,8 @@ struct DeleteCategoryUseCase {
     }
 
     func execute(_ input: Input) throws {
-        guard let category = try categories.fetch(id: input.id) else {
+        guard (try categories.fetch(id: input.id)) != nil else {
             throw AppError.notFound
-        }
-        guard !category.isSystem else {
-            throw AppError.validationFailed("Cannot delete a system category")
         }
 
         let affected = try transactions.fetchAll(filter: TransactionFilter(categoryId: input.id))

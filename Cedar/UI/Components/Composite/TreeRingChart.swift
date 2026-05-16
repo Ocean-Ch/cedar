@@ -5,18 +5,38 @@ import SwiftUI
 struct TreeRingSlice: Identifiable {
     let id = UUID()
     let label: String
+    /// Interpretation depends on the host chart's `mode`:
+    /// • `.distribution` — absolute amount; trim = value / sum(values).
+    /// • `.utilization`  — ratio (0…1+); trim = min(value, 1.0). Values > 1
+    ///   represent over-budget — the slice trims to full and is rendered in
+    ///   the slice's own color (callers typically pass `.appError` for those).
     let value: Double
     let color: Color
 }
 
+// MARK: - TreeRingMode
+
+enum TreeRingMode {
+    /// Each ring's arc length = its share of the total. Used on Categories
+    /// for "where money went."
+    case distribution
+    /// Each ring's arc length = `min(slice.value, 1)`. Used on the dashboard
+    /// "Budget Health" card so each ring reads as one category's utilization.
+    case utilization
+}
+
 // MARK: - TreeRingChart
 // Signature component. Concentric rings, outermost = first slice.
-// Center: aggregate total in Display serif.
+// Center: aggregate total / utilization in Display serif.
 // Background: repeating radial gradient tree-ring texture (3% opacity).
 
 struct TreeRingChart: View {
     let slices: [TreeRingSlice]
     var centerLabel: String = ""
+    var mode: TreeRingMode = .distribution
+    /// Label shown below the center number — "TOTAL SPENT" by default. Callers
+    /// using `.utilization` typically pass "USED" or leave empty.
+    var centerSubLabel: String? = nil
 
     // Ring geometry
     private let lineWidth: CGFloat = 14
@@ -38,7 +58,7 @@ struct TreeRingChart: View {
                 // Rings — outermost first
                 ForEach(Array(slices.enumerated()), id: \.offset) { index, slice in
                     let radius = ringRadius(for: index, totalCount: slices.count, size: size)
-                    let ratio = totalValue > 0 ? slice.value / totalValue : 0
+                    let ratio = ringRatio(for: slice, totalValue: totalValue)
 
                     Circle()
                         .trim(from: 0, to: ratio)
@@ -66,14 +86,30 @@ struct TreeRingChart: View {
                         .font(.appHeadlineSm)
                         .foregroundStyle(Color.appOnSurface)
 
-                    if !slices.isEmpty {
-                        Text("TOTAL SPENT")
+                    if !slices.isEmpty, let sub = centerSubLabel ?? defaultCenterSubLabel {
+                        Text(sub)
                             .appLabelStyle()
                             .foregroundStyle(Color.appOnSurfaceVariant)
                     }
                 }
                 .position(center)
             }
+        }
+    }
+
+    private var defaultCenterSubLabel: String? {
+        switch mode {
+        case .distribution: return "TOTAL SPENT"
+        case .utilization:  return "USED"
+        }
+    }
+
+    private func ringRatio(for slice: TreeRingSlice, totalValue: Double) -> Double {
+        switch mode {
+        case .distribution:
+            return totalValue > 0 ? slice.value / totalValue : 0
+        case .utilization:
+            return min(max(slice.value, 0), 1.0)
         }
     }
 
@@ -121,6 +157,48 @@ extension TreeRingChart {
         ]
         return (0..<count).map { palette[$0 % palette.count] }
     }
+
+    /// Canonical slice builder. Used by both Dashboard and Categories so the
+    /// rings render the same palette in both contexts — the per-category hex
+    /// is intentionally *not* used here; the rings are a thematic synthesis,
+    /// not a category-identity surface.
+    static func makeSlices(
+        from spending: [GetSpendingByCategoryUseCase.CategorySpending]
+    ) -> [TreeRingSlice] {
+        let colors = defaultColors(for: spending.count)
+        return zip(spending, colors).map { item, color in
+            TreeRingSlice(
+                label: item.category.name,
+                value: NSDecimalNumber(decimal: item.amount).doubleValue,
+                color: color
+            )
+        }
+    }
+
+    /// Builds utilization slices for the Dashboard "Budget Health" ring. Each
+    /// slice's value is `spent / budgeted` (0…1+). Over-budget categories use
+    /// the error color so the ring reads at a glance.
+    /// Slices are returned ordered by descending utilization so the
+    /// most-burdened budget rides the outer ring — the eye lands there first.
+    static func makeUtilizationSlices(
+        from summaries: [GetBudgetSummaryUseCase.Output],
+        nameResolver: (UUID) -> String
+    ) -> [TreeRingSlice] {
+        let sorted = summaries.sorted { lhs, rhs in
+            NSDecimalNumber(decimal: lhs.percentUsed).doubleValue >
+            NSDecimalNumber(decimal: rhs.percentUsed).doubleValue
+        }
+        let colors = defaultColors(for: sorted.count)
+        return zip(sorted, colors).map { summary, color in
+            let progress = NSDecimalNumber(decimal: summary.percentUsed).doubleValue
+            let resolved = summary.isOverBudget ? Color.appError : color
+            return TreeRingSlice(
+                label: nameResolver(summary.budget.categoryId),
+                value: progress,
+                color: resolved
+            )
+        }
+    }
 }
 
 // MARK: - BudgetHealthRings
@@ -131,11 +209,15 @@ struct BudgetHealthRings: View {
     let slices: [TreeRingSlice]
     let centerLabel: String
     var size: CGFloat = 230
+    var mode: TreeRingMode = .distribution
+    var centerSubLabel: String? = nil
 
     var body: some View {
         TreeRingChart(
             slices: displaySlices,
-            centerLabel: displayCenterLabel
+            centerLabel: displayCenterLabel,
+            mode: mode,
+            centerSubLabel: centerSubLabel
         )
         .frame(width: size, height: size)
     }
@@ -145,11 +227,13 @@ struct BudgetHealthRings: View {
             return slices
         }
 
-        return [
-            TreeRingSlice(label: "Placeholder 1", value: 0, color: .appPrimary),
-            TreeRingSlice(label: "Placeholder 2", value: 0, color: .appSecondary),
-            TreeRingSlice(label: "Placeholder 3", value: 0, color: .appTertiary),
-        ]
+        // Empty state still hints at the palette the user will see once
+        // categories carry spend — uses the same themed palette as live data
+        // so the rings match the Budgets screen colour-wise even when idle.
+        let colors = TreeRingChart.defaultColors(for: 3)
+        return colors.enumerated().map { offset, color in
+            TreeRingSlice(label: "Placeholder \(offset + 1)", value: 0, color: color)
+        }
     }
 
     private var displayCenterLabel: String {

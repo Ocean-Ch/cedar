@@ -25,9 +25,4 @@ class MockAccountRepository: AccountRepositoryProtocol {
         deleted.append(id)
         saved.removeAll { $0.id == id }
     }
-
-    func updateBalance(id: UUID, newBalance: Decimal) throws {
-        guard let index = saved.firstIndex(where: { $0.id == id }) else { return }
-        saved[index].balance = newBalance
-    }
 }

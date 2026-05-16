@@ -3,13 +3,45 @@ import SwiftUI
 // MARK: - AccountCard
 // Displays an account with type tag, masked number, balance, and budget usage bar.
 // Pass nil for `account` to render the add-new variant (dashed border, centered +).
+// When onEdit/onDelete are wired, hover reveals edit/delete icons in the top-right;
+// the existing type tag nudges left to make room. See HoverRevealActions.
 
 struct AccountCard: View {
     let account: Account?
 
+    // Live balance for the account — should be computed by the ViewModel via
+    // GetAccountBalanceUseCase. Falls back to the stored opening balance
+    // when nil (used for previews and the add-new tile).
+    var liveBalance: Decimal? = nil
+
     // Spend context provided by ViewModel — optional; bar hidden if nil.
     var budgetUsed: Double? = nil
     var budgetTotal: Double? = nil
+
+    /// Balance history for the selected period, oldest → newest. When non-nil
+    /// and non-empty, renders a slim sparkline beneath the balance to give the
+    /// card a sense of trajectory. The Accounts screen passes this; other
+    /// surfaces leave it nil.
+    var sparklinePoints: [Double]? = nil
+
+    /// Period change as `(label, isPositive)` — e.g. `("+5.2%", true)`. When
+    /// non-nil, renders a DeltaPill next to the balance.
+    var periodChange: (label: String, isPositive: Bool)? = nil
+    /// Short qualifier shown inside the DeltaPill, e.g. "1M" / "all-time".
+    var periodContext: String? = nil
+    /// Pre-formatted "money in" total for the selected period — sums of
+    /// positive transactions. Nil hides the row.
+    var inflowFormatted: String? = nil
+    /// Pre-formatted "money out" total for the selected period — sums of
+    /// absolute values of negative transactions. Nil hides the row.
+    var outflowFormatted: String? = nil
+
+    // Optional row actions. When either is non-nil, hover reveals icon controls.
+    var onEdit: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
+    /// Tap handler for the dashed "+" variant when used as a grid placeholder.
+    /// When non-nil, the empty card becomes a tappable button.
+    var onAddTap: (() -> Void)? = nil
 
     var body: some View {
         if let account {
@@ -23,7 +55,7 @@ struct AccountCard: View {
 
     private func filledCard(_ account: Account) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            // Type tag row
+            // Type tag row — type tag slides left on hover; actions overlay on the trailing edge.
             HStack {
                 accountTypeIcon(account.type)
                 Spacer()
@@ -31,16 +63,50 @@ struct AccountCard: View {
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
+            .hoverActions(
+                alignment: .trailing,
+                onEdit: onEdit,
+                onDelete: onDelete,
+                editLabel: "Edit account",
+                deleteLabel: "Delete account"
+            )
 
-            // Balance
+            // Balance — name above, currency value with the period DeltaPill
+            // riding alongside it. The pill annotates *this* number, so they
+            // share a baseline rather than the pill living in its own corner.
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(account.name)
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
 
-                Text(account.balance.formatted(.currency(code: account.currency)))
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appOnSurface)
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                    Text((liveBalance ?? account.openingBalance).formatted(.currency(code: account.currency)))
+                        .font(.appHeadlineSm)
+                        .foregroundStyle(Color.appOnSurface)
+                    if let change = periodChange {
+                        DeltaPill(
+                            label: change.label,
+                            context: periodContext,
+                            isPositive: change.isPositive
+                        )
+                    }
+                }
+            }
+
+            // Period balance sparkline — silhouette only, no axes.
+            if let points = sparklinePoints, points.count >= 2 {
+                AccountSparkline(points: points)
+                    .frame(height: 36)
+            }
+
+            // Activity row — semantics depend on account type. Cash uses
+            // IN/OUT (deposits vs withdrawals); credit uses PAID/CHARGED
+            // (debt down vs up, with arrows inverted so the positive
+            // direction always reads positive); investments hide the row
+            // entirely because cash flow isn't the meaningful signal — that
+            // story belongs to valuation change once we track it.
+            if let flow = flowDisplay(for: account.type) {
+                flowRow(flow)
             }
 
             // Budget usage bar + label
@@ -58,11 +124,120 @@ struct AccountCard: View {
         .padding(AppSpacing.md)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        .hoverActionContext()
+    }
+
+    // MARK: Activity flow row
+
+    /// Per-type labeling for the period activity row. Returns nil to suppress
+    /// the row entirely (investments). For cash and credit, the *amounts*
+    /// remain the inflowFormatted / outflowFormatted strings passed in —
+    /// labels and arrow semantics are what differ.
+    private struct FlowDisplay {
+        var positiveAmount: String?      // inflowFormatted
+        var positiveLabel: String        // "in" / "paid"
+        var positiveArrow: String        // SF Symbol name
+        var negativeAmount: String?      // outflowFormatted
+        var negativeLabel: String        // "out" / "charged"
+        var negativeArrow: String        // SF Symbol name
+    }
+
+    private func flowDisplay(for type: AccountType) -> FlowDisplay? {
+        switch type {
+        case .chequing, .savings, .cash:
+            // Money entering the account (positive amounts) is good →
+            // up-and-out arrow, primary tint reads positive.
+            return FlowDisplay(
+                positiveAmount: inflowFormatted,
+                positiveLabel: "in",
+                positiveArrow: "arrow.up.right",
+                negativeAmount: outflowFormatted,
+                negativeLabel: "out",
+                negativeArrow: "arrow.down.right"
+            )
+        case .credit:
+            // Paying down debt (positive amounts on a credit account) is
+            // the desirable direction — arrow points DOWN to mean "debt
+            // decreasing" while keeping the primary tint as the "positive"
+            // signal. Charges (negative amounts) increase debt → up arrow,
+            // muted/warm tint.
+            return FlowDisplay(
+                positiveAmount: inflowFormatted,
+                positiveLabel: "paid",
+                positiveArrow: "arrow.down.right",
+                negativeAmount: outflowFormatted,
+                negativeLabel: "charged",
+                negativeArrow: "arrow.up.right"
+            )
+        case .investment:
+            // Cash flow isn't the meaningful signal for brokerage accounts —
+            // valuation change is. Until that's tracked, the row is hidden
+            // rather than rendering data that misleads.
+            return nil
+        }
+    }
+
+    private func flowRow(_ flow: FlowDisplay) -> some View {
+        HStack(spacing: AppSpacing.sm) {
+            if let amount = flow.positiveAmount {
+                flowItem(
+                    amount: amount,
+                    label: flow.positiveLabel,
+                    arrow: flow.positiveArrow,
+                    arrowTint: Color.appPrimary.opacity(0.7)
+                )
+            }
+            if flow.positiveAmount != nil && flow.negativeAmount != nil {
+                Text("·")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.4))
+            }
+            if let amount = flow.negativeAmount {
+                flowItem(
+                    amount: amount,
+                    label: flow.negativeLabel,
+                    arrow: flow.negativeArrow,
+                    arrowTint: Color.appOnSecondaryContainer.opacity(0.7)
+                )
+            }
+        }
+    }
+
+    private func flowItem(amount: String, label: String, arrow: String, arrowTint: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: arrow)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(arrowTint)
+            Text(amount)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .monospacedDigit()
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
+        }
     }
 
     // MARK: Add-new card
+    // When `onAddTap` is set the tile becomes a tappable affordance — used as
+    // the trailing slot in the accounts grid so newcomers see a visual hook
+    // alongside the header "+ Add Account" button.
 
     private var addNewCard: some View {
+        Group {
+            if let onAddTap {
+                Button(action: onAddTap) {
+                    addNewBody
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add Account")
+            } else {
+                addNewBody
+            }
+        }
+    }
+
+    private var addNewBody: some View {
         ZStack {
             RoundedRectangle(cornerRadius: AppRadius.xl)
                 .stroke(
@@ -123,19 +298,23 @@ extension AccountType {
     HStack(spacing: AppSpacing.md) {
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "Premier Checking",
-                             type: .chequing, currency: "USD", balance: 42850.00),
+                             type: .chequing, currency: "USD", openingBalance: 42850.00),
             budgetUsed: 27000,
-            budgetTotal: 42000
+            budgetTotal: 42000,
+            onEdit: {},
+            onDelete: {}
         )
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "High-Yield Reserve",
-                             type: .savings, currency: "USD", balance: 215400.12),
+                             type: .savings, currency: "USD", openingBalance: 215400.12),
             budgetUsed: nil,
-            budgetTotal: nil
+            budgetTotal: nil,
+            onEdit: {},
+            onDelete: {}
         )
         AccountCard(
             account: Account(id: UUID(), createdAt: .now, name: "Capital Brokerage",
-                             type: .investment, currency: "USD", balance: 1026252.30),
+                             type: .investment, currency: "USD", openingBalance: 1026252.30),
             budgetUsed: nil,
             budgetTotal: nil
         )

@@ -11,7 +11,7 @@ extension Account: FetchableRecord, PersistableRecord {
         static let name = Column("name")
         static let type = Column("type")
         static let currency = Column("currency")
-        static let balance = Column("balance")
+        static let openingBalance = Column("openingBalance")
     }
 
     init(row: Row) throws {
@@ -21,8 +21,8 @@ extension Account: FetchableRecord, PersistableRecord {
         let typeString: String = row["type"]
         type = AccountType(rawValue: typeString) ?? .chequing
         currency = row["currency"]
-        let balanceString: String = row["balance"]
-        balance = Decimal(string: balanceString) ?? 0
+        let openingBalanceString: String = row["openingBalance"]
+        openingBalance = Decimal(string: openingBalanceString) ?? 0
     }
 
     func encode(to container: inout PersistenceContainer) throws {
@@ -31,7 +31,7 @@ extension Account: FetchableRecord, PersistableRecord {
         container["name"] = name
         container["type"] = type.rawValue
         container["currency"] = currency
-        container["balance"] = "\(balance)"
+        container["openingBalance"] = "\(openingBalance)"
     }
 }
 
@@ -83,16 +83,4 @@ class GRDBAccountRepository: AccountRepositoryProtocol {
         }
     }
 
-    func updateBalance(id: UUID, newBalance: Decimal) throws {
-        do {
-            _ = try db.queue.write { dbConn in
-                try dbConn.execute(
-                    sql: "UPDATE account SET balance = ? WHERE id = ?",
-                    arguments: ["\(newBalance)", id.uuidString]
-                )
-            }
-        } catch {
-            throw AppError.databaseError(error)
-        }
-    }
 }
