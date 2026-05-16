@@ -18,9 +18,11 @@ struct DashboardView: View {
     @State private var pendingDelete: Transaction?
     @State private var hoveredNetWorthPoint: NetWorthDataPoint? = nil
     private let topCardHeight: CGFloat = 430
+    var onNavigateToBudgets: (() -> Void)?
 
-    init(viewModel: DashboardViewModel) {
+    init(viewModel: DashboardViewModel, onNavigateToBudgets: (() -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onNavigateToBudgets = onNavigateToBudgets
     }
 
     var body: some View {
@@ -223,17 +225,22 @@ private extension DashboardView {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 
-    /// Shown when no budgets exist — points the user at the Budgets tab rather
-    /// than dead-ending the card.
+    /// Shown when no budgets exist. A single outlined pill in the same
+    /// vocabulary as the Budgets tab's empty state — replaces the older
+    /// instructional copy ("Set monthly limits from the Budgets tab.")
+    /// with a direct affordance that takes the user there.
+    /// Centered horizontally so it sits on the same vertical axis as the
+    /// rings above; left-aligned would orphan the CTA off the card's
+    /// gravitational anchor.
     var budgetHealthEmptyState: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            Text("No budgets set yet.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.86))
-            Text("Set monthly limits from the Budgets tab.")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.78))
+        PillButton(
+            icon: nil,
+            label: "Set budget",
+            style: .secondary
+        ) {
+            onNavigateToBudgets?()
         }
+        .frame(maxWidth: .infinity)
     }
 
     func budgetUtilizationRow(_ row: BudgetUtilizationRow) -> some View {

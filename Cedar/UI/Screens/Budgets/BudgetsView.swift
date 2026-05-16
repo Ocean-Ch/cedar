@@ -169,8 +169,8 @@ private extension BudgetsView {
     var emptyAllocationState: some View {
         PillButton(
             icon: nil,
-            label: "Set your first budget",
-            style: .primary,
+            label: "Set budget",
+            style: .secondary,
             size: .large
         ) {
             /* Phase 1B-v — wire to NewBudgetView */

@@ -124,7 +124,10 @@ struct ContentView: View {
     private func detailView(for destination: SidebarDestination) -> some View {
         switch destination {
         case .dashboard:
-            DashboardView(viewModel: dashboardViewModel)
+            DashboardView(
+                viewModel: dashboardViewModel,
+                onNavigateToBudgets: { selection = .budgets }
+            )
         case .accounts:
             AccountsView(
                 viewModel: accountsViewModel,

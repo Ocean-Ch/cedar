@@ -203,18 +203,19 @@ private extension AccountsView {
     }
 
     /// Empty state for the Accounts surface. Restraint over decoration —
-    /// the page title already explains the surface; a single primary pill in
-    /// generous whitespace reads as intentional, not barren. Mirrors the
-    /// "Set your first budget" hero on the Budgets tab so the two empty
-    /// surfaces share a vocabulary.
+    /// the page title already explains the surface; a single outlined pill
+    /// in generous whitespace reads as intentional, not barren. Mirrors the
+    /// "Set budget" hero on the Budgets tab so the two empty surfaces share
+    /// a vocabulary and neither competes with the global green CTA in the
+    /// toolbar.
     var emptyAccountsCard: some View {
         VStack(spacing: AppSpacing.md) {
             Text("No accounts yet.")
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurfaceVariant)
             PillButton(
-                label: "Add your first account",
-                style: .primary,
+                label: "Add account",
+                style: .secondary,
                 size: .large
             ) {
                 onAddAccount?()
