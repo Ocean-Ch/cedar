@@ -89,30 +89,14 @@ private extension CategoriesView {
 
     /// Three-segment capsule: All / Expense / Income. Sets `viewModel.kindFilter`.
     var kindFilterPills: some View {
-        HStack(spacing: 0) {
-            kindPill(label: "All", value: nil)
-            kindPill(label: "Expense", value: .expense)
-            kindPill(label: "Income", value: .income)
-        }
-        .padding(3)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(Capsule())
-    }
-
-    func kindPill(label: String, value: CategoryKind?) -> some View {
-        let isSelected = viewModel.kindFilter == value
-        return Button {
-            viewModel.kindFilter = value
-        } label: {
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurfaceVariant)
-                .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, AppSpacing.xs + 1)
-                .background(Capsule().fill(isSelected ? Color.appPrimary : Color.clear))
-        }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
+        SegmentedPillPicker<CategoryKind?>(
+            segments: [
+                .init(label: "All",     value: nil),
+                .init(label: "Expense", value: .expense),
+                .init(label: "Income",  value: .income),
+            ],
+            selection: $viewModel.kindFilter
+        )
     }
 }
 

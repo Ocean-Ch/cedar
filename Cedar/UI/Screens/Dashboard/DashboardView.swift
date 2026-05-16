@@ -270,15 +270,12 @@ private extension DashboardView {
     }
 
     var dashboardQuickActionsBar: some View {
-        HStack(spacing: 0) {
-            ForEach(ChartRange.allCases) { range in
-                quickActionButton(range: range)
-            }
-        }
-        .padding(.vertical, AppSpacing.sm)
-        .padding(.horizontal, AppSpacing.md)
-        .background(Color.appSurfaceBright.opacity(0.8))
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
+        SegmentedPillPicker(
+            segments: ChartRange.allCases.map {
+                .init(label: $0.label, value: $0)
+            },
+            selection: $selectedChartRange
+        )
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
@@ -297,25 +294,6 @@ private extension DashboardView {
     }
 
     var rangeContextLabel: String { selectedChartRange.contextLabel }
-
-    func quickActionButton(range: ChartRange) -> some View {
-        let isSelected = selectedChartRange == range
-        return Button {
-            selectedChartRange = range
-        } label: {
-            Text(range.label)
-                .appLabelStyle()
-                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appPrimary)
-                .padding(.horizontal, AppSpacing.sm)
-                .padding(.vertical, AppSpacing.xs)
-                .background(
-                    RoundedRectangle(cornerRadius: AppRadius.full)
-                        .fill(isSelected ? Color.appPrimary : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
-    }
 
     /// Daily snapshots clamped to the requested range. The lower bound is the
     /// later of (range floor, data start) — we never invent zero days before
