@@ -23,7 +23,7 @@ struct BudgetsView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 headerSection
                 heroSection
-                taperedDivider
+                TaperedBranchDivider()
                 allocationLedgerSection
             }
             .padding(AppSpacing.xl)
@@ -99,20 +99,6 @@ private extension BudgetsView {
                 }
             }
         }
-    }
-}
-
-// MARK: - Tapered Divider
-
-private extension BudgetsView {
-    var taperedDivider: some View {
-        Rectangle()
-            .fill(LinearGradient(
-                colors: [.clear, Color.appTertiaryFixedDim, .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            ))
-            .frame(height: 1)
     }
 }
 

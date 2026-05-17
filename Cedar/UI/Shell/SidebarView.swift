@@ -24,7 +24,7 @@ struct SidebarView: View {
                 }
             }
 
-            taperedBranchDivider
+            TaperedBranchDivider()
                 .padding(.vertical, AppSpacing.md)
                 .padding(.horizontal, AppSpacing.lg)
 
@@ -77,21 +77,6 @@ struct SidebarView: View {
             isActive: false,
             action: {}
         )
-    }
-
-    // MARK: Tapered Branch Divider
-    // docs/design-philosophy.md §5 — fades to transparent at both edges.
-
-    private var taperedBranchDivider: some View {
-        Rectangle()
-            .fill(
-                LinearGradient(
-                    colors: [.clear, Color.appTertiaryFixedDim, .clear],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .frame(height: 1)
     }
 
     // MARK: Footer Avatar
