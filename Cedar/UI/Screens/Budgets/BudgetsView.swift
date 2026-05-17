@@ -113,24 +113,13 @@ private extension BudgetsView {
 
     var allocationLedgerSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text("Allocation Ledger")
-                        .font(.appHeadlineSm)
-                        .foregroundStyle(Color.appOnSurface)
-                    Text("Current Period: \(currentPeriodLabel)")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-                Spacer()
-                if viewModel.hasBudgets {
-                    Button { /* Phase 1B-v */ } label: {
-                        Text("Manage Budget →")
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appPrimary)
-                    }
-                    .buttonStyle(.plain)
-                }
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Allocation Ledger")
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("Current Period: \(currentPeriodLabel)")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
             if viewModel.hasBudgets {
@@ -149,20 +138,15 @@ private extension BudgetsView {
         }
     }
 
-    /// Restraint over decoration — the section header already explains the
-    /// surface, the 0% rings already telegraph the state. A single capsule
-    /// CTA in generous whitespace reads as intentional, not barren.
+    /// Surfaces the gap honestly: there is no NewBudget flow yet. A planted
+    /// CTA here would be a broken affordance — worse than an empty surface.
+    /// Replace with a wired CTA once the New Budget flow ships (see roadmap 1C).
     var emptyAllocationState: some View {
-        PillButton(
-            icon: nil,
-            label: "Set budget",
-            style: .secondary,
-            size: .large
-        ) {
-            /* Phase 1B-v — wire to NewBudgetView */
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, AppSpacing.xxl * 1.5)
+        Text("No budgets yet.")
+            .font(.appBody)
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, AppSpacing.xxl * 1.5)
     }
 }
 
