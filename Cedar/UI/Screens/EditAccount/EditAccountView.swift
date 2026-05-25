@@ -1,147 +1,129 @@
 import SwiftUI
 
 // MARK: - EditAccountView
-// Presented as a .sheet modal from the Accounts screen.
-// Mirrors NewAccountView layout — same field order, same footer actions.
+// Presented as a .sheet modal from the Accounts screen. Mirrors
+// NewAccountView's field language; the only structural difference is the
+// "Current Balance" card, which is read-only because live balance is
+// derived from the ledger (the user can't edit it here — they have to log
+// a transaction). Chrome (header, footer, sizing, dismiss-on-save) is
+// delegated to FormSheet.
 
 struct EditAccountView: View {
     @State private var viewModel: EditAccountViewModel
-    @Environment(\.dismiss) private var dismiss
+
+    @State private var showTypeDropdown = false
+    @State private var showCurrencyDropdown = false
 
     init(viewModel: EditAccountViewModel) {
         _viewModel = State(initialValue: viewModel)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            content
-            footerActions
+        FormSheet(
+            title: "Edit Account",
+            size: .standard,
+            isSaving: viewModel.isSaving,
+            errorMessage: viewModel.errorMessage,
+            primaryLabel: "Save Changes",
+            primaryAction: { viewModel.save() },
+            didSave: viewModel.didSave
+        ) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                nameField
+
+                HStack(alignment: .top, spacing: AppSpacing.md) {
+                    accountTypeField
+                    currencyField
+                }
+
+                currentBalanceCard
+            }
         }
-        .frame(minWidth: 620, idealWidth: 680, minHeight: 560, idealHeight: 620)
-        .background(Color.appSurfaceContainerLowest)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-        .onChange(of: viewModel.didSave) { _, didSave in
-            if didSave { dismiss() }
-        }
+        .tint(Color.appPrimary)
     }
 }
 
-// MARK: - Content
+// MARK: - Fields
 
 private extension EditAccountView {
-    var content: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            HStack(alignment: .top) {
-                Text("Edit Account")
-                    .font(.appHeadline)
-                    .foregroundStyle(Color.appOnSurface)
-
-                Spacer()
-
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .imageScale(.medium)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-                .buttonStyle(.plain)
-            }
-
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                Text("Account Name")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-
-                TextField("e.g. Personal Checking", text: $viewModel.name)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurface)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, AppSpacing.md)
-                    .padding(.vertical, AppSpacing.sm + 2)
-                    .background(Color.clear)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: AppRadius.lg)
-                            .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
-                    }
-            }
-
-            HStack(alignment: .top, spacing: AppSpacing.md) {
-                accountTypeField
-                currencyField
-            }
-
-            currentBalanceCard
-
-            if let error = viewModel.errorMessage {
-                Text(error)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appError)
-            }
+    var nameField: some View {
+        FormField(label: "Account Name") {
+            TextField("e.g. Personal Checking", text: $viewModel.name)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+                .textFieldStyle(.plain)
         }
-        .padding(AppSpacing.xl)
     }
 
     var accountTypeField: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Account Type")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-
-            Menu {
-                ForEach(AccountType.allCases, id: \.rawValue) { type in
-                    Button(type.formDisplayName) {
+        AppDropdown(isOpen: $showTypeDropdown, minWidth: 240) {
+            FormField(label: "Account Type", isInteractive: true) {
+                dropdownTrigger(
+                    text: viewModel.selectedType.formDisplayName,
+                    isOpen: showTypeDropdown
+                )
+            }
+        } content: {
+            ForEach(AccountType.allCases, id: \.rawValue) { type in
+                AppDropdownRow(
+                    isSelected: viewModel.selectedType == type,
+                    action: {
                         viewModel.selectedType = type
+                        showTypeDropdown = false
                     }
+                ) {
+                    Text(type.formDisplayName)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
                 }
-            } label: {
-                menuFieldLabel(viewModel.selectedType.formDisplayName)
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
     var currencyField: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Currency")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-
-            Menu {
-                ForEach(viewModel.supportedCurrencies, id: \.self) { code in
-                    Button("\(code) — \(currencyName(for: code))") {
+        AppDropdown(isOpen: $showCurrencyDropdown, minWidth: 240) {
+            FormField(label: "Currency", isInteractive: true) {
+                dropdownTrigger(
+                    text: "\(viewModel.selectedCurrency) — \(currencyName(for: viewModel.selectedCurrency))",
+                    isOpen: showCurrencyDropdown
+                )
+            }
+        } content: {
+            ForEach(viewModel.supportedCurrencies, id: \.self) { code in
+                AppDropdownRow(
+                    isSelected: viewModel.selectedCurrency == code,
+                    action: {
                         viewModel.selectedCurrency = code
+                        showCurrencyDropdown = false
                     }
+                ) {
+                    Text("\(code) — \(currencyName(for: code))")
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
                 }
-            } label: {
-                menuFieldLabel("\(viewModel.selectedCurrency) — \(currencyName(for: viewModel.selectedCurrency))")
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
-    func menuFieldLabel(_ text: String) -> some View {
+    func dropdownTrigger(text: String, isOpen: Bool) -> some View {
         HStack(spacing: AppSpacing.sm) {
             Text(text)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
                 .lineLimit(1)
-            Spacer()
-            Image(systemName: "chevron.up.chevron.down")
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down")
                 .imageScale(.small)
                 .fontWeight(.thin)
                 .foregroundStyle(Color.appOnSurfaceVariant)
-        }
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.vertical, AppSpacing.sm + 2)
-        .background(Color.clear)
-        .overlay {
-            RoundedRectangle(cornerRadius: AppRadius.lg)
-                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
+                .rotationEffect(.degrees(isOpen ? 180 : 0))
+                .animation(.easeInOut(duration: 0.15), value: isOpen)
         }
     }
 
+    /// Read-only echo of the live balance — the user changes this by logging
+    /// transactions, not by editing the field. Same tinted-card treatment as
+    /// NewAccount's opening balance so the two screens read as a pair.
     var currentBalanceCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text("Current Balance")
@@ -179,47 +161,6 @@ private extension EditAccountView {
         case "GBP": "Pound"
         case "JPY": "Yen"
         default: code
-        }
-    }
-}
-
-// MARK: - Footer actions
-
-private extension EditAccountView {
-    var footerActions: some View {
-        HStack {
-            Spacer()
-
-            Button("Cancel") {
-                dismiss()
-            }
-            .font(.appBody)
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .buttonStyle(.plain)
-
-            AppButton(
-                label: viewModel.isSaving ? "Saving..." : "Save Changes",
-                variant: .primary,
-                action: { viewModel.save() }
-            )
-            .disabled(viewModel.isSaving)
-        }
-        .padding(.horizontal, AppSpacing.xl)
-        .padding(.vertical, AppSpacing.lg)
-        .background(Color.appSurfaceContainerLowest)
-    }
-}
-
-// MARK: - AccountType form display names
-
-private extension AccountType {
-    var formDisplayName: String {
-        switch self {
-        case .chequing:   "Checking"
-        case .savings:    "Savings"
-        case .investment: "Investment"
-        case .credit:     "Credit Card"
-        case .cash:       "Cash"
         }
     }
 }
