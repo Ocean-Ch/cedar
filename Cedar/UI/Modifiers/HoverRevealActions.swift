@@ -1,7 +1,7 @@
 import SwiftUI
 
 // MARK: - HoverRevealActions
-// Reusable hover-reveal pattern shared by TransactionRow, AccountCard, CategoryCard
+// Reusable hover-reveal pattern shared by TransactionRow, AccountCard, BudgetCard
 // (and any future card that wants the same affordance).
 //
 // Usage:

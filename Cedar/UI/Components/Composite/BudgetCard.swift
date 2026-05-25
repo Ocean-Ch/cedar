@@ -1,7 +1,9 @@
 import SwiftUI
 
 // MARK: - CategorySpendSummary
-// Value struct passed by ViewModel — decouples CategoryCard from any budget query logic.
+// Value struct passed by ViewModel — decouples BudgetCard from any budget
+// query logic. Stays named for the category whose spend it describes; the
+// rendering surface (BudgetCard) is what cares about budgeted-vs-spent.
 
 struct CategorySpendSummary {
     let spent: Double
@@ -12,21 +14,22 @@ struct CategorySpendSummary {
     var isOverspent: Bool { spent > budgeted }
 }
 
-// MARK: - CategoryCard
-// Shows category icon, name, budget amount, spent amount, a BudgetProgressBar,
-// and a "X% utilized / $Y left" footer. Overspent variant shows OVERSPENT badge.
-// When onEdit/onDelete are wired, hover reveals action icons in the top-right;
-// any existing top-right content (e.g. OVERSPENT badge) nudges left to make
-// room. See HoverRevealActions.
+// MARK: - BudgetCard
+// Renders a single budgeted category on the Budgets tab Allocation Ledger:
+// category icon, name, spent / budgeted totals, a BudgetProgressBar, and a
+// "X% utilized / $Y left" footer. Overspent variant shows OVERSPENT badge.
+// When onEdit / onDelete are wired, hover reveals action icons in the
+// top-right; any existing top-right content (e.g. OVERSPENT badge) nudges
+// left to make room. See HoverRevealActions.
 
-struct CategoryCard: View {
+struct BudgetCard: View {
     let category: Category
     let summary: CategorySpendSummary
 
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
-    var editLabel: String = "Edit category"
-    var deleteLabel: String = "Delete category"
+    var editLabel: String = "Edit budget"
+    var deleteLabel: String = "Delete budget"
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
@@ -105,7 +108,7 @@ struct CategoryCard: View {
 
 // MARK: - Preview
 
-#Preview("CategoryCard") {
+#Preview("BudgetCard") {
     let cats: [(Category, CategorySpendSummary)] = [
         (
             Category(id: UUID(), createdAt: .now, name: "Housing & Utilities",
@@ -128,7 +131,7 @@ struct CategoryCard: View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())],
                   spacing: AppSpacing.md) {
             ForEach(Array(cats.enumerated()), id: \.offset) { _, pair in
-                CategoryCard(category: pair.0, summary: pair.1, onEdit: {}, onDelete: {})
+                BudgetCard(category: pair.0, summary: pair.1, onEdit: {}, onDelete: {})
             }
         }
         .padding(AppSpacing.xl)

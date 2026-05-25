@@ -157,13 +157,11 @@ private extension BudgetsView {
                 let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
                 LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                     ForEach(viewModel.categoryRows) { row in
-                        CategoryCard(
+                        BudgetCard(
                             category: row.category,
                             summary: row.summary,
                             onEdit: { editingRow = row },
-                            onDelete: { pendingDelete = row },
-                            editLabel: "Edit budget",
-                            deleteLabel: "Delete budget"
+                            onDelete: { pendingDelete = row }
                         )
                     }
                 }
