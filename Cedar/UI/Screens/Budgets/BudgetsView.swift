@@ -13,9 +13,13 @@ import SwiftUI
 
 struct BudgetsView: View {
     @State private var viewModel: BudgetsViewModel
+    @State private var editingRow: CategoryBudgetRow?
+    @State private var pendingDelete: CategoryBudgetRow?
+    var onAddBudget: (() -> Void)?
 
-    init(viewModel: BudgetsViewModel) {
+    init(viewModel: BudgetsViewModel, onAddBudget: (() -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onAddBudget = onAddBudget
     }
 
     var body: some View {
@@ -30,6 +34,25 @@ struct BudgetsView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        .sheet(item: $editingRow, onDismiss: { viewModel.load() }) { row in
+            NewBudgetView(viewModel: viewModel.makeEditViewModel(for: row.budget))
+        }
+        .alert(
+            "Delete this budget?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { row in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteBudget(row.budget.id)
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { row in
+            Text("The budget for \(row.category.name) will be removed. Transactions in this category remain unchanged.")
+        }
     }
 }
 
@@ -37,9 +60,17 @@ struct BudgetsView: View {
 
 private extension BudgetsView {
     var headerSection: some View {
-        Text("Monthly Growth")
-            .font(.appHeadline)
-            .foregroundStyle(Color.appOnSurface)
+        HStack(alignment: .bottom) {
+            Text("Monthly Growth")
+                .font(.appHeadline)
+                .foregroundStyle(Color.appOnSurface)
+            Spacer()
+            if viewModel.hasBudgets {
+                PillButton(label: "Add Budget", style: .secondary) {
+                    onAddBudget?()
+                }
+            }
+        }
     }
 }
 
@@ -128,7 +159,11 @@ private extension BudgetsView {
                     ForEach(viewModel.categoryRows) { row in
                         CategoryCard(
                             category: row.category,
-                            summary: row.summary
+                            summary: row.summary,
+                            onEdit: { editingRow = row },
+                            onDelete: { pendingDelete = row },
+                            editLabel: "Edit budget",
+                            deleteLabel: "Delete budget"
                         )
                     }
                 }
@@ -138,15 +173,17 @@ private extension BudgetsView {
         }
     }
 
-    /// Surfaces the gap honestly: there is no NewBudget flow yet. A planted
-    /// CTA here would be a broken affordance — worse than an empty surface.
-    /// Replace with a wired CTA once the New Budget flow ships (see roadmap 1C).
     var emptyAllocationState: some View {
-        Text("No budgets yet.")
-            .font(.appBody)
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, AppSpacing.xxl * 1.5)
+        VStack(spacing: AppSpacing.md) {
+            Text("No budgets yet.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            PillButton(label: "Add Budget", style: .secondary, size: .large) {
+                onAddBudget?()
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, AppSpacing.xxl * 1.5)
     }
 }
 

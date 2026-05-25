@@ -36,6 +36,7 @@ final class BudgetsViewModel {
 
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
+    private let deleteBudgetUseCase: DeleteBudgetUseCase
     private let container: DependencyContainer
 
     // MARK: - Init
@@ -44,6 +45,26 @@ final class BudgetsViewModel {
         self.container = container
         self.getCategoriesUseCase = container.getCategories
         self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
+        self.deleteBudgetUseCase = container.deleteBudget
+    }
+
+    // MARK: - Edit + Delete
+
+    /// Spawns a fresh edit-mode viewmodel for a budget. Kept here (rather
+    /// than on the row) so the View doesn't need to know about the
+    /// container.
+    func makeEditViewModel(for budget: Budget) -> NewBudgetViewModel {
+        NewBudgetViewModel(container: container, editing: budget)
+    }
+
+    @MainActor
+    func deleteBudget(_ id: UUID) {
+        do {
+            try deleteBudgetUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Load

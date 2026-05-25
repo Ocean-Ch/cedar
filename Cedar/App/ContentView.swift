@@ -40,6 +40,7 @@ struct ContentView: View {
     @State private var showNewTransaction = false
     @State private var showNewAccount = false
     @State private var showNewCategory = false
+    @State private var showNewBudget = false
 
     @State private var dashboardViewModel: DashboardViewModel
     @State private var accountsViewModel: AccountsViewModel
@@ -49,6 +50,7 @@ struct ContentView: View {
     @State private var newTransactionViewModel: NewTransactionViewModel
     @State private var newAccountViewModel: NewAccountViewModel
     @State private var newCategoryViewModel: NewCategoryViewModel
+    @State private var newBudgetViewModel: NewBudgetViewModel
 
     init(container: DependencyContainer) {
         _dashboardViewModel    = State(initialValue: DashboardViewModel(container: container))
@@ -59,6 +61,7 @@ struct ContentView: View {
         _newTransactionViewModel = State(initialValue: NewTransactionViewModel(container: container))
         _newAccountViewModel = State(initialValue: NewAccountViewModel(container: container))
         _newCategoryViewModel = State(initialValue: NewCategoryViewModel(container: container))
+        _newBudgetViewModel = State(initialValue: NewBudgetViewModel(container: container))
     }
 
     var body: some View {
@@ -118,6 +121,14 @@ struct ContentView: View {
         }) {
             NewCategoryView(viewModel: newCategoryViewModel)
         }
+        .sheet(isPresented: $showNewBudget, onDismiss: {
+            guard newBudgetViewModel.didSave else { return }
+            budgetsViewModel.load()
+            dashboardViewModel.load()
+            newBudgetViewModel.reset()
+        }) {
+            NewBudgetView(viewModel: newBudgetViewModel)
+        }
     }
 
     @ViewBuilder
@@ -136,7 +147,10 @@ struct ContentView: View {
         case .transactions:
             TransactionsView(viewModel: transactionsViewModel)
         case .budgets:
-            BudgetsView(viewModel: budgetsViewModel)
+            BudgetsView(
+                viewModel: budgetsViewModel,
+                onAddBudget: { showNewBudget = true }
+            )
         case .categories:
             CategoriesView(viewModel: categoriesViewModel, onAddCategory: { showNewCategory = true })
         }
