@@ -11,9 +11,6 @@ import SwiftUI
 struct EditAccountView: View {
     @State private var viewModel: EditAccountViewModel
 
-    @State private var showTypeDropdown = false
-    @State private var showCurrencyDropdown = false
-
     init(viewModel: EditAccountViewModel) {
         _viewModel = State(initialValue: viewModel)
     }
@@ -56,69 +53,27 @@ private extension EditAccountView {
     }
 
     var accountTypeField: some View {
-        AppDropdown(isOpen: $showTypeDropdown, minWidth: 240) {
-            FormField(label: "Account Type", isInteractive: true) {
-                dropdownTrigger(
-                    text: viewModel.selectedType.formDisplayName,
-                    isOpen: showTypeDropdown
-                )
-            }
-        } content: {
-            ForEach(AccountType.allCases, id: \.rawValue) { type in
-                AppDropdownRow(
-                    isSelected: viewModel.selectedType == type,
-                    action: {
-                        viewModel.selectedType = type
-                        showTypeDropdown = false
-                    }
-                ) {
-                    Text(type.formDisplayName)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurface)
-                }
-            }
-        }
+        SearchableSinglePicker(
+            items: AccountType.allCases,
+            selection: $viewModel.selectedType,
+            id: \.self,
+            label: "Account Type",
+            placeholder: "Select Type",
+            name: \.formDisplayName,
+            searchable: false
+        )
     }
 
     var currencyField: some View {
-        AppDropdown(isOpen: $showCurrencyDropdown, minWidth: 240) {
-            FormField(label: "Currency", isInteractive: true) {
-                dropdownTrigger(
-                    text: "\(viewModel.selectedCurrency) — \(currencyName(for: viewModel.selectedCurrency))",
-                    isOpen: showCurrencyDropdown
-                )
-            }
-        } content: {
-            ForEach(viewModel.supportedCurrencies, id: \.self) { code in
-                AppDropdownRow(
-                    isSelected: viewModel.selectedCurrency == code,
-                    action: {
-                        viewModel.selectedCurrency = code
-                        showCurrencyDropdown = false
-                    }
-                ) {
-                    Text("\(code) — \(currencyName(for: code))")
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurface)
-                }
-            }
-        }
-    }
-
-    func dropdownTrigger(text: String, isOpen: Bool) -> some View {
-        HStack(spacing: AppSpacing.sm) {
-            Text(text)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.down")
-                .imageScale(.small)
-                .fontWeight(.thin)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .rotationEffect(.degrees(isOpen ? 180 : 0))
-                .animation(.easeInOut(duration: 0.15), value: isOpen)
-        }
+        SearchableSinglePicker(
+            items: viewModel.supportedCurrencies,
+            selection: $viewModel.selectedCurrency,
+            id: \.self,
+            label: "Currency",
+            placeholder: "Select Currency",
+            name: { "\($0) — \(currencyName(for: $0))" },
+            searchable: false
+        )
     }
 
     /// Read-only echo of the live balance — the user changes this by logging

@@ -8,7 +8,7 @@ import SwiftUI
 //
 // `isInteractive` switches the inner content alignment so menu / popover
 // triggers expand to fill the pill (making the whole row clickable when
-// wrapped in a Button or AppDropdown trigger).
+// wrapped in a Button).
 
 struct FormField<Content: View>: View {
     let label: String

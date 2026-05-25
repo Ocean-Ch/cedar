@@ -13,10 +13,6 @@ struct NewTransactionView: View {
     @State private var viewModel: NewTransactionViewModel
 
     @State private var showDatePopover = false
-    @State private var showCategoryDropdown = false
-    @State private var showAccountDropdown = false
-    @State private var showTagsDropdown = false
-    @State private var showFrequencyDropdown = false
     @State private var showEndDatePopover = false
     @FocusState private var focusedField: FocusedField?
 
@@ -111,61 +107,16 @@ private extension NewTransactionView {
     }
 
     var categoryDropdown: some View {
-        AppDropdown(isOpen: $showCategoryDropdown, minWidth: 280) {
-            FormField(label: "Category", isInteractive: true) {
-                HStack(spacing: AppSpacing.sm) {
-                    if let cat = viewModel.selectedCategory {
-                        Image(systemName: cat.icon)
-                            .imageScale(.small)
-                            .foregroundStyle(Color(hex: cat.color))
-                        Text(cat.name)
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                    } else {
-                        Text("Select Category")
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.55))
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .rotationEffect(.degrees(showCategoryDropdown ? 180 : 0))
-                        .animation(.easeInOut(duration: 0.15), value: showCategoryDropdown)
-                }
-            }
-        } content: {
-            AppDropdownRow(
-                isSelected: viewModel.selectedCategoryId == nil,
-                action: {
-                    viewModel.selectedCategoryId = nil
-                    showCategoryDropdown = false
-                }
-            ) {
-                Text("None")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-            }
-
-            ForEach(viewModel.filteredCategories) { category in
-                AppDropdownRow(
-                    isSelected: viewModel.selectedCategoryId == category.id,
-                    action: {
-                        viewModel.selectedCategoryId = category.id
-                        showCategoryDropdown = false
-                    }
-                ) {
-                    Image(systemName: category.icon)
-                        .imageScale(.small)
-                        .foregroundStyle(Color(hex: category.color))
-                        .frame(width: 18)
-                    Text(category.name)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurface)
-                }
-            }
-        }
+        SearchableSinglePicker(
+            items: viewModel.filteredCategories,
+            selectedId: $viewModel.selectedCategoryId,
+            id: \.id,
+            label: "Category",
+            placeholder: "Select Category",
+            name: \.name,
+            icon: { (systemName: $0.icon, color: Color(hex: $0.color)) },
+            includeNone: true
+        )
     }
 }
 
@@ -203,41 +154,14 @@ private extension NewTransactionView {
     }
 
     var accountDropdown: some View {
-        AppDropdown(isOpen: $showAccountDropdown, minWidth: 260) {
-            FormField(label: "Account", isInteractive: true) {
-                HStack(spacing: AppSpacing.sm) {
-                    Text(viewModel.selectedAccount?.name ?? "Select Account")
-                        .font(.appBody)
-                        .foregroundStyle(
-                            viewModel.selectedAccount != nil
-                                ? Color.appOnSurface
-                                : Color.appOnSurfaceVariant.opacity(0.55)
-                        )
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .rotationEffect(.degrees(showAccountDropdown ? 180 : 0))
-                        .animation(.easeInOut(duration: 0.15), value: showAccountDropdown)
-                }
-            }
-        } content: {
-            ForEach(viewModel.accounts) { account in
-                AppDropdownRow(
-                    isSelected: viewModel.selectedAccountId == account.id,
-                    action: {
-                        viewModel.selectedAccountId = account.id
-                        showAccountDropdown = false
-                    }
-                ) {
-                    Text(account.name)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurface)
-                }
-            }
-        }
+        SearchableSinglePicker(
+            items: viewModel.accounts,
+            selectedId: $viewModel.selectedAccountId,
+            id: \.id,
+            label: "Account",
+            placeholder: "Select Account",
+            name: \.name
+        )
     }
 }
 
@@ -373,51 +297,14 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var tagsSection: some View {
-        AppDropdown(isOpen: $showTagsDropdown, minWidth: 280) {
-            FormField(label: "Tags", isInteractive: true) {
-                HStack(spacing: AppSpacing.sm) {
-                    if viewModel.selectedTags.isEmpty {
-                        Text(viewModel.tags.isEmpty ? "No tags yet" : "Select tags")
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.55))
-                    } else {
-                        // Compact, comma-joined preview in the trigger; full
-                        // chips with remove controls render below.
-                        Text(viewModel.selectedTags.map(\.name).joined(separator: ", "))
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .rotationEffect(.degrees(showTagsDropdown ? 180 : 0))
-                        .animation(.easeInOut(duration: 0.15), value: showTagsDropdown)
-                }
-            }
-        } content: {
-            if viewModel.tags.isEmpty {
-                Text("No tags yet — create one from the Tags screen.")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .padding(.horizontal, AppSpacing.md)
-                    .padding(.vertical, AppSpacing.sm)
-            } else {
-                ForEach(viewModel.tags) { tag in
-                    AppDropdownRow(
-                        isSelected: viewModel.selectedTagIds.contains(tag.id),
-                        // Multi-select: toggle without dismissing.
-                        action: { viewModel.toggleTag(tag.id) }
-                    ) {
-                        Text(tag.name)
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                    }
-                }
-            }
-        }
+        SearchableMultiPicker(
+            items: viewModel.tags,
+            selectedIds: $viewModel.selectedTagIds,
+            label: "Tags",
+            placeholder: viewModel.tags.isEmpty ? "No tags yet" : "Select tags",
+            name: \.name,
+            emptyItemsMessage: "No tags yet — create one from the Tags screen."
+        )
     }
 }
 
