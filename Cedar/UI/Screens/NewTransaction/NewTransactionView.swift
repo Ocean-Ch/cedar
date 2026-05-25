@@ -6,10 +6,11 @@ import SwiftUI
 // fields with floating labels above the value, in-house dropdowns and
 // calendar popovers (no native macOS Menu / .graphical DatePicker). Receipt
 // attachment is a compact inline pill at the bottom.
+//
+// Chrome (header, footer, sizing, dismiss-on-save) is delegated to FormSheet.
 
 struct NewTransactionView: View {
     @State private var viewModel: NewTransactionViewModel
-    @Environment(\.dismiss) private var dismiss
 
     @State private var showDatePopover = false
     @State private var showCategoryDropdown = false
@@ -28,67 +29,33 @@ struct NewTransactionView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                    kindToggleSection
-                    amountSection
-                    essentialsSection
-                    contextSection
-                    recurrenceSection
+        FormSheet(
+            title: viewModel.headerTitle,
+            size: .tall,
+            isSaving: viewModel.isSaving,
+            errorMessage: viewModel.errorMessage,
+            primaryLabel: viewModel.saveButtonLabel,
+            primaryAction: { viewModel.save() },
+            didSave: viewModel.didSave
+        ) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                kindToggleSection
+                amountSection
+                essentialsSection
+                contextSection
+                recurrenceSection
 
-                    Divider()
-                        .overlay(Color.appOutlineVariant.opacity(0.4))
-                        .padding(.vertical, AppSpacing.xs)
+                Divider()
+                    .overlay(Color.appOutlineVariant.opacity(0.4))
+                    .padding(.vertical, AppSpacing.xs)
 
-                    tagsSection
-                    memoSection
-                    receiptAttachRow
-                }
-                .padding(.horizontal, AppSpacing.xl)
-                .padding(.vertical, AppSpacing.lg)
+                tagsSection
+                memoSection
+                receiptAttachRow
             }
-            footerActions
         }
-        .frame(minWidth: 620, idealWidth: 660, minHeight: 640, idealHeight: 720)
-        .background(Color.appSurfaceContainerLowest)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .tint(Color.appPrimary)
         .onAppear { viewModel.load() }
-        .onChange(of: viewModel.didSave) { _, saved in
-            if saved { dismiss() }
-        }
-    }
-}
-
-// MARK: - Header
-
-private extension NewTransactionView {
-    var header: some View {
-        HStack(alignment: .center) {
-            Text(viewModel.headerTitle)
-                .font(.appHeadline)
-                .foregroundStyle(Color.appOnSurface)
-
-            Spacer()
-
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .imageScale(.medium)
-                    .fontWeight(.thin)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-        }
-        .padding(.horizontal, AppSpacing.xl)
-        .padding(.top, AppSpacing.lg)
-        .padding(.bottom, AppSpacing.md)
     }
 }
 
@@ -577,52 +544,6 @@ private extension NewTransactionView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Footer actions
-
-private extension NewTransactionView {
-    var footerActions: some View {
-        HStack(spacing: AppSpacing.md) {
-            if let error = viewModel.errorMessage {
-                HStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .imageScale(.small)
-                        .foregroundStyle(Color.appError)
-                    Text(error)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appError)
-                        .lineLimit(2)
-                }
-                .transition(.opacity.combined(with: .move(edge: .leading)))
-            }
-
-            Spacer(minLength: 0)
-
-            Button("Cancel") {
-                dismiss()
-            }
-            .font(.appBody)
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .buttonStyle(.plain)
-
-            AppButton(
-                label: viewModel.isSaving ? "Saving..." : viewModel.saveButtonLabel,
-                variant: .primary,
-                action: { viewModel.save() }
-            )
-            .disabled(viewModel.isSaving)
-        }
-        .padding(.horizontal, AppSpacing.xl)
-        .padding(.vertical, AppSpacing.lg)
-        .background(Color.appSurfaceContainerLowest)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.appOutlineVariant.opacity(0.3))
-                .frame(height: 1)
-        }
-        .animation(.easeInOut(duration: 0.2), value: viewModel.errorMessage)
     }
 }
 
