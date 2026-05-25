@@ -25,6 +25,8 @@ struct CategoryCard: View {
 
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    var editLabel: String = "Edit category"
+    var deleteLabel: String = "Delete category"
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
@@ -55,8 +57,8 @@ struct CategoryCard: View {
                 alignment: .topTrailing,
                 onEdit: onEdit,
                 onDelete: onDelete,
-                editLabel: "Edit category",
-                deleteLabel: "Delete category"
+                editLabel: editLabel,
+                deleteLabel: deleteLabel
             )
 
             Text(category.name)

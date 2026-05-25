@@ -1,0 +1,211 @@
+import SwiftUI
+
+// MARK: - FormSheet
+// Shared chrome for every modal form sheet in Cedar (NewTransaction,
+// NewAccount, NewCategory, EditAccount, …). Owns *only* the things that
+// must be identical across forms: sizing presets, background + clip, header
+// silhouette (serif title + close button + ⎋ shortcut), footer silhouette
+// (optional destructive + optional inline error + Cancel + primary commit
+// AppButton + top hairline), and the `didSave → dismiss` lifecycle.
+//
+// The body slot is intentionally a free `@ViewBuilder` — forms compose
+// `FormField`s, pickers, hero amounts, disclosure panels, or large picker
+// surfaces (icon grid, color swatches) without the shell dictating layout.
+// See `docs/product.md` for the button vocabulary the footer encodes.
+
+struct FormSheet<Content: View>: View {
+
+    // MARK: Size presets
+
+    enum Size {
+        case compact    // small forms (e.g. NewCategory)
+        case standard   // typical forms (e.g. NewAccount)
+        case tall       // dense forms (e.g. NewTransaction)
+        case custom(width: CGFloat, height: CGFloat)
+
+        fileprivate var frame: (minWidth: CGFloat, idealWidth: CGFloat, minHeight: CGFloat, idealHeight: CGFloat) {
+            switch self {
+            case .compact:  return (520, 560, 480, 520)
+            case .standard: return (620, 680, 560, 620)
+            case .tall:     return (620, 660, 640, 720)
+            case .custom(let w, let h): return (w, w, h, h)
+            }
+        }
+    }
+
+    // MARK: Inputs
+
+    let title: String
+    var size: Size = .standard
+    var isSaving: Bool = false
+    var errorMessage: String? = nil
+    let primaryLabel: String
+    let primaryAction: () -> Void
+    /// Optional destructive action (e.g. "Delete Account") rendered on the
+    /// far left of the footer, well clear of the primary commit button.
+    var destructive: DestructiveAction? = nil
+    /// The form's "save committed" flag from its viewmodel. Flipping true
+    /// dismisses the sheet — the shell owns this lifecycle so individual
+    /// forms don't each re-implement an `.onChange`.
+    let didSave: Bool
+    var scrollable: Bool = true
+    @ViewBuilder let content: () -> Content
+
+    struct DestructiveAction {
+        let label: String
+        let action: () -> Void
+    }
+
+    @Environment(\.dismiss) private var dismiss
+
+    // MARK: Body
+
+    var body: some View {
+        let f = size.frame
+        return VStack(spacing: 0) {
+            header
+            bodySlot
+            footer
+        }
+        .frame(
+            minWidth: f.minWidth,
+            idealWidth: f.idealWidth,
+            minHeight: f.minHeight,
+            idealHeight: f.idealHeight
+        )
+        .background(Color.appSurfaceContainerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        .onChange(of: didSave) { _, saved in
+            if saved { dismiss() }
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            Text(title)
+                .font(.appHeadline)
+                .foregroundStyle(Color.appOnSurface)
+
+            Spacer()
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .imageScale(.medium)
+                    .fontWeight(.thin)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, AppSpacing.xl)
+        .padding(.top, AppSpacing.lg)
+        .padding(.bottom, AppSpacing.md)
+    }
+
+    // MARK: Body slot
+
+    @ViewBuilder
+    private var bodySlot: some View {
+        if scrollable {
+            ScrollView {
+                content()
+                    .padding(.horizontal, AppSpacing.xl)
+                    .padding(.vertical, AppSpacing.lg)
+            }
+        } else {
+            content()
+                .padding(.horizontal, AppSpacing.xl)
+                .padding(.vertical, AppSpacing.lg)
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    // MARK: Footer
+
+    private var footer: some View {
+        HStack(spacing: AppSpacing.md) {
+            if let destructive {
+                Button(destructive.label, action: destructive.action)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appError)
+                    .buttonStyle(.plain)
+            }
+
+            if let errorMessage {
+                HStack(spacing: AppSpacing.xs) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .imageScale(.small)
+                        .foregroundStyle(Color.appError)
+                    Text(errorMessage)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appError)
+                        .lineLimit(2)
+                }
+                .transition(.opacity.combined(with: .move(edge: .leading)))
+            }
+
+            Spacer(minLength: 0)
+
+            Button("Cancel") {
+                dismiss()
+            }
+            .font(.appBody)
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .buttonStyle(.plain)
+
+            AppButton(
+                label: isSaving ? "Saving..." : primaryLabel,
+                variant: .primary,
+                action: primaryAction
+            )
+            .disabled(isSaving)
+        }
+        .padding(.horizontal, AppSpacing.xl)
+        .padding(.vertical, AppSpacing.lg)
+        .background(Color.appSurfaceContainerLowest)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color.appOutlineVariant.opacity(0.3))
+                .frame(height: 1)
+        }
+        .animation(.easeInOut(duration: 0.2), value: errorMessage)
+    }
+}
+
+// MARK: - Preview
+
+#Preview("FormSheet") {
+    FormSheet(
+        title: "New Example",
+        size: .standard,
+        isSaving: false,
+        errorMessage: nil,
+        primaryLabel: "Save Example",
+        primaryAction: {},
+        didSave: false
+    ) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            FormField(label: "Name") {
+                TextField("e.g. Personal Checking", text: .constant(""))
+                    .font(.appBody)
+                    .textFieldStyle(.plain)
+            }
+            FormField(label: "Currency", isInteractive: true) {
+                HStack {
+                    Text("USD — Dollar").font(.appBody)
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .fontWeight(.thin)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            }
+        }
+    }
+}

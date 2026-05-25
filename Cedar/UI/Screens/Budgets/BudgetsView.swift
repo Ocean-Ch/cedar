@@ -13,9 +13,13 @@ import SwiftUI
 
 struct BudgetsView: View {
     @State private var viewModel: BudgetsViewModel
+    @State private var editingRow: CategoryBudgetRow?
+    @State private var pendingDelete: CategoryBudgetRow?
+    var onAddBudget: (() -> Void)?
 
-    init(viewModel: BudgetsViewModel) {
+    init(viewModel: BudgetsViewModel, onAddBudget: (() -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onAddBudget = onAddBudget
     }
 
     var body: some View {
@@ -23,13 +27,32 @@ struct BudgetsView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 headerSection
                 heroSection
-                taperedDivider
+                TaperedBranchDivider()
                 allocationLedgerSection
             }
             .padding(AppSpacing.xl)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        .sheet(item: $editingRow, onDismiss: { viewModel.load() }) { row in
+            NewBudgetView(viewModel: viewModel.makeEditViewModel(for: row.budget))
+        }
+        .alert(
+            "Delete this budget?",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            presenting: pendingDelete
+        ) { row in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteBudget(row.budget.id)
+                pendingDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDelete = nil }
+        } message: { row in
+            Text("The budget for \(row.category.name) will be removed. Transactions in this category remain unchanged.")
+        }
     }
 }
 
@@ -37,9 +60,17 @@ struct BudgetsView: View {
 
 private extension BudgetsView {
     var headerSection: some View {
-        Text("Monthly Growth")
-            .font(.appHeadline)
-            .foregroundStyle(Color.appOnSurface)
+        HStack(alignment: .bottom) {
+            Text("Monthly Growth")
+                .font(.appHeadline)
+                .foregroundStyle(Color.appOnSurface)
+            Spacer()
+            if viewModel.hasBudgets {
+                PillButton(label: "Add Budget", style: .secondary) {
+                    onAddBudget?()
+                }
+            }
+        }
     }
 }
 
@@ -102,20 +133,6 @@ private extension BudgetsView {
     }
 }
 
-// MARK: - Tapered Divider
-
-private extension BudgetsView {
-    var taperedDivider: some View {
-        Rectangle()
-            .fill(LinearGradient(
-                colors: [.clear, Color.appTertiaryFixedDim, .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            ))
-            .frame(height: 1)
-    }
-}
-
 // MARK: - Allocation Ledger
 
 private extension BudgetsView {
@@ -127,24 +144,13 @@ private extension BudgetsView {
 
     var allocationLedgerSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text("Allocation Ledger")
-                        .font(.appHeadlineSm)
-                        .foregroundStyle(Color.appOnSurface)
-                    Text("Current Period: \(currentPeriodLabel)")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-                Spacer()
-                if viewModel.hasBudgets {
-                    Button { /* Phase 1B-v */ } label: {
-                        Text("Manage Budget →")
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appPrimary)
-                    }
-                    .buttonStyle(.plain)
-                }
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Allocation Ledger")
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("Current Period: \(currentPeriodLabel)")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
             if viewModel.hasBudgets {
@@ -153,7 +159,11 @@ private extension BudgetsView {
                     ForEach(viewModel.categoryRows) { row in
                         CategoryCard(
                             category: row.category,
-                            summary: row.summary
+                            summary: row.summary,
+                            onEdit: { editingRow = row },
+                            onDelete: { pendingDelete = row },
+                            editLabel: "Edit budget",
+                            deleteLabel: "Delete budget"
                         )
                     }
                 }
@@ -163,17 +173,9 @@ private extension BudgetsView {
         }
     }
 
-    /// Restraint over decoration — the section header already explains the
-    /// surface, the 0% rings already telegraph the state. A single capsule
-    /// CTA in generous whitespace reads as intentional, not barren.
     var emptyAllocationState: some View {
-        PillButton(
-            icon: nil,
-            label: "Set budget",
-            style: .secondary,
-            size: .large
-        ) {
-            /* Phase 1B-v — wire to NewBudgetView */
+        PillButton(label: "Add Budget", style: .secondary, size: .large) {
+            onAddBudget?()
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, AppSpacing.xxl * 1.5)

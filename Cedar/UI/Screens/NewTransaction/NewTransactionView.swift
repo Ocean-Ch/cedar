@@ -6,21 +6,18 @@ import SwiftUI
 // fields with floating labels above the value, in-house dropdowns and
 // calendar popovers (no native macOS Menu / .graphical DatePicker). Receipt
 // attachment is a compact inline pill at the bottom.
+//
+// Chrome (header, footer, sizing, dismiss-on-save) is delegated to FormSheet.
 
 struct NewTransactionView: View {
     @State private var viewModel: NewTransactionViewModel
-    @Environment(\.dismiss) private var dismiss
 
     @State private var showDatePopover = false
-    @State private var showCategoryDropdown = false
-    @State private var showAccountDropdown = false
-    @State private var showTagsDropdown = false
-    @State private var showFrequencyDropdown = false
     @State private var showEndDatePopover = false
     @FocusState private var focusedField: FocusedField?
 
     private enum FocusedField: Hashable {
-        case amount, payee, memo
+        case payee, memo
     }
 
     init(viewModel: NewTransactionViewModel) {
@@ -28,67 +25,33 @@ struct NewTransactionView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                    kindToggleSection
-                    amountSection
-                    essentialsSection
-                    contextSection
-                    recurrenceSection
+        FormSheet(
+            title: viewModel.headerTitle,
+            size: .tall,
+            isSaving: viewModel.isSaving,
+            errorMessage: viewModel.errorMessage,
+            primaryLabel: viewModel.saveButtonLabel,
+            primaryAction: { viewModel.save() },
+            didSave: viewModel.didSave
+        ) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                kindToggleSection
+                amountSection
+                essentialsSection
+                contextSection
+                recurrenceSection
 
-                    Divider()
-                        .overlay(Color.appOutlineVariant.opacity(0.4))
-                        .padding(.vertical, AppSpacing.xs)
+                Divider()
+                    .overlay(Color.appOutlineVariant.opacity(0.4))
+                    .padding(.vertical, AppSpacing.xs)
 
-                    tagsSection
-                    memoSection
-                    receiptAttachRow
-                }
-                .padding(.horizontal, AppSpacing.xl)
-                .padding(.vertical, AppSpacing.lg)
+                tagsSection
+                memoSection
+                receiptAttachRow
             }
-            footerActions
         }
-        .frame(minWidth: 620, idealWidth: 660, minHeight: 640, idealHeight: 720)
-        .background(Color.appSurfaceContainerLowest)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .tint(Color.appPrimary)
         .onAppear { viewModel.load() }
-        .onChange(of: viewModel.didSave) { _, saved in
-            if saved { dismiss() }
-        }
-    }
-}
-
-// MARK: - Header
-
-private extension NewTransactionView {
-    var header: some View {
-        HStack(alignment: .center) {
-            Text(viewModel.headerTitle)
-                .font(.appHeadline)
-                .foregroundStyle(Color.appOnSurface)
-
-            Spacer()
-
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .imageScale(.medium)
-                    .fontWeight(.thin)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-        }
-        .padding(.horizontal, AppSpacing.xl)
-        .padding(.top, AppSpacing.lg)
-        .padding(.bottom, AppSpacing.md)
     }
 }
 
@@ -96,34 +59,14 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var kindToggleSection: some View {
-        HStack(spacing: 0) {
-            kindToggleButton(label: "Expense", isExpense: true)
-            kindToggleButton(label: "Income",  isExpense: false)
-        }
-        .padding(3)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(Capsule())
+        SegmentedPillPicker<Bool>(
+            segments: [
+                .init(label: "Expense", value: true),
+                .init(label: "Income",  value: false),
+            ],
+            selection: $viewModel.isExpense
+        )
         .frame(maxWidth: 240, alignment: .leading)
-    }
-
-    func kindToggleButton(label: String, isExpense: Bool) -> some View {
-        let isSelected = viewModel.isExpense == isExpense
-        return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                viewModel.isExpense = isExpense
-            }
-        } label: {
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurfaceVariant)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, AppSpacing.xs + 1)
-                .background(
-                    Capsule().fill(isSelected ? Color.appPrimary : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
     }
 }
 
@@ -136,52 +79,13 @@ private extension NewTransactionView {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-                Text("$")
-                    .font(.appDisplayLg)
-                    .foregroundStyle(Color.appPrimary.opacity(0.35))
-
-                TextField("0.00", text: $viewModel.amountText)
-                    .font(.appDisplayLg)
-                    .foregroundStyle(Color.appPrimary)
-                    .textFieldStyle(.plain)
-                    .focused($focusedField, equals: .amount)
-                    .onChange(of: viewModel.amountText) { _, newValue in
-                        let sanitized = sanitizeAmount(newValue)
-                        if sanitized != newValue { viewModel.amountText = sanitized }
-                    }
-            }
+            HeroAmountField(mode: .editable(text: $viewModel.amountText))
 
             Rectangle()
                 .fill(Color.appOutlineVariant.opacity(0.6))
                 .frame(height: 1)
                 .padding(.top, AppSpacing.xs)
         }
-    }
-
-    /// Strips non-numeric input, accepts a single decimal point, and caps
-    /// the fractional component at 2 digits. Comma is normalized to period
-    /// so locales that paste 12,34 still land on 12.34.
-    func sanitizeAmount(_ raw: String) -> String {
-        var seenDot = false
-        var afterDot = 0
-        var out = ""
-        for ch in raw {
-            if ch.isNumber {
-                if seenDot {
-                    if afterDot < 2 {
-                        out.append(ch)
-                        afterDot += 1
-                    }
-                } else {
-                    out.append(ch)
-                }
-            } else if (ch == "." || ch == ",") && !seenDot {
-                seenDot = true
-                out.append(".")
-            }
-        }
-        return out
     }
 }
 
@@ -203,61 +107,16 @@ private extension NewTransactionView {
     }
 
     var categoryDropdown: some View {
-        AppDropdown(isOpen: $showCategoryDropdown, minWidth: 280) {
-            FormField(label: "Category", isInteractive: true) {
-                HStack(spacing: AppSpacing.sm) {
-                    if let cat = viewModel.selectedCategory {
-                        Image(systemName: cat.icon)
-                            .imageScale(.small)
-                            .foregroundStyle(Color(hex: cat.color))
-                        Text(cat.name)
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                    } else {
-                        Text("Select Category")
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.55))
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .rotationEffect(.degrees(showCategoryDropdown ? 180 : 0))
-                        .animation(.easeInOut(duration: 0.15), value: showCategoryDropdown)
-                }
-            }
-        } content: {
-            AppDropdownRow(
-                isSelected: viewModel.selectedCategoryId == nil,
-                action: {
-                    viewModel.selectedCategoryId = nil
-                    showCategoryDropdown = false
-                }
-            ) {
-                Text("None")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-            }
-
-            ForEach(viewModel.filteredCategories) { category in
-                AppDropdownRow(
-                    isSelected: viewModel.selectedCategoryId == category.id,
-                    action: {
-                        viewModel.selectedCategoryId = category.id
-                        showCategoryDropdown = false
-                    }
-                ) {
-                    Image(systemName: category.icon)
-                        .imageScale(.small)
-                        .foregroundStyle(Color(hex: category.color))
-                        .frame(width: 18)
-                    Text(category.name)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurface)
-                }
-            }
-        }
+        SearchableSinglePicker(
+            items: viewModel.filteredCategories,
+            selectedId: $viewModel.selectedCategoryId,
+            id: \.id,
+            label: "Category",
+            placeholder: "Select Category",
+            name: \.name,
+            icon: { (systemName: $0.icon, color: Color(hex: $0.color)) },
+            includeNone: true
+        )
     }
 }
 
@@ -295,41 +154,14 @@ private extension NewTransactionView {
     }
 
     var accountDropdown: some View {
-        AppDropdown(isOpen: $showAccountDropdown, minWidth: 260) {
-            FormField(label: "Account", isInteractive: true) {
-                HStack(spacing: AppSpacing.sm) {
-                    Text(viewModel.selectedAccount?.name ?? "Select Account")
-                        .font(.appBody)
-                        .foregroundStyle(
-                            viewModel.selectedAccount != nil
-                                ? Color.appOnSurface
-                                : Color.appOnSurfaceVariant.opacity(0.55)
-                        )
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .rotationEffect(.degrees(showAccountDropdown ? 180 : 0))
-                        .animation(.easeInOut(duration: 0.15), value: showAccountDropdown)
-                }
-            }
-        } content: {
-            ForEach(viewModel.accounts) { account in
-                AppDropdownRow(
-                    isSelected: viewModel.selectedAccountId == account.id,
-                    action: {
-                        viewModel.selectedAccountId = account.id
-                        showAccountDropdown = false
-                    }
-                ) {
-                    Text(account.name)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurface)
-                }
-            }
-        }
+        SearchableSinglePicker(
+            items: viewModel.accounts,
+            selectedId: $viewModel.selectedAccountId,
+            id: \.id,
+            label: "Account",
+            placeholder: "Select Account",
+            name: \.name
+        )
     }
 }
 
@@ -404,28 +236,12 @@ private extension NewTransactionView {
     }
 
     var frequencyPicker: some View {
-        HStack(spacing: 0) {
-            ForEach(RecurrenceFrequency.allCases, id: \.rawValue) { freq in
-                let isSelected = viewModel.frequency == freq
-                Button {
-                    viewModel.frequency = freq
-                } label: {
-                    Text(freq.label)
-                        .appLabelStyle()
-                        .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurface)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, AppSpacing.xs + 1)
-                        .background(
-                            Capsule().fill(isSelected ? Color.appPrimary : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-                .contentShape(Capsule())
-            }
-        }
-        .padding(3)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(Capsule())
+        SegmentedPillPicker<RecurrenceFrequency>(
+            segments: RecurrenceFrequency.allCases.map {
+                .init(label: $0.label, value: $0)
+            },
+            selection: $viewModel.frequency
+        )
     }
 
     var endsRow: some View {
@@ -481,51 +297,14 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var tagsSection: some View {
-        AppDropdown(isOpen: $showTagsDropdown, minWidth: 280) {
-            FormField(label: "Tags", isInteractive: true) {
-                HStack(spacing: AppSpacing.sm) {
-                    if viewModel.selectedTags.isEmpty {
-                        Text(viewModel.tags.isEmpty ? "No tags yet" : "Select tags")
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.55))
-                    } else {
-                        // Compact, comma-joined preview in the trigger; full
-                        // chips with remove controls render below.
-                        Text(viewModel.selectedTags.map(\.name).joined(separator: ", "))
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .rotationEffect(.degrees(showTagsDropdown ? 180 : 0))
-                        .animation(.easeInOut(duration: 0.15), value: showTagsDropdown)
-                }
-            }
-        } content: {
-            if viewModel.tags.isEmpty {
-                Text("No tags yet — create one from the Tags screen.")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .padding(.horizontal, AppSpacing.md)
-                    .padding(.vertical, AppSpacing.sm)
-            } else {
-                ForEach(viewModel.tags) { tag in
-                    AppDropdownRow(
-                        isSelected: viewModel.selectedTagIds.contains(tag.id),
-                        // Multi-select: toggle without dismissing.
-                        action: { viewModel.toggleTag(tag.id) }
-                    ) {
-                        Text(tag.name)
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                    }
-                }
-            }
-        }
+        SearchableMultiPicker(
+            items: viewModel.tags,
+            selectedIds: $viewModel.selectedTagIds,
+            label: "Tags",
+            placeholder: viewModel.tags.isEmpty ? "No tags yet" : "Select tags",
+            name: \.name,
+            emptyItemsMessage: "No tags yet — create one from the Tags screen."
+        )
     }
 }
 
@@ -577,85 +356,6 @@ private extension NewTransactionView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Footer actions
-
-private extension NewTransactionView {
-    var footerActions: some View {
-        HStack(spacing: AppSpacing.md) {
-            if let error = viewModel.errorMessage {
-                HStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .imageScale(.small)
-                        .foregroundStyle(Color.appError)
-                    Text(error)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appError)
-                        .lineLimit(2)
-                }
-                .transition(.opacity.combined(with: .move(edge: .leading)))
-            }
-
-            Spacer(minLength: 0)
-
-            Button("Cancel") {
-                dismiss()
-            }
-            .font(.appBody)
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .buttonStyle(.plain)
-
-            AppButton(
-                label: viewModel.isSaving ? "Saving..." : viewModel.saveButtonLabel,
-                variant: .primary,
-                action: { viewModel.save() }
-            )
-            .disabled(viewModel.isSaving)
-        }
-        .padding(.horizontal, AppSpacing.xl)
-        .padding(.vertical, AppSpacing.lg)
-        .background(Color.appSurfaceContainerLowest)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color.appOutlineVariant.opacity(0.3))
-                .frame(height: 1)
-        }
-        .animation(.easeInOut(duration: 0.2), value: viewModel.errorMessage)
-    }
-}
-
-// MARK: - FormField
-// Bordered pill with the label sitting on top and the control below. One
-// field language across the sheet — text input, custom dropdown trigger,
-// and date popover trigger all share this container.
-//
-// `isInteractive` switches the inner content alignment so that menu/popover
-// triggers expand to fill the row (so the whole pill is clickable when
-// wrapped in a Button).
-
-private struct FormField<Content: View>: View {
-    let label: String
-    var isInteractive: Bool = false
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.vertical, AppSpacing.sm + 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .overlay {
-            RoundedRectangle(cornerRadius: AppRadius.lg)
-                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
-        }
     }
 }
 

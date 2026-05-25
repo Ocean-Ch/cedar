@@ -158,6 +158,4 @@ Test names follow `test_{operation}_{condition}_{outcome}`, e.g. `test_createTra
 
 Items that work today but violate a principle above. Worth fixing opportunistically; not blocking.
 
-- **`SidebarView` re-implements `SidebarNavItem` inline** instead of calling the atomic component. Should delegate to `SidebarNavItem`.
-- **Three inline "segmented pill picker" implementations** — on Dashboard (chart range), Accounts (group filter), Categories (kind filter). Same visual pattern, three copies. Worth extracting into a single atomic if a fourth use site appears.
-- **`AppButton` and `PillButton` overlap.** `PillButton` is the unified action-pill (toolbar CTA, +Add affordances, empty-state CTAs). `AppButton` survives for in-form CTAs and utility buttons (Export, Generate, Load More). The split is intentional today but worth revisiting once forms are touched.
+*Currently empty.* When something starts to feel like debt — a pattern duplicated across three places, a shape that resists the rules above, a primitive used in two contradictory roles — record it here so the next contributor can pick it up.

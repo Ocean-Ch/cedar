@@ -24,7 +24,7 @@ struct SidebarView: View {
                 }
             }
 
-            taperedBranchDivider
+            TaperedBranchDivider()
                 .padding(.vertical, AppSpacing.md)
                 .padding(.horizontal, AppSpacing.lg)
 
@@ -57,79 +57,26 @@ struct SidebarView: View {
         }
     }
 
-    // MARK: Nav Item
+    // MARK: Nav Items
 
-    @ViewBuilder
     private func navItem(_ destination: SidebarDestination) -> some View {
-        let isActive = selection == destination
-
-        Button {
-            selection = destination
-        } label: {
-            HStack(spacing: AppSpacing.sm) {
-                Image(systemName: destination.icon)
-                    .imageScale(.small)
-                    .symbolVariant(.none)
-                    .fontWeight(.thin)
-                    .frame(width: 16)
-
-                Text(destination.label.uppercased())
-                    .font(.appLabel)
-                    .tracking(0.55)
-            }
-            .foregroundStyle(
-                isActive
-                    ? Color.appOnSurface
-                    : Color.appOnSurfaceVariant.opacity(0.7)
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, AppSpacing.lg)
-            .padding(.vertical, AppSpacing.sm + 2)
-            // Active indicator: 2pt primary bar on the right edge
-            .overlay(alignment: .trailing) {
-                if isActive {
-                    Rectangle()
-                        .fill(Color.appPrimary)
-                        .frame(width: 2)
-                }
-            }
-        }
-        .buttonStyle(.plain)
+        SidebarNavItem(
+            icon: destination.icon,
+            label: destination.label,
+            isActive: selection == destination,
+            action: { selection = destination }
+        )
     }
 
-    // MARK: Secondary Nav Item (Settings, Help — no destination routing yet)
-
+    /// Settings / Help — no destination routing yet. Same rendering as the
+    /// primary nav items but always inactive and tap is a no-op until wired.
     private func secondaryNavItem(icon: String, label: String) -> some View {
-        HStack(spacing: AppSpacing.sm) {
-            Image(systemName: icon)
-                .imageScale(.small)
-                .fontWeight(.thin)
-                .frame(width: 16)
-
-            Text(label.uppercased())
-                .font(.appLabel)
-                .tracking(0.55)
-        }
-        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, AppSpacing.lg)
-        .padding(.vertical, AppSpacing.sm + 2)
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Tapered Branch Divider
-    // docs/design-philosophy.md §5 — fades to transparent at both edges.
-
-    private var taperedBranchDivider: some View {
-        Rectangle()
-            .fill(
-                LinearGradient(
-                    colors: [.clear, Color.appTertiaryFixedDim, .clear],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-            .frame(height: 1)
+        SidebarNavItem(
+            icon: icon,
+            label: label,
+            isActive: false,
+            action: {}
+        )
     }
 
     // MARK: Footer Avatar

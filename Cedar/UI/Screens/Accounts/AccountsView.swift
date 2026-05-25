@@ -112,36 +112,14 @@ private extension AccountsView {
     /// time picker — so "what window" and "which subset" read as peer
     /// controls on opposite sides of the same band.
     var groupFilterPills: some View {
-        HStack(spacing: 0) {
-            groupPill(label: "All", value: nil)
-            ForEach(AccountGroup.allCases) { group in
-                groupPill(label: group.displayName, value: group)
-            }
-        }
-        .padding(AppSpacing.xs)
-        .background(Color.appSurfaceBright.opacity(0.8))
-        .clipShape(Capsule())
+        SegmentedPillPicker<AccountGroup?>(
+            segments: [.init(label: "All", value: nil)]
+                + AccountGroup.allCases.map {
+                    .init(label: $0.displayName, value: $0)
+                },
+            selection: $viewModel.selectedGroupFilter
+        )
     }
-
-    func groupPill(label: String, value: AccountGroup?) -> some View {
-        let isSelected = viewModel.selectedGroupFilter == value
-        return Button {
-            viewModel.selectedGroupFilter = value
-        } label: {
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appPrimary)
-                .padding(.horizontal, AppSpacing.sm)
-                .padding(.vertical, AppSpacing.xs)
-                .background(
-                    RoundedRectangle(cornerRadius: AppRadius.full)
-                        .fill(isSelected ? Color.appPrimary : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .contentShape(Rectangle())
-    }
-
 }
 
 // MARK: - Composition

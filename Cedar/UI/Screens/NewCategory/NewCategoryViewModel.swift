@@ -29,10 +29,7 @@ final class NewCategoryViewModel {
     }
 
     var headerTitle: String { isEditing ? "Edit Category" : "New Category" }
-    var saveButtonLabel: String {
-        if isSaving { return "Saving..." }
-        return isEditing ? "Save Changes" : "Save Category"
-    }
+    var saveButtonLabel: String { isEditing ? "Save Changes" : "Save Category" }
 
     // MARK: - UI state
 
