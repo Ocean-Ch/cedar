@@ -2,25 +2,13 @@ import SwiftUI
 
 // MARK: - HeroAmountField
 // The "this is the headline number for this form" treatment — big serif
-// digits in primary green with a $ prefix. Used by NewTransaction (the
-// transaction amount) and New/EditAccount (the initial / current balance).
-//
-// Two prefix styles encode where the amount lives:
-//   • `.ghost` — same display size as the digits, very faded. Reads as
-//     ambient context. Used when the amount IS the form's center of
-//     gravity (NewTransaction).
-//   • `.badge` — smaller, stronger color. Reads as a label on a one-time
-//     declaration. Used inside tinted-card wrappers (New/EditAccount).
-//
-// `Mode` picks editable vs read-only; the editable case also shares the
-// sanitizer so every amount input enforces the same numeric grammar.
+// digits in primary green with a faded ghost $ prefix sized like the
+// digits themselves. Used by NewTransaction (transaction amount) and
+// New/EditAccount (initial / current balance). Two modes: editable (with
+// the shared sanitizer wired in automatically) and readOnly (pre-formatted
+// string).
 
 struct HeroAmountField: View {
-
-    enum PrefixStyle {
-        case ghost
-        case badge
-    }
 
     enum Mode {
         case editable(text: Binding<String>, placeholder: String = "0.00")
@@ -28,26 +16,13 @@ struct HeroAmountField: View {
     }
 
     let mode: Mode
-    var prefixStyle: PrefixStyle = .ghost
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-            prefix
-            valueView
-        }
-    }
-
-    @ViewBuilder
-    private var prefix: some View {
-        switch prefixStyle {
-        case .ghost:
             Text("$")
                 .font(.appDisplayLg)
                 .foregroundStyle(Color.appPrimary.opacity(0.35))
-        case .badge:
-            Text("$")
-                .font(.appHeadlineSm)
-                .foregroundStyle(Color.appPrimaryContainer.opacity(0.8))
+            valueView
         }
     }
 
@@ -106,24 +81,17 @@ struct HeroAmountField: View {
 
     VStack(alignment: .leading, spacing: AppSpacing.xxl) {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Editable — ghost prefix")
+            Text("Editable")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
-            HeroAmountField(mode: .editable(text: $amount), prefixStyle: .ghost)
+            HeroAmountField(mode: .editable(text: $amount))
         }
 
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Editable — badge prefix")
+            Text("Read-only")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
-            HeroAmountField(mode: .editable(text: $amount), prefixStyle: .badge)
-        }
-
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Read-only — badge prefix")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            HeroAmountField(mode: .readOnly(formatted: "43,127.32"), prefixStyle: .badge)
+            HeroAmountField(mode: .readOnly(formatted: "43,127.32"))
         }
     }
     .padding(AppSpacing.xl)

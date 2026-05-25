@@ -119,34 +119,29 @@ private extension NewAccountView {
         }
     }
 
-    /// Opening balance gets its own tinted card so the act of declaring an
-    /// account's starting value reads as a one-time statement, not a regular
-    /// field. The hero serif amount is intentional. The shared sanitizer
-    /// and HeroAmountField extraction land in a follow-up commit.
+    /// Same hero-amount language NewTransaction uses for its transaction
+    /// amount — label above, ghost $ + serif digits, hairline underneath,
+    /// caveat as a quiet italic caption. Keeps the opening balance in the
+    /// form's vertical rhythm instead of walling it off in a tinted card.
     var initialBalanceCard: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text("Initial Balance")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            HeroAmountField(
-                mode: .editable(text: $viewModel.openingBalanceText),
-                prefixStyle: .badge
-            )
+            HeroAmountField(mode: .editable(text: $viewModel.openingBalanceText))
 
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "info.circle.fill")
-                    .imageScale(.small)
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
-                Text("This balance will be recorded as of today's date.")
-                    .font(.appBody)
-                    .italic()
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
-            }
+            Rectangle()
+                .fill(Color.appOutlineVariant.opacity(0.6))
+                .frame(height: 1)
+                .padding(.top, AppSpacing.xs)
+
+            Text("Recorded as of today's date.")
+                .font(.appBody)
+                .italic()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.75))
+                .padding(.top, AppSpacing.xs)
         }
-        .padding(AppSpacing.lg)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
     }
 
     func currencyName(for code: String) -> String {

@@ -122,10 +122,10 @@ private extension EditAccountView {
     }
 
     /// Read-only echo of the live balance — the user changes this by logging
-    /// transactions, not by editing the field. Same tinted-card treatment as
+    /// transactions, not by editing the field. Same hero-amount language as
     /// NewAccount's opening balance so the two screens read as a pair.
     var currentBalanceCard: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text("Current Balance")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
@@ -133,23 +133,20 @@ private extension EditAccountView {
             HeroAmountField(
                 mode: .readOnly(
                     formatted: viewModel.currentBalance.formatted(.number.precision(.fractionLength(2)))
-                ),
-                prefixStyle: .badge
+                )
             )
 
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "info.circle.fill")
-                    .imageScale(.small)
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
-                Text("Balance is updated automatically through transactions.")
-                    .font(.appBody)
-                    .italic()
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
-            }
+            Rectangle()
+                .fill(Color.appOutlineVariant.opacity(0.6))
+                .frame(height: 1)
+                .padding(.top, AppSpacing.xs)
+
+            Text("Updated automatically through transactions.")
+                .font(.appBody)
+                .italic()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.75))
+                .padding(.top, AppSpacing.xs)
         }
-        .padding(AppSpacing.lg)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
     }
 
     func currencyName(for code: String) -> String {
