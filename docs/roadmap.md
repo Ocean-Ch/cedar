@@ -25,8 +25,8 @@ Full schema and migrations. Repository protocols and GRDB implementations for ev
 ### 1B — Core UI ✅
 Design system (tokens for color, typography, spacing, radius). Atomic and composite component libraries. Five screens shipped and reachable from the sidebar: Dashboard, Accounts (titled "Holdings"), Transactions, Categories, Budgets. Create/edit flows for Transaction, Account, Category. Hover-reveal action vocabulary. Net worth chart with range selector. Budget utilization rings. Category distribution panels.
 
-### 1C — Budget editing, Assets, Liabilities, Rules UI — next
-Surface backend work that already exists. **New Budget / Edit Budget flow** — the Budgets tab reads and displays utilization but currently has no path to create or edit a budget; this is the most user-visible gap. Net-worth-relevant entities (Asset, Liability) need creation, list, and valuation flows. Rules need a management screen so users can express auto-categorization without code.
+### 1C — Assets, Liabilities, Rules UI — next
+Surface backend work that already exists. Net-worth-relevant entities (Asset, Liability) need creation, list, and valuation flows. Rules need a management screen so users can express auto-categorization without code. (Budget creation / editing shipped earlier in the cycle.)
 
 ### 1D — Import/Export, multi-currency, recurring — after 1C
 CSV import flow (the use case exists; the screen does not). Export to CSV/JSON. Currency conversion for net worth aggregation across accounts in different currencies. Surface the recurring-transaction modeling that already lives in the domain layer.
