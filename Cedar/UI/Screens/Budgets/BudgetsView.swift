@@ -174,13 +174,8 @@ private extension BudgetsView {
     }
 
     var emptyAllocationState: some View {
-        VStack(spacing: AppSpacing.md) {
-            Text("No budgets yet.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            PillButton(label: "Add Budget", style: .secondary, size: .large) {
-                onAddBudget?()
-            }
+        PillButton(label: "Add Budget", style: .secondary, size: .large) {
+            onAddBudget?()
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, AppSpacing.xxl * 1.5)
