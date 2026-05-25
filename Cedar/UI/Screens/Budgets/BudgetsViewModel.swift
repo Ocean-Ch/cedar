@@ -87,7 +87,8 @@ final class BudgetsViewModel {
                 summary: CategorySpendSummary(
                     spent: NSDecimalNumber(decimal: summary.spent).doubleValue,
                     budgeted: NSDecimalNumber(decimal: summary.budget.amount).doubleValue
-                )
+                ),
+                budget: summary.budget
             )
         }
         .sorted { lhs, rhs in
@@ -140,18 +141,24 @@ extension BudgetsViewModel {
 
         let now = Date()
         vm.hasBudgets = true
+        let housingId = UUID()
+        let foodId = UUID()
         vm.categoryRows = [
             CategoryBudgetRow(
-                id: UUID(),
-                category: Category(id: UUID(), createdAt: now, name: "Housing & Utilities",
+                id: housingId,
+                category: Category(id: housingId, createdAt: now, name: "Housing & Utilities",
                                    color: "#173124", icon: "house", parentCategoryId: nil, isSystem: false, kind: .expense),
-                summary: CategorySpendSummary(spent: 1200, budgeted: 1500)
+                summary: CategorySpendSummary(spent: 1200, budgeted: 1500),
+                budget: Budget(id: UUID(), createdAt: now, categoryId: housingId, amount: 1500,
+                               period: .monthly, startDate: now, endDate: nil, rollover: false, alertThreshold: 0.9)
             ),
             CategoryBudgetRow(
-                id: UUID(),
-                category: Category(id: UUID(), createdAt: now, name: "Food & Dining",
+                id: foodId,
+                category: Category(id: foodId, createdAt: now, name: "Food & Dining",
                                    color: "#77574d", icon: "fork.knife", parentCategoryId: nil, isSystem: false, kind: .expense),
-                summary: CategorySpendSummary(spent: 930, budgeted: 800)
+                summary: CategorySpendSummary(spent: 930, budgeted: 800),
+                budget: Budget(id: UUID(), createdAt: now, categoryId: foodId, amount: 800,
+                               period: .monthly, startDate: now, endDate: nil, rollover: false, alertThreshold: 0.9)
             ),
         ]
         vm.treeRingSlices = [

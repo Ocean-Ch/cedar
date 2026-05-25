@@ -9,6 +9,7 @@ struct CategoryBudgetRow: Identifiable {
     let id: UUID
     let category: Category
     let summary: CategorySpendSummary
+    let budget: Budget
 }
 
 // MARK: - CategorySpendMetric
