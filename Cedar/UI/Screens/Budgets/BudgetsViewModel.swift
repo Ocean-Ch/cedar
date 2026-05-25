@@ -142,7 +142,7 @@ final class BudgetsViewModel {
 
     /// Scores 0–100: how much of the total budget remains unspent.
     /// Returns nil when there are no budgeted categories to score against.
-    private func computeHealthScore(from summaries: [GetBudgetSummaryUseCase.Output]) -> Int? {
+    private func computeHealthScore(from summaries: [BudgetSummary]) -> Int? {
         let budgeted = summaries.reduce(Decimal(0)) { $0 + $1.budget.amount }
         guard budgeted > 0 else { return nil }
         let spent = summaries.reduce(Decimal(0)) { $0 + $1.spent }

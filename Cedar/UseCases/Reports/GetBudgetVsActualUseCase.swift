@@ -29,15 +29,12 @@ struct GetBudgetVsActualUseCase {
     }
 
     func execute(_ input: Input) throws -> [BudgetVsActual] {
-        let allBudgets = try budgets.fetchAll()
-        let summaryUseCase = GetBudgetSummaryUseCase(budgets: budgets, transactions: transactions)
-
         var results: [BudgetVsActual] = []
-        for budget in allBudgets {
+        for budget in try budgets.fetchAll() {
             guard let category = try categories.fetch(id: budget.categoryId) else { continue }
-            let summary = try summaryUseCase.execute(
-                GetBudgetSummaryUseCase.Input(categoryId: budget.categoryId, asOf: input.asOf)
-            )
+            let interval = BudgetSummaryCalculator.interval(for: budget, asOf: input.asOf)
+            let spent = try transactions.sumSpending(categoryId: budget.categoryId, interval: interval)
+            let summary = BudgetSummaryCalculator.summarize(budget: budget, spent: spent)
             results.append(BudgetVsActual(
                 category: category,
                 budgeted: budget.amount,

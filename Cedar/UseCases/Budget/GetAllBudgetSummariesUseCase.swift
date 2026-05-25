@@ -15,11 +15,11 @@ struct GetAllBudgetSummariesUseCase {
         self.transactions = transactions
     }
 
-    func execute(_ input: Input) throws -> [GetBudgetSummaryUseCase.Output] {
-        let allBudgets = try budgets.fetchAll()
-        let summaryUseCase = GetBudgetSummaryUseCase(budgets: budgets, transactions: transactions)
-        return try allBudgets.map { budget in
-            try summaryUseCase.execute(GetBudgetSummaryUseCase.Input(categoryId: budget.categoryId, asOf: input.asOf))
+    func execute(_ input: Input) throws -> [BudgetSummary] {
+        try budgets.fetchAll().map { budget in
+            let interval = BudgetSummaryCalculator.interval(for: budget, asOf: input.asOf)
+            let spent = try transactions.sumSpending(categoryId: budget.categoryId, interval: interval)
+            return BudgetSummaryCalculator.summarize(budget: budget, spent: spent)
         }
     }
 }
