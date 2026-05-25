@@ -63,34 +63,14 @@ struct NewTransactionView: View {
 
 private extension NewTransactionView {
     var kindToggleSection: some View {
-        HStack(spacing: 0) {
-            kindToggleButton(label: "Expense", isExpense: true)
-            kindToggleButton(label: "Income",  isExpense: false)
-        }
-        .padding(3)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(Capsule())
+        SegmentedPillPicker<Bool>(
+            segments: [
+                .init(label: "Expense", value: true),
+                .init(label: "Income",  value: false),
+            ],
+            selection: $viewModel.isExpense
+        )
         .frame(maxWidth: 240, alignment: .leading)
-    }
-
-    func kindToggleButton(label: String, isExpense: Bool) -> some View {
-        let isSelected = viewModel.isExpense == isExpense
-        return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                viewModel.isExpense = isExpense
-            }
-        } label: {
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurfaceVariant)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, AppSpacing.xs + 1)
-                .background(
-                    Capsule().fill(isSelected ? Color.appPrimary : Color.clear)
-                )
-        }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
     }
 }
 
@@ -371,28 +351,12 @@ private extension NewTransactionView {
     }
 
     var frequencyPicker: some View {
-        HStack(spacing: 0) {
-            ForEach(RecurrenceFrequency.allCases, id: \.rawValue) { freq in
-                let isSelected = viewModel.frequency == freq
-                Button {
-                    viewModel.frequency = freq
-                } label: {
-                    Text(freq.label)
-                        .appLabelStyle()
-                        .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appOnSurface)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, AppSpacing.xs + 1)
-                        .background(
-                            Capsule().fill(isSelected ? Color.appPrimary : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-                .contentShape(Capsule())
-            }
-        }
-        .padding(3)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(Capsule())
+        SegmentedPillPicker<RecurrenceFrequency>(
+            segments: RecurrenceFrequency.allCases.map {
+                .init(label: $0.label, value: $0)
+            },
+            selection: $viewModel.frequency
+        )
     }
 
     var endsRow: some View {
