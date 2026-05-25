@@ -1,17 +1,5 @@
 import SwiftUI
 
-// MARK: - CategoryBudgetRow
-// Used by the Budgets tab — kept here because BudgetsView already imports
-// the existing CategoryCard surface that pairs a Category with a spend
-// summary. The Categories tab itself no longer reads it.
-
-struct CategoryBudgetRow: Identifiable {
-    let id: UUID
-    let category: Category
-    let summary: CategorySpendSummary
-    let budget: Budget
-}
-
 // MARK: - CategorySpendMetric
 // Per-category month-to-date spend with a same-period comparison against last
 // month, used to label each card on the Categories tab.
