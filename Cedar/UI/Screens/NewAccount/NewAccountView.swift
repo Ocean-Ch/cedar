@@ -129,15 +129,10 @@ private extension NewAccountView {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-                Text("$")
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appPrimaryContainer.opacity(0.8))
-                TextField("0.00", text: $viewModel.openingBalanceText)
-                    .font(.appDisplayLg)
-                    .foregroundStyle(Color.appPrimary)
-                    .textFieldStyle(.plain)
-            }
+            HeroAmountField(
+                mode: .editable(text: $viewModel.openingBalanceText),
+                prefixStyle: .badge
+            )
 
             HStack(spacing: AppSpacing.xs) {
                 Image(systemName: "info.circle.fill")

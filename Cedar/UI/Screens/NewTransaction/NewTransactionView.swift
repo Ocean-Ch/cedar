@@ -21,7 +21,7 @@ struct NewTransactionView: View {
     @FocusState private var focusedField: FocusedField?
 
     private enum FocusedField: Hashable {
-        case amount, payee, memo
+        case payee, memo
     }
 
     init(viewModel: NewTransactionViewModel) {
@@ -83,52 +83,13 @@ private extension NewTransactionView {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-                Text("$")
-                    .font(.appDisplayLg)
-                    .foregroundStyle(Color.appPrimary.opacity(0.35))
-
-                TextField("0.00", text: $viewModel.amountText)
-                    .font(.appDisplayLg)
-                    .foregroundStyle(Color.appPrimary)
-                    .textFieldStyle(.plain)
-                    .focused($focusedField, equals: .amount)
-                    .onChange(of: viewModel.amountText) { _, newValue in
-                        let sanitized = sanitizeAmount(newValue)
-                        if sanitized != newValue { viewModel.amountText = sanitized }
-                    }
-            }
+            HeroAmountField(mode: .editable(text: $viewModel.amountText))
 
             Rectangle()
                 .fill(Color.appOutlineVariant.opacity(0.6))
                 .frame(height: 1)
                 .padding(.top, AppSpacing.xs)
         }
-    }
-
-    /// Strips non-numeric input, accepts a single decimal point, and caps
-    /// the fractional component at 2 digits. Comma is normalized to period
-    /// so locales that paste 12,34 still land on 12.34.
-    func sanitizeAmount(_ raw: String) -> String {
-        var seenDot = false
-        var afterDot = 0
-        var out = ""
-        for ch in raw {
-            if ch.isNumber {
-                if seenDot {
-                    if afterDot < 2 {
-                        out.append(ch)
-                        afterDot += 1
-                    }
-                } else {
-                    out.append(ch)
-                }
-            } else if (ch == "." || ch == ",") && !seenDot {
-                seenDot = true
-                out.append(".")
-            }
-        }
-        return out
     }
 }
 

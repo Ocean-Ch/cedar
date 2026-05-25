@@ -130,14 +130,12 @@ private extension EditAccountView {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-                Text("$")
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appPrimaryContainer.opacity(0.8))
-                Text(viewModel.currentBalance.formatted(.number.precision(.fractionLength(2))))
-                    .font(.appDisplayLg)
-                    .foregroundStyle(Color.appPrimary)
-            }
+            HeroAmountField(
+                mode: .readOnly(
+                    formatted: viewModel.currentBalance.formatted(.number.precision(.fractionLength(2)))
+                ),
+                prefixStyle: .badge
+            )
 
             HStack(spacing: AppSpacing.xs) {
                 Image(systemName: "info.circle.fill")
