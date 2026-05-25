@@ -626,39 +626,6 @@ private extension NewTransactionView {
     }
 }
 
-// MARK: - FormField
-// Bordered pill with the label sitting on top and the control below. One
-// field language across the sheet — text input, custom dropdown trigger,
-// and date popover trigger all share this container.
-//
-// `isInteractive` switches the inner content alignment so that menu/popover
-// triggers expand to fill the row (so the whole pill is clickable when
-// wrapped in a Button).
-
-private struct FormField<Content: View>: View {
-    let label: String
-    var isInteractive: Bool = false
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.vertical, AppSpacing.sm + 2)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .overlay {
-            RoundedRectangle(cornerRadius: AppRadius.lg)
-                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
-        }
-    }
-}
-
 // MARK: - Preview
 
 #Preview("NewTransactionView") {
