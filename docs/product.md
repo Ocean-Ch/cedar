@@ -56,6 +56,10 @@ If a layout feels slightly crowded, double the padding. Hero numbers offset left
 
 The global "New Transaction" pill lives in the top-right toolbar of the app shell. Every screen sees the same button in the same place. Screen-specific "+ Add X" affordances (Add Account, Add Category, Set Budget) are rendered as outlined secondary pills inside the relevant surface — same silhouette as the global CTA, less visual weight. This makes navigation predictable without making every screen look the same.
 
+### Pills start flows; rectangles commit them
+
+The two button silhouettes encode a real distinction and should not be merged. **Pills** (`PillButton`, capsule, uppercase tiny-label) are entry points — *start something*: the toolbar "New Transaction" CTA, the "+ Add Account" inside a populated surface, the "+ Add Category" inside Categories. **Rectangles** (`AppButton`, rounded rect, mixed-case body) are commits — *finish this form*: the "Save Transaction" / "Save Account" / "Save Changes" at the bottom of every modal sheet. A user should learn once: green pill means "open a flow," green rectangle means "complete the flow." Cancel and other dismissive actions are bare text, shared via `FormSheet`'s footer — never restyled per form.
+
 ### Empty states are CTAs, not apologies
 
 When a surface has no data — no accounts, no budgets, no categorized expenses — the empty state shows the action that fills it, in generous whitespace, with at most one short line of context. No illustrations, no apologies, no instructions in paragraph form.

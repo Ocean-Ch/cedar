@@ -33,7 +33,7 @@ CSV import flow (the use case exists; the screen does not). Export to CSV/JSON. 
 
 ### Cross-cutting — running alongside 1C / 1D
 - Fill out the use case test grid (today's coverage is sparse).
-- Resolve the known cleanup items listed in `architecture.md` (sidebar duplication, segmented-pill picker extraction, the `AppButton`/`PillButton` overlap once forms are next touched).
+- Surface and resolve cleanup as it emerges — see `architecture.md`'s "Known cleanup" section.
 
 **Deliverable for Phase 1:** a complete, usable macOS app — accounts, transactions, categories, budgets, assets, liabilities, rules, import/export — no server required.
 
