@@ -2,10 +2,10 @@ import SwiftUI
 
 // MARK: - BudgetsViewModel
 // Owns the data behind the Budgets tab: the Allocation Ledger (only the
-// categories that actually have a budget), the budget-health hero (rings +
-// score + growth), and the shared utilization summary. Mirrors the dashboard's
-// "Budget Health" card so a category that is not yet budgeted does not appear
-// here — see `categoryRows` for the contract.
+// categories that actually have a budget), the budget hero (rings + pace),
+// and the shared utilization summary. Mirrors the dashboard's "Budget Health"
+// card so a category that is not yet budgeted does not appear here — see
+// `categoryRows` for the contract.
 
 @Observable
 final class BudgetsViewModel {
@@ -22,10 +22,10 @@ final class BudgetsViewModel {
     var overallUtilizationFormatted: String = "0%"
     /// Caption next to the hero — absolute totals (e.g. "$3,210 of $4,500").
     var totalBudgetCaption: String = ""
-    /// 0–100 composite budget health. Nil when no budgeted categories exist yet.
-    var healthScore: Int? = nil
-    /// Month-over-month spend change. Nil until historical comparison data is available.
-    var growthIndex: Double? = nil
+    /// Spending pace vs. month progress, in signed percentage points.
+    /// +12 = spent 12pp more than the month elapsed; -8 = spent 8pp less.
+    /// Nil when no budgeted categories exist yet.
+    var paceDelta: Int? = nil
     /// True when at least one budget exists — drives the empty-state CTA on
     /// the Allocation Ledger and the hero copy.
     var hasBudgets: Bool = false
@@ -137,18 +137,20 @@ final class BudgetsViewModel {
             totalBudgetCaption = ""
         }
 
-        healthScore = computeHealthScore(from: summaries)
+        paceDelta = computePaceDelta(spent: spentDbl, budgeted: budgetDbl, asOf: Date())
     }
 
-    /// Scores 0–100: how much of the total budget remains unspent.
-    /// Returns nil when there are no budgeted categories to score against.
-    private func computeHealthScore(from summaries: [BudgetSummary]) -> Int? {
-        let budgeted = summaries.reduce(Decimal(0)) { $0 + $1.budget.amount }
+    /// Signed pp delta between actual utilization and month-elapsed ratio.
+    /// Positive = ahead of plan (overspending pace); negative = under pace.
+    /// Returns nil when nothing is budgeted yet.
+    private func computePaceDelta(spent: Double, budgeted: Double, asOf date: Date) -> Int? {
         guard budgeted > 0 else { return nil }
-        let spent = summaries.reduce(Decimal(0)) { $0 + $1.spent }
-        let remaining = budgeted > spent ? budgeted - spent : Decimal(0)
-        let ratio = NSDecimalNumber(decimal: remaining / budgeted).doubleValue
-        return Int((ratio * 100).rounded())
+        let calendar = Calendar.current
+        let day = calendar.component(.day, from: date)
+        guard let range = calendar.range(of: .day, in: .month, for: date) else { return nil }
+        let expected = Double(day) / Double(range.count)
+        let actual = spent / budgeted
+        return Int(((actual - expected) * 100).rounded())
     }
 }
 
@@ -188,7 +190,7 @@ extension BudgetsViewModel {
         ]
         vm.overallUtilizationFormatted = "92%"
         vm.totalBudgetCaption = "$2,130 of $2,300"
-        vm.healthScore = 74
+        vm.paceDelta = 14
         return vm
     }
 }
