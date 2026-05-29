@@ -4,6 +4,17 @@ import Foundation
 class DependencyContainer {
     let db: AppDatabase
 
+    // MARK: - Settings-owned state
+
+    /// User-facing preferences (display currency, week-start, default budget
+    /// period). One shared instance so VMs across screens read consistent
+    /// values; persistence handled inside AppPreferences.
+    lazy var preferences: AppPreferences = AppPreferences()
+
+    /// Owns the active visual theme. Initialised after AppPreferences so the
+    /// persisted theme ID seeds `Theme.current` before any view appears.
+    lazy var themeManager: ThemeManager = ThemeManager()
+
     // MARK: - Repositories
 
     lazy var accountRepo: AccountRepositoryProtocol = GRDBAccountRepository(db: db)

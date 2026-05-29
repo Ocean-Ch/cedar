@@ -13,8 +13,7 @@ enum BudgetSummaryCalculator {
     /// reference `asOf` date. Monthly and weekly snap to calendar boundaries
     /// containing `asOf`; custom uses the budget's stored start / end (with
     /// `asOf` standing in if no end is set).
-    static func interval(for budget: Budget, asOf: Date) -> DateInterval {
-        let calendar = Calendar.current
+    static func interval(for budget: Budget, asOf: Date, calendar: Calendar = AppPreferences.preferredCalendar) -> DateInterval {
         switch budget.period {
         case .monthly:
             let start = calendar.date(from: calendar.dateComponents([.year, .month], from: asOf))!

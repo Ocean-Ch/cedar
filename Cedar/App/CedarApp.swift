@@ -11,6 +11,11 @@ struct CedarApp: App {
             .first!.appendingPathComponent("cedar.sqlite")
         let db = (try? AppDatabase.make(atPath: dbURL.path)) ?? (try! AppDatabase.makeInMemory())
         container = DependencyContainer(db: db)
+        // Force-touch the theme manager + preferences so their inits run and
+        // the static mirrors (`Theme.current`, `AppPreferences.displayCurrencyCode`)
+        // match the user's persisted choices before the first view renders.
+        _ = container.themeManager
+        _ = container.preferences
         registerBundleFonts()
     }
 

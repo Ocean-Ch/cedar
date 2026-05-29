@@ -23,6 +23,7 @@ final class NewBudgetViewModel {
 
     var selectedCategoryId: UUID? = nil
     var amountText: String = ""
+    /// Initial value re-seeded from `preferences.defaultBudgetPeriod` in `reset()`.
     var period: BudgetPeriod = .monthly
     var startDate: Date = Date()
     var endDate: Date = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
@@ -86,6 +87,7 @@ final class NewBudgetViewModel {
     private let deleteBudgetUseCase: DeleteBudgetUseCase
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
+    private let preferences: AppPreferences
 
     private var pendingSeed: Budget? = nil
 
@@ -97,6 +99,8 @@ final class NewBudgetViewModel {
         self.deleteBudgetUseCase = container.deleteBudget
         self.getCategoriesUseCase = container.getCategories
         self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
+        self.preferences = container.preferences
+        self.period = container.preferences.defaultBudgetPeriod
     }
 
     convenience init(container: DependencyContainer, editing budget: Budget) {
@@ -212,7 +216,7 @@ final class NewBudgetViewModel {
     func reset() {
         selectedCategoryId = nil
         amountText = ""
-        period = .monthly
+        period = preferences.defaultBudgetPeriod
         startDate = Date()
         endDate = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
         rollover = false

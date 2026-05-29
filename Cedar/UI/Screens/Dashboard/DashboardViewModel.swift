@@ -14,7 +14,7 @@ struct TopCategorySpend: Identifiable {
     let share: Double
 
     var amountFormatted: String {
-        amount.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        amount.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
     var sharePercent: Int { Int((share * 100).rounded()) }
@@ -34,10 +34,10 @@ struct BudgetUtilizationRow: Identifiable {
     let isOverBudget: Bool
 
     var spentFormatted: String {
-        spent.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        spent.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
     var budgetedFormatted: String {
-        budgeted.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        budgeted.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
     var utilizationPercent: Int { Int((utilization * 100).rounded()) }
 }
@@ -90,12 +90,12 @@ final class DashboardViewModel {
 
     var netWorthFormatted: String {
         let value = NSDecimalNumber(decimal: abs(netWorth)).doubleValue
-        return value.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        return value.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
     var totalSpendFormatted: String {
         let total = categorySlices.reduce(0) { $0 + $1.value }
-        return total.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        return total.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
     // MARK: - Use Cases
@@ -280,7 +280,7 @@ final class DashboardViewModel {
         } else {
             overallUtilizationFormatted = "0%"
         }
-        let fmt: (Double) -> String = { $0.formatted(.currency(code: "USD").precision(.fractionLength(0))) }
+        let fmt: (Double) -> String = { $0.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0))) }
         totalBudgetCaption = "\(fmt(spentDbl)) of \(fmt(budgetDbl))"
 
         // Legend mirrors the ring order — outer ring = most-burdened budget.

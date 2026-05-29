@@ -70,11 +70,11 @@ struct BudgetCard: View {
                 .lineLimit(1)
 
             HStack(alignment: .firstTextBaseline) {
-                Text(summary.spent.formatted(.currency(code: "USD")))
+                Text(summary.spent.formatted(.currency(code: AppPreferences.displayCurrencyCode)))
                     .font(.appHeadlineSm)
                     .foregroundStyle(summary.isOverspent ? Color.appSecondary : Color.appOnSurface)
 
-                Text("of \(summary.budgeted.formatted(.currency(code: "USD")))")
+                Text("of \(summary.budgeted.formatted(.currency(code: AppPreferences.displayCurrencyCode)))")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
@@ -89,11 +89,11 @@ struct BudgetCard: View {
                 Spacer()
 
                 if summary.isOverspent {
-                    Text("\(abs(summary.remaining).formatted(.currency(code: "USD"))) over")
+                    Text("\(abs(summary.remaining).formatted(.currency(code: AppPreferences.displayCurrencyCode))) over")
                         .appLabelStyle()
                         .foregroundStyle(Color.appSecondary)
                 } else {
-                    Text("\(summary.remaining.formatted(.currency(code: "USD"))) left")
+                    Text("\(summary.remaining.formatted(.currency(code: AppPreferences.displayCurrencyCode))) left")
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
                 }

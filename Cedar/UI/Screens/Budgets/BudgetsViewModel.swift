@@ -130,7 +130,7 @@ final class BudgetsViewModel {
         if budgetDbl > 0 {
             let pct = Int(((spentDbl / budgetDbl) * 100).rounded())
             overallUtilizationFormatted = "\(pct)%"
-            let fmt: (Double) -> String = { $0.formatted(.currency(code: "USD").precision(.fractionLength(0))) }
+            let fmt: (Double) -> String = { $0.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0))) }
             totalBudgetCaption = "\(fmt(spentDbl)) of \(fmt(budgetDbl))"
         } else {
             overallUtilizationFormatted = "0%"

@@ -31,7 +31,7 @@ struct TransactionRow: View {
 
     private var formattedAmount: String {
         let value = NSDecimalNumber(decimal: transaction.amount).doubleValue
-        let formatted = abs(value).formatted(.currency(code: "USD"))
+        let formatted = abs(value).formatted(.currency(code: AppPreferences.displayCurrencyCode))
         return isIncome ? "+\(formatted)" : "-\(formatted)"
     }
 

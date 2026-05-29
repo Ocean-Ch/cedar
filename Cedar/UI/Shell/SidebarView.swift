@@ -28,9 +28,10 @@ struct SidebarView: View {
                 .padding(.vertical, AppSpacing.md)
                 .padding(.horizontal, AppSpacing.lg)
 
-            // Secondary nav
+            // Secondary nav. Settings routes; Help is a placeholder until
+            // its destination exists.
             VStack(alignment: .leading, spacing: 2) {
-                secondaryNavItem(icon: "gear", label: "Settings")
+                navItem(.settings)
                 secondaryNavItem(icon: "questionmark.circle", label: "Help")
             }
 

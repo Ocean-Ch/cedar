@@ -11,6 +11,7 @@ enum SidebarDestination: String, CaseIterable, Hashable {
     case transactions = "transactions"
     case categories   = "categories"
     case budgets      = "budgets"
+    case settings     = "settings"
 
     var label: String {
         switch self {
@@ -19,6 +20,7 @@ enum SidebarDestination: String, CaseIterable, Hashable {
         case .transactions: "Transactions"
         case .categories:   "Categories"
         case .budgets:      "Budgets"
+        case .settings:     "Settings"
         }
     }
 
@@ -29,6 +31,7 @@ enum SidebarDestination: String, CaseIterable, Hashable {
         case .transactions: "list.bullet.rectangle"
         case .categories:   "tag"
         case .budgets:      "chart.pie"
+        case .settings:     "gear"
         }
     }
 }
@@ -42,6 +45,12 @@ struct ContentView: View {
     @State private var showNewCategory = false
     @State private var showNewBudget = false
 
+    /// Drives a full re-render when the theme changes — the `Color.app*`
+    /// tokens read from a static, so views don't auto-observe. Tying
+    /// `.id(themeManager.current.id)` to the detail container forces SwiftUI
+    /// to rebuild that subtree exactly once per swap.
+    private let themeManager: ThemeManager
+
     @State private var dashboardViewModel: DashboardViewModel
     @State private var accountsViewModel: AccountsViewModel
     @State private var transactionsViewModel: TransactionsViewModel
@@ -51,8 +60,10 @@ struct ContentView: View {
     @State private var newAccountViewModel: NewAccountViewModel
     @State private var newCategoryViewModel: NewCategoryViewModel
     @State private var newBudgetViewModel: NewBudgetViewModel
+    @State private var settingsViewModel: SettingsViewModel
 
     init(container: DependencyContainer) {
+        self.themeManager      = container.themeManager
         _dashboardViewModel    = State(initialValue: DashboardViewModel(container: container))
         _accountsViewModel     = State(initialValue: AccountsViewModel(container: container))
         _transactionsViewModel = State(initialValue: TransactionsViewModel(container: container))
@@ -62,16 +73,19 @@ struct ContentView: View {
         _newAccountViewModel = State(initialValue: NewAccountViewModel(container: container))
         _newCategoryViewModel = State(initialValue: NewCategoryViewModel(container: container))
         _newBudgetViewModel = State(initialValue: NewBudgetViewModel(container: container))
+        _settingsViewModel = State(initialValue: SettingsViewModel(container: container))
     }
 
     var body: some View {
         NavigationSplitView {
             SidebarView(selection: $selection)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
+                .id(themeManager.current.id)
         } detail: {
             detailView(for: selection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.appSurface)
+                .id(themeManager.current.id)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         PillButton(
@@ -153,6 +167,8 @@ struct ContentView: View {
             )
         case .categories:
             CategoriesView(viewModel: categoriesViewModel, onAddCategory: { showNewCategory = true })
+        case .settings:
+            SettingsView(viewModel: settingsViewModel)
         }
     }
 }

@@ -19,7 +19,7 @@ struct CategorySpendMetric {
     }
 
     var amountFormatted: String {
-        currentAmount.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        currentAmount.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
     /// "+12%" / "−5%" / "New" / "—". Sign uses the typographic minus.
@@ -234,7 +234,7 @@ final class CategoriesViewModel {
 
         let fmt: (Decimal) -> String = { decimal in
             NSDecimalNumber(decimal: decimal).doubleValue
-                .formatted(.currency(code: "USD").precision(.fractionLength(0)))
+                .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
         }
         expenseTotalFormatted = fmt(expenses.reduce(Decimal(0)) { $0 + $1.amount })
         incomeTotalFormatted = fmt(incomes.reduce(Decimal(0)) { $0 + $1.amount })

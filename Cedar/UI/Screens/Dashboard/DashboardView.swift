@@ -180,7 +180,7 @@ private extension DashboardView {
     }
 
     private func formattedAmount(_ value: Double) -> String {
-        value.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        value.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
     // ── Budget Health card ────────────────────────────────────────────────
@@ -379,7 +379,7 @@ private extension DashboardView {
     /// it's not confused with the dashboard's headline net worth.
     var topCategoriesTotalFormatted: String {
         let total = viewModel.topCategories.reduce(0.0) { $0 + $1.amount }
-        return total.formatted(.currency(code: "USD").precision(.fractionLength(0)))
+        return total.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 }
 
