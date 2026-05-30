@@ -125,8 +125,14 @@ final class NewBudgetViewModel {
             if let seed = pendingSeed {
                 applySeed(seed)
                 pendingSeed = nil
-            } else if selectedCategoryId == nil {
-                selectedCategoryId = availableCategories.first?.id
+            } else if !isEditing {
+                // Re-seed period on every open so changes in Settings take
+                // effect immediately — init only fires once, and `reset()`
+                // only runs after a successful save.
+                period = preferences.defaultBudgetPeriod
+                if selectedCategoryId == nil {
+                    selectedCategoryId = availableCategories.first?.id
+                }
             }
         } catch {
             errorMessage = error.localizedDescription
