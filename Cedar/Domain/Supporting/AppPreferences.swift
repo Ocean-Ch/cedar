@@ -1,0 +1,104 @@
+import Foundation
+import Observation
+
+// MARK: - AppPreferences
+// User-facing knobs that don't belong on any single domain object:
+//   • display currency for aggregate formatters
+//   • week-start (Sun / Mon) for budget weekly windows
+//   • default budget period for the New Budget sheet
+//
+// Persisted to UserDefaults — one key per field, no Codable blob, so a single
+// field change doesn't risk corrupting the rest. `@Observable` so VMs and
+// Views that hold a reference re-render on change without manual notification.
+
+@Observable
+final class AppPreferences {
+
+    // MARK: Storage keys
+
+    private enum Key {
+        static let displayCurrency      = "cedar.preferences.displayCurrency"
+        static let weekStartsOn         = "cedar.preferences.weekStartsOn"
+        static let defaultBudgetPeriod  = "cedar.preferences.defaultBudgetPeriod"
+    }
+
+    // MARK: Stored values
+
+    var displayCurrency: String {
+        didSet {
+            guard oldValue != displayCurrency else { return }
+            UserDefaults.standard.set(displayCurrency, forKey: Key.displayCurrency)
+            AppPreferences.displayCurrencyCode = displayCurrency
+        }
+    }
+
+    /// Mirrors `displayCurrency` as a process-wide value so plain structs
+    /// (e.g. `TopCategorySpend`, `BudgetUtilizationRow`) can format amounts
+    /// without an injected reference. Same pattern as `Theme.current`.
+    /// Mutated only from the main actor via AppPreferences's didSet.
+    nonisolated(unsafe) static var displayCurrencyCode: String = "USD"
+
+    var weekStartsOn: WeekStart {
+        didSet {
+            guard oldValue != weekStartsOn else { return }
+            UserDefaults.standard.set(weekStartsOn.rawValue, forKey: Key.weekStartsOn)
+            AppPreferences.weekStartFirstWeekday = weekStartsOn.calendarFirstWeekday
+        }
+    }
+
+    /// Process-wide mirror of `weekStartsOn` so plain helpers
+    /// (`BudgetSummaryCalculator`) can derive a calendar without an injected
+    /// reference. Same pattern as `displayCurrencyCode` / `Theme.current`.
+    nonisolated(unsafe) static var weekStartFirstWeekday: Int = 1
+
+    /// Calendar honouring the user's week-start choice. Static so helpers can
+    /// use it without dependency injection.
+    static var preferredCalendar: Calendar {
+        var cal = Calendar.current
+        cal.firstWeekday = weekStartFirstWeekday
+        return cal
+    }
+
+    /// Pre-selected period for the New Budget sheet. `.custom` is excluded
+    /// from the picker — only the two "common" cadences make sense as a
+    /// default.
+    var defaultBudgetPeriod: BudgetPeriod {
+        didSet {
+            guard oldValue != defaultBudgetPeriod else { return }
+            UserDefaults.standard.set(defaultBudgetPeriod.rawValue, forKey: Key.defaultBudgetPeriod)
+        }
+    }
+
+    // MARK: Init
+
+    init(defaults: UserDefaults = .standard) {
+        let currency = defaults.string(forKey: Key.displayCurrency) ?? "USD"
+        let week = (defaults.string(forKey: Key.weekStartsOn).flatMap(WeekStart.init(rawValue:))) ?? .sunday
+        let period = (defaults.string(forKey: Key.defaultBudgetPeriod).flatMap(BudgetPeriod.init(rawValue:))) ?? .monthly
+        self.displayCurrency = currency
+        self.weekStartsOn = week
+        self.defaultBudgetPeriod = period
+        AppPreferences.displayCurrencyCode = currency
+        AppPreferences.weekStartFirstWeekday = week.calendarFirstWeekday
+    }
+
+    // MARK: Derived
+
+    /// A `Calendar` honouring the user's week-start choice. Use this anywhere
+    /// week-of-year math is involved in budget windows.
+    var calendar: Calendar {
+        var cal = Calendar.current
+        cal.firstWeekday = weekStartsOn.calendarFirstWeekday
+        return cal
+    }
+
+    /// Supported currencies for the Settings picker.
+    static let supportedCurrencies: [(code: String, name: String)] = [
+        ("USD", "Dollar"),
+        ("EUR", "Euro"),
+        ("GBP", "Pound"),
+        ("JPY", "Yen"),
+        ("CAD", "Canadian Dollar"),
+        ("AUD", "Australian Dollar"),
+    ]
+}

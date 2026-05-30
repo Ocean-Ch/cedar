@@ -49,54 +49,55 @@ extension Color {
 
 // MARK: - Design System Color Tokens
 // Source of truth: docs/design-philosophy.md §2 "The Forest Floor"
-// Do not hardcode hex values anywhere else in the codebase.
+//
+// Tokens resolve to the active palette via `Theme.current` — swap themes by
+// mutating `Theme.current` (through `ThemeManager`) rather than editing the
+// hex values here. Do not hardcode hex anywhere else in the codebase; if a
+// screen needs a value the system doesn't have, add it as a Theme field
+// across every palette so every theme stays whole.
 
 extension Color {
 
-    // MARK: Primary — Forest Green
-    static let appPrimary            = Color(hex: "#173124")
-    static let appPrimaryContainer   = Color(hex: "#2d4739")
-    static let appPrimaryFixed       = Color(hex: "#ccead6")
-    static let appPrimaryFixedDim    = Color(hex: "#b0cdbb")
-    static let appOnPrimary          = Color(hex: "#ffffff")
-    static let appOnPrimaryContainer = Color(hex: "#98b5a3")
+    // MARK: Primary
+    static var appPrimary:            Color { Theme.current.primary }
+    static var appPrimaryContainer:   Color { Theme.current.primaryContainer }
+    static var appPrimaryFixed:       Color { Theme.current.primaryFixed }
+    static var appPrimaryFixedDim:    Color { Theme.current.primaryFixedDim }
+    static var appOnPrimary:          Color { Theme.current.onPrimary }
+    static var appOnPrimaryContainer: Color { Theme.current.onPrimaryContainer }
 
-    // MARK: Secondary — Warm Terracotta
-    static let appSecondary              = Color(hex: "#77574d")
-    static let appSecondaryContainer     = Color(hex: "#fed3c7")
-    static let appOnSecondaryContainer   = Color(hex: "#795950")
+    // MARK: Secondary
+    static var appSecondary:            Color { Theme.current.secondary }
+    static var appSecondaryContainer:   Color { Theme.current.secondaryContainer }
+    static var appOnSecondaryContainer: Color { Theme.current.onSecondaryContainer }
 
-    // MARK: Tertiary — Deep Forest
-    static let appTertiary           = Color(hex: "#1f3025")
-    static let appTertiaryContainer  = Color(hex: "#34463a")
-    static let appTertiaryFixed      = Color(hex: "#d3e8d7")
+    // MARK: Tertiary
+    static var appTertiary:          Color { Theme.current.tertiary }
+    static var appTertiaryContainer: Color { Theme.current.tertiaryContainer }
+    static var appTertiaryFixed:     Color { Theme.current.tertiaryFixed }
+    static var appTertiaryFixedDim:  Color { Theme.current.tertiaryFixedDim }
 
-    // MARK: Surface — Warm Parchment
-    static let appSurface                    = Color(hex: "#fcf9f4")
-    static let appSurfaceBright              = Color(hex: "#fcf9f4")
-    static let appSurfaceContainerLowest     = Color(hex: "#ffffff")
-    static let appSurfaceContainerLow        = Color(hex: "#f6f3ee")
-    static let appSurfaceContainer           = Color(hex: "#f0ede8")
-    static let appSurfaceContainerHigh       = Color(hex: "#ebe8e3")
-    static let appSurfaceContainerHighest    = Color(hex: "#e5e2dd")
-    static let appSurfaceDim                 = Color(hex: "#dcdad5")
+    // MARK: Surface
+    static var appSurface:                 Color { Theme.current.surface }
+    static var appSurfaceBright:           Color { Theme.current.surfaceBright }
+    static var appSurfaceContainerLowest:  Color { Theme.current.surfaceContainerLowest }
+    static var appSurfaceContainerLow:     Color { Theme.current.surfaceContainerLow }
+    static var appSurfaceContainer:        Color { Theme.current.surfaceContainer }
+    static var appSurfaceContainerHigh:    Color { Theme.current.surfaceContainerHigh }
+    static var appSurfaceContainerHighest: Color { Theme.current.surfaceContainerHighest }
+    static var appSurfaceDim:              Color { Theme.current.surfaceDim }
 
     // MARK: Content
-    static let appOnSurface         = Color(hex: "#1c1c19")
-    static let appOnSurfaceVariant  = Color(hex: "#424844")
-    static let appOnBackground      = Color(hex: "#1c1c19")
+    static var appOnSurface:        Color { Theme.current.onSurface }
+    static var appOnSurfaceVariant: Color { Theme.current.onSurfaceVariant }
+    static var appOnBackground:     Color { Theme.current.onBackground }
 
     // MARK: Outline
-    static let appOutline        = Color(hex: "#727973")
-    static let appOutlineVariant = Color(hex: "#c2c8c2")
+    static var appOutline:        Color { Theme.current.outline }
+    static var appOutlineVariant: Color { Theme.current.outlineVariant }
 
     // MARK: Semantic
-    static let appError          = Color(hex: "#ba1a1a")
-    static let appInverseSurface = Color(hex: "#31302d")
-
-    // MARK: Tapered branch divider color (docs/design-philosophy.md §5)
-    static let appTertiaryFixedDim = Color(hex: "#b7cbbc")
-
-    // MARK: Warning — amber, used by BudgetProgressBar (80–99% spend)
-    static let appWarning = Color(hex: "#a07820")
+    static var appError:          Color { Theme.current.error }
+    static var appWarning:        Color { Theme.current.warning }
+    static var appInverseSurface: Color { Theme.current.inverseSurface }
 }

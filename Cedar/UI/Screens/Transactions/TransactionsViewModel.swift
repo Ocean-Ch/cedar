@@ -45,7 +45,7 @@ final class TransactionsViewModel {
             .filter { $0.amount < 0 }
             .reduce(Decimal(0)) { $0 + $1.amount }
         return NSDecimalNumber(decimal: abs(total)).doubleValue
-            .formatted(.currency(code: "USD").precision(.fractionLength(0)))
+            .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
     var totalDeposits: String {
@@ -53,7 +53,7 @@ final class TransactionsViewModel {
             .filter { $0.amount > 0 }
             .reduce(Decimal(0)) { $0 + $1.amount }
         return NSDecimalNumber(decimal: total).doubleValue
-            .formatted(.currency(code: "USD").precision(.fractionLength(0)))
+            .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
     // MARK: - Use Cases

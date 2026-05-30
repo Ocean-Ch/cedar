@@ -5,8 +5,8 @@ import SwiftUI
 // so the visual is data-driven — empty when no budgets exist instead of
 // showing a misleading distribution.
 // Layout (top→bottom):
-//   1. "Monthly Growth" header
-//   2. Hero two-column: utilization rings (left) | health + growth stats (right)
+//   1. "Monthly Budget" header
+//   2. Hero two-column: utilization rings (left) | totals + pace stat (right)
 //   3. Tapered branch divider
 //   4. "Allocation Ledger" — only categories with a live budget, or an
 //      elegant empty state when none exist.
@@ -61,7 +61,7 @@ struct BudgetsView: View {
 private extension BudgetsView {
     var headerSection: some View {
         HStack(alignment: .bottom) {
-            Text("Monthly Growth")
+            Text("Monthly Budget")
                 .font(.appHeadline)
                 .foregroundStyle(Color.appOnSurface)
             Spacer()
@@ -100,18 +100,25 @@ private extension BudgetsView {
                     }
                 }
                 heroStat(
-                    label: "Health Score",
-                    value: viewModel.healthScore.map { "\($0)" },
-                    suffix: "/100"
-                )
-                heroStat(
-                    label: "Growth Index",
-                    value: viewModel.growthIndex.map { $0 >= 0 ? "+\($0)%" : "\($0)%" },
-                    suffix: nil
+                    label: "Pace",
+                    value: viewModel.paceDelta.map(paceValueText),
+                    suffix: viewModel.paceDelta.flatMap(paceSuffixText)
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    // Within 5pp of where the month is — close enough to read as "on track"
+    // rather than alarming the user over normal day-to-day variance.
+    func paceValueText(_ delta: Int) -> String {
+        if abs(delta) < 5 { return "On track" }
+        return delta > 0 ? "+\(delta)%" : "\(delta)%"
+    }
+
+    func paceSuffixText(_ delta: Int) -> String? {
+        guard abs(delta) >= 5 else { return nil }
+        return delta > 0 ? "over plan" : "under plan"
     }
 
     func heroStat(label: String, value: String?, suffix: String?) -> some View {
@@ -157,13 +164,11 @@ private extension BudgetsView {
                 let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
                 LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                     ForEach(viewModel.categoryRows) { row in
-                        CategoryCard(
+                        BudgetCard(
                             category: row.category,
                             summary: row.summary,
                             onEdit: { editingRow = row },
-                            onDelete: { pendingDelete = row },
-                            editLabel: "Edit budget",
-                            deleteLabel: "Delete budget"
+                            onDelete: { pendingDelete = row }
                         )
                     }
                 }

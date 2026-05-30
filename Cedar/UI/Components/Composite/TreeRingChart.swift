@@ -181,7 +181,7 @@ extension TreeRingChart {
     /// Slices are returned ordered by descending utilization so the
     /// most-burdened budget rides the outer ring — the eye lands there first.
     static func makeUtilizationSlices(
-        from summaries: [GetBudgetSummaryUseCase.Output],
+        from summaries: [BudgetSummary],
         nameResolver: (UUID) -> String
     ) -> [TreeRingSlice] {
         let sorted = summaries.sorted { lhs, rhs in
