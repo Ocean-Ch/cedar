@@ -111,17 +111,12 @@ private extension DashboardView {
                 trajectoryHoverReadout
             }
 
-            if hasNetWorthData {
-                NetWorthLineChart(
-                    dataPoints: filteredNetWorthHistory,
-                    xDomain: selectedRangeDomain,
-                    onHover: { hoveredNetWorthPoint = $0 }
-                )
-                    .frame(height: 280)
-            } else {
-                EmptyDashboardChart()
-                    .frame(height: 280)
-            }
+            NetWorthLineChart(
+                dataPoints: displayNetWorthHistory,
+                xDomain: displayRangeDomain,
+                onHover: { hoveredNetWorthPoint = $0 }
+            )
+                .frame(height: 280)
 
             Spacer(minLength: AppSpacing.sm)
             dashboardQuickActionsBar
@@ -335,6 +330,30 @@ private extension DashboardView {
     var hasNetWorthData: Bool {
         filteredNetWorthHistory.count >= 2
     }
+
+    /// Points fed to the chart. Falls back to a flat $0 baseline across the
+    /// display domain so an empty dashboard still shows a graph instead of a
+    /// placeholder card.
+    var displayNetWorthHistory: [NetWorthDataPoint] {
+        if hasNetWorthData { return filteredNetWorthHistory }
+        let domain = displayRangeDomain
+        return [
+            NetWorthDataPoint(date: domain.lowerBound, amount: 0),
+            NetWorthDataPoint(date: domain.upperBound, amount: 0),
+        ]
+    }
+
+    /// X-domain for the chart. When data exists, defers to the clamped
+    /// `selectedRangeDomain`; otherwise spans the selected range (or the last
+    /// month for `.allTime`, which has no intrinsic anchor without data).
+    var displayRangeDomain: ClosedRange<Date> {
+        if hasNetWorthData { return selectedRangeDomain }
+        let now = Date()
+        let lower = selectedChartRange.lowerBoundDate(from: now)
+            ?? Calendar.current.date(byAdding: .month, value: -1, to: now)
+            ?? now
+        return lower <= now ? lower...now : now...now
+    }
 }
 
 // MARK: - Card headers
@@ -416,24 +435,6 @@ private extension DashboardView {
                 }
             }
         }
-    }
-}
-
-private struct EmptyDashboardChart: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: AppRadius.lg)
-            .fill(Color.appSurface)
-            .overlay {
-                VStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "chart.line.uptrend.xyaxis")
-                        .imageScale(.medium)
-                        .fontWeight(.thin)
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
-                    Text("No data yet")
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-            }
     }
 }
 

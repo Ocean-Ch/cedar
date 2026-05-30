@@ -29,8 +29,8 @@ struct AccountsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 titleSection
+                compositionSection
                 if viewModel.hasAccounts {
-                    compositionSection
                     ledgerControlsRow
                     ForEach(viewModel.groupedAccounts, id: \.group.id) { entry in
                         accountGroupSection(group: entry.group, accounts: entry.accounts)
@@ -180,24 +180,17 @@ private extension AccountsView {
         }
     }
 
-    /// Empty state for the Accounts surface. Restraint over decoration —
-    /// the page title already explains the surface; a single outlined pill
-    /// in generous whitespace reads as intentional, not barren. Mirrors the
-    /// "Set budget" hero on the Budgets tab so the two empty surfaces share
-    /// a vocabulary and neither competes with the global green CTA in the
-    /// toolbar.
+    /// Empty state for the Accounts surface. The zeroed composition strip
+    /// above already communicates "nothing here yet" via its neutral track,
+    /// so the empty state collapses to a single outlined pill — no redundant
+    /// "No accounts yet" copy. Matches the Budgets tab's empty vocabulary.
     var emptyAccountsCard: some View {
-        VStack(spacing: AppSpacing.md) {
-            Text("No accounts yet.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            PillButton(
-                label: "Add account",
-                style: .secondary,
-                size: .large
-            ) {
-                onAddAccount?()
-            }
+        PillButton(
+            label: "Add account",
+            style: .secondary,
+            size: .large
+        ) {
+            onAddAccount?()
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, AppSpacing.xxl * 1.5)
