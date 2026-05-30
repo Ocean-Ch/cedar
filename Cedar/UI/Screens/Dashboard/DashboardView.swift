@@ -346,15 +346,18 @@ private extension DashboardView {
         filteredNetWorthHistory.count >= 2
     }
 
-    /// Points fed to the chart. Falls back to a flat $0 baseline across the
-    /// display domain so an empty dashboard still shows a graph instead of a
-    /// placeholder card.
+    /// Points fed to the chart. Falls back to a flat baseline at the current
+    /// net worth across the display domain so a dashboard with a balance but
+    /// no usable history (e.g., assets/liabilities with no transactions, or a
+    /// brand-new account opened today) still reads as truthful instead of
+    /// contradicting the hero with a $0 line.
     var displayNetWorthHistory: [NetWorthDataPoint] {
         if hasNetWorthData { return filteredNetWorthHistory }
         let domain = displayRangeDomain
+        let amount = NSDecimalNumber(decimal: viewModel.netWorth).doubleValue
         return [
-            NetWorthDataPoint(date: domain.lowerBound, amount: 0),
-            NetWorthDataPoint(date: domain.upperBound, amount: 0),
+            NetWorthDataPoint(date: domain.lowerBound, amount: amount),
+            NetWorthDataPoint(date: domain.upperBound, amount: amount),
         ]
     }
 
