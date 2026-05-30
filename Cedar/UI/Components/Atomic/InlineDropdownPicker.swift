@@ -4,16 +4,9 @@ import SwiftUI
 // Compact-trigger sibling of `SearchableSinglePicker`. Where the latter wears
 // the full-width FormField silhouette appropriate to modal forms, this
 // variant wears a small capsule pill (`CODE ▾` in primary-on-surfaceBright)
-// for row-aligned settings. The expanded panel reuses `PickerSearchRow` and
-// `PickerRow` so the two pickers feel like one family closed-or-open.
-//
-// The panel does NOT participate in normal layout: an `anchorPreference`
-// publishes the trigger's bounds and an `AnyView` of the panel up the tree,
-// where a host (`inlineDropdownOverlayHost()`) reads it via
-// `overlayPreferenceValue` and renders the panel in its own GeometryReader.
-// Hoisting the host above any clipping ancestor (ScrollView, sectionCard) is
-// what lets the panel float over siblings without pushing them or being
-// clipped.
+// for row-aligned settings. Both pickers ride the same floating panel
+// machinery (see `floatingPickerOverlayHost`) and reuse `PickerSearchRow` /
+// `PickerRow`, so the two feel like one family closed-or-open.
 
 struct InlineDropdownPicker<Item, ID: Hashable>: View {
     let items: [Item]
@@ -41,13 +34,13 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
     var body: some View {
         trigger
             .anchorPreference(
-                key: InlineDropdownPresentationKey.self,
+                key: FloatingPickerPresentationKey.self,
                 value: .bounds
             ) { anchor in
                 guard isOpen else { return nil }
-                return InlineDropdownPresentation(
+                return FloatingPickerPresentation(
                     anchor: anchor,
-                    panelWidth: panelWidth,
+                    layout: .fixed(width: panelWidth, alignment: .trailing),
                     panel: AnyView(panel),
                     dismiss: closePanel
                 )
@@ -151,22 +144,35 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
     }
 }
 
-// MARK: - Presentation envelope
+// MARK: - Floating panel infrastructure
+// Both InlineDropdownPicker (compact pill) and SearchableSinglePicker
+// (full-width form field) publish their open panel through this single key,
+// so a screen only needs one host modifier to support either.
 
-struct InlineDropdownPresentation {
+struct FloatingPickerPresentation {
     let anchor: Anchor<CGRect>
-    let panelWidth: CGFloat
+    let layout: Layout
     let panel: AnyView
     let dismiss: () -> Void
+
+    enum Layout {
+        /// Fixed panel width, aligned to one edge of the trigger. `.trailing`
+        /// for right-anchored capsule pills, `.leading` for left-anchored.
+        case fixed(width: CGFloat, alignment: HorizontalAlignment)
+        /// Panel matches the trigger's measured width, left-aligned to it —
+        /// for full-width form-field pickers, so the panel reads as the
+        /// trigger expanding downward.
+        case matchTrigger
+    }
 }
 
-struct InlineDropdownPresentationKey: PreferenceKey {
+struct FloatingPickerPresentationKey: PreferenceKey {
     // `nil` literal — no shared mutable state in practice; the Sendable
     // check trips because the envelope carries an AnyView/closure.
-    nonisolated(unsafe) static let defaultValue: InlineDropdownPresentation? = nil
+    nonisolated(unsafe) static let defaultValue: FloatingPickerPresentation? = nil
     static func reduce(
-        value: inout InlineDropdownPresentation?,
-        nextValue: () -> InlineDropdownPresentation?
+        value: inout FloatingPickerPresentation?,
+        nextValue: () -> FloatingPickerPresentation?
     ) {
         // Last non-nil wins. Sibling pickers can both publish on the same
         // pass: the open one will produce a non-nil; closed ones produce nil
@@ -175,37 +181,55 @@ struct InlineDropdownPresentationKey: PreferenceKey {
     }
 }
 
-// MARK: - Overlay host
-
 extension View {
-    /// Apply at the root of any screen that hosts `InlineDropdownPicker`s,
+    /// Apply at the root of any screen that hosts floating pickers,
     /// _above_ any clipping ancestor (ScrollView, masked card). The host
     /// renders the open picker's panel in its own coordinate space so the
     /// panel never participates in the screen's normal layout.
-    func inlineDropdownOverlayHost() -> some View {
-        overlayPreferenceValue(InlineDropdownPresentationKey.self) { presentation in
+    func floatingPickerOverlayHost() -> some View {
+        overlayPreferenceValue(FloatingPickerPresentationKey.self) { presentation in
             if let p = presentation {
                 GeometryReader { proxy in
                     let triggerFrame = proxy[p.anchor]
+                    let (originX, panelWidth) = floatingPickerPanelGeometry(
+                        for: p.layout,
+                        trigger: triggerFrame
+                    )
                     ZStack(alignment: .topLeading) {
-                        // Hit-only backdrop: invisible but tappable. Closing
-                        // on outside-click is the same instinct the system
-                        // popover has, just without the system chrome.
+                        // Hit-only backdrop: invisible but tappable. Outside-
+                        // click dismiss matches the system popover instinct
+                        // without dragging in the system chrome.
                         Color.black.opacity(0.0001)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
                             .onTapGesture { p.dismiss() }
 
                         p.panel
-                            .frame(width: p.panelWidth, alignment: .topLeading)
+                            .frame(width: panelWidth, alignment: .topLeading)
                             .offset(
-                                x: max(0, triggerFrame.maxX - p.panelWidth),
+                                x: max(0, originX),
                                 y: triggerFrame.maxY + AppSpacing.xs
                             )
                     }
                 }
             }
         }
+    }
+}
+
+private func floatingPickerPanelGeometry(
+    for layout: FloatingPickerPresentation.Layout,
+    trigger: CGRect
+) -> (originX: CGFloat, width: CGFloat) {
+    switch layout {
+    case .fixed(let width, let alignment):
+        switch alignment {
+        case .leading:  return (trigger.minX, width)
+        case .trailing: return (trigger.maxX - width, width)
+        default:        return (trigger.midX - width / 2, width)
+        }
+    case .matchTrigger:
+        return (trigger.minX, trigger.width)
     }
 }
 
@@ -232,7 +256,7 @@ extension View {
             .padding(AppSpacing.xl)
             .frame(width: 520, height: 480, alignment: .topLeading)
             .background(Color.appSurfaceContainerLowest)
-            .inlineDropdownOverlayHost()
+            .floatingPickerOverlayHost()
         }
     }
     return Demo()

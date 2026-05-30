@@ -2,10 +2,15 @@ import SwiftUI
 
 // MARK: - SearchableSinglePicker
 // Field-anchored single-select picker: closed it wears the same FormField
-// pill silhouette as every other input; open it expands inline (no floating
-// popover, no callout arrow) revealing an optional search field and a
-// filtered, scrollable list. Drives Category, Account, Account Type, and
-// Currency.
+// pill silhouette as every other input; open it pops a floating panel
+// anchored under the trigger (no callout arrow, no chrome), revealing an
+// optional search field and a filtered, scrollable list. Drives Category,
+// Account, Account Type, and Currency.
+//
+// The panel is hoisted out of the trigger's view tree via the shared
+// `floatingPickerOverlayHost()` — sibling rows never shift down. Hosts
+// must apply the modifier above any clipping ancestor (FormSheet already
+// does this for every modal form).
 //
 // Generic over the item shape and the id type — pass a key-path to the id
 // rather than relying on `Identifiable` so plain enums and `String` lists
@@ -38,25 +43,49 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            trigger
-            if isOpen {
-                Divider().overlay(Color.appOutlineVariant.opacity(0.5))
-                if searchable {
-                    PickerSearchRow(query: $query, focused: $searchFocused) {
-                        if let first = matches.first { select(first[keyPath: id]) }
-                    }
-                    Divider().overlay(Color.appOutlineVariant.opacity(0.5))
-                }
-                resultsList
+        trigger
+            .overlay {
+                RoundedRectangle(cornerRadius: AppRadius.lg)
+                    .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
             }
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+            .anchorPreference(
+                key: FloatingPickerPresentationKey.self,
+                value: .bounds
+            ) { anchor in
+                guard isOpen else { return nil }
+                return FloatingPickerPresentation(
+                    anchor: anchor,
+                    layout: .matchTrigger,
+                    panel: AnyView(floatingPanel),
+                    dismiss: close
+                )
+            }
+    }
+
+    // MARK: Floating panel
+    // Same vocabulary as the trigger interior — search row + scrollable list
+    // — bordered, surface-tinted, and shadowed so it reads as a discrete
+    // surface hovering over the form.
+
+    private var floatingPanel: some View {
+        VStack(spacing: 0) {
+            if searchable {
+                PickerSearchRow(query: $query, focused: $searchFocused) {
+                    if let first = matches.first { select(first[keyPath: id]) }
+                }
+                Divider().overlay(Color.appOutlineVariant.opacity(0.5))
+            }
+            resultsList
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .background(Color.appSurfaceContainerLowest)
         .overlay {
             RoundedRectangle(cornerRadius: AppRadius.lg)
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
-        .animation(.easeInOut(duration: 0.18), value: isOpen)
+        .shadow(color: Color.black.opacity(0.18), radius: 18, x: 0, y: 8)
     }
 
     // MARK: Trigger
@@ -139,20 +168,29 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
     // MARK: Actions
 
     private func toggleOpen() {
-        isOpen.toggle()
-        if isOpen, searchable {
+        if isOpen { close() } else { open() }
+    }
+
+    private func open() {
+        isOpen = true
+        if searchable {
+            // Slight delay so the panel mounts before focus arrives —
+            // FocusState set on an unmounted view is silently dropped.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 searchFocused = true
             }
-        } else if !isOpen {
-            query = ""
         }
+    }
+
+    private func close() {
+        isOpen = false
+        query = ""
+        searchFocused = false
     }
 
     private func select(_ value: ID?) {
         selectedId = value
-        isOpen = false
-        query = ""
+        close()
     }
 }
 

@@ -74,6 +74,11 @@ struct FormSheet<Content: View>: View {
             idealHeight: f.idealHeight
         )
         .background(Color.appSurfaceContainerLowest)
+        // Host sits above the ScrollView (which clips its content) so the
+        // floating picker panels can render over subsequent rows without
+        // pushing them or getting chopped at the scroll bounds. Applied
+        // here so every modal form inherits it.
+        .floatingPickerOverlayHost()
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .onChange(of: didSave) { _, saved in
             if saved { dismiss() }

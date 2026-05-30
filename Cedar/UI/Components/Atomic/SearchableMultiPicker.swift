@@ -30,23 +30,44 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            trigger
-            if isOpen {
-                Divider().overlay(Color.appOutlineVariant.opacity(0.5))
-                PickerSearchRow(query: $query, focused: $searchFocused) {
-                    if let first = matches.first { toggle(first.id) }
-                }
-                Divider().overlay(Color.appOutlineVariant.opacity(0.5))
-                resultsList
+        trigger
+            .overlay {
+                RoundedRectangle(cornerRadius: AppRadius.lg)
+                    .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
             }
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+            .anchorPreference(
+                key: FloatingPickerPresentationKey.self,
+                value: .bounds
+            ) { anchor in
+                guard isOpen else { return nil }
+                return FloatingPickerPresentation(
+                    anchor: anchor,
+                    layout: .matchTrigger,
+                    panel: AnyView(floatingPanel),
+                    dismiss: close
+                )
+            }
+    }
+
+    // MARK: Floating panel
+
+    private var floatingPanel: some View {
+        VStack(spacing: 0) {
+            PickerSearchRow(query: $query, focused: $searchFocused) {
+                if let first = matches.first { toggle(first.id) }
+            }
+            Divider().overlay(Color.appOutlineVariant.opacity(0.5))
+            resultsList
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .background(Color.appSurfaceContainerLowest)
         .overlay {
             RoundedRectangle(cornerRadius: AppRadius.lg)
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
         }
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
-        .animation(.easeInOut(duration: 0.18), value: isOpen)
+        .shadow(color: Color.black.opacity(0.18), radius: 18, x: 0, y: 8)
     }
 
     // MARK: Trigger
@@ -113,14 +134,20 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
     // MARK: Actions
 
     private func toggleOpen() {
-        isOpen.toggle()
-        if isOpen {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                searchFocused = true
-            }
-        } else {
-            query = ""
+        if isOpen { close() } else { open() }
+    }
+
+    private func open() {
+        isOpen = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            searchFocused = true
         }
+    }
+
+    private func close() {
+        isOpen = false
+        query = ""
+        searchFocused = false
     }
 
     private func toggle(_ id: UUID) {

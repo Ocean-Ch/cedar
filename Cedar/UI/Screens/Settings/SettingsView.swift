@@ -43,7 +43,7 @@ struct SettingsView: View {
         // Host must sit above the ScrollView (which clips its content) so the
         // floating dropdown panel can render over the scrollable section
         // cards without being chopped at the card edge.
-        .inlineDropdownOverlayHost()
+        .floatingPickerOverlayHost()
         .alert("Reset all data?", isPresented: $showResetConfirm) {
             Button("Delete Everything", role: .destructive) {
                 viewModel.resetAllData()
