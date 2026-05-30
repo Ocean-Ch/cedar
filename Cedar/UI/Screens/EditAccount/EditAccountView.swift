@@ -66,7 +66,7 @@ private extension EditAccountView {
 
     var currencyField: some View {
         SearchableSinglePicker(
-            items: viewModel.supportedCurrencies,
+            items: AppPreferences.supportedCurrencies.map(\.code),
             selection: $viewModel.selectedCurrency,
             id: \.self,
             label: "Currency",

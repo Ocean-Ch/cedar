@@ -111,13 +111,16 @@ final class AppPreferences {
         return cal
     }
 
-    /// Supported currencies for the Settings picker.
-    static let supportedCurrencies: [(code: String, name: String)] = [
-        ("USD", "Dollar"),
-        ("EUR", "Euro"),
-        ("GBP", "Pound"),
-        ("JPY", "Yen"),
-        ("CAD", "Canadian Dollar"),
-        ("AUD", "Australian Dollar"),
-    ]
+    /// Single source of truth for every currency picker (Settings, account
+    /// modals, etc.). Sourced from Apple's curated "common" ISO 4217 set so
+    /// the list is broad without dragging in defunct codes, and names use
+    /// the runtime's localized currency vocabulary.
+    static var supportedCurrencies: [(code: String, name: String)] {
+        let locale = Locale.current
+        return Locale.commonISOCurrencyCodes
+            .map { code in
+                (code: code, name: locale.localizedString(forCurrencyCode: code) ?? code)
+            }
+            .sorted { $0.code < $1.code }
+    }
 }

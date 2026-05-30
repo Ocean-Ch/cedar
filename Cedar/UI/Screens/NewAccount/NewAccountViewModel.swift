@@ -19,10 +19,6 @@ final class NewAccountViewModel {
     var errorMessage: String? = nil
     var didSave = false
 
-    // MARK: - Supported options
-
-    let supportedCurrencies: [String] = ["USD", "EUR", "GBP", "JPY"]
-
     // MARK: - Use Cases
 
     private let createAccountUseCase: CreateAccountUseCase
