@@ -7,6 +7,7 @@ extension Theme {
     static let forestFloor = Theme(
         id: "forest-floor",
         name: "Forest Floor",
+        colorScheme: .light,
 
         primary:            Color(hex: "#173124"),
         primaryContainer:   Color(hex: "#2d4739"),

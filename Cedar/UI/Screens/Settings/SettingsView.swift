@@ -128,7 +128,13 @@ private extension SettingsView {
 private extension SettingsView {
     var appearanceSection: some View {
         sectionCard(eyebrow: "Look & Feel", title: "Appearance") {
-            HStack(alignment: .top, spacing: AppSpacing.md) {
+            // 3-column grid keeps the light row above the dark row at the
+            // canonical 3-up layout — same silhouette as a single-row picker
+            // but doubled. `Theme.all`'s ordering puts light themes first.
+            let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
+                           GridItem(.flexible(), spacing: AppSpacing.md),
+                           GridItem(.flexible(), spacing: AppSpacing.md)]
+            LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.md) {
                 ForEach(Theme.all) { theme in
                     ThemeSwatch(
                         theme: theme,

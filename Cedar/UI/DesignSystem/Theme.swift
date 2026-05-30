@@ -14,6 +14,10 @@ struct Theme: Identifiable, Hashable {
 
     let id: String
     let name: String
+    /// Light / dark intent for the palette. Applied at the app root via
+    /// `.preferredColorScheme(...)` so OS chrome (title bar, native menus,
+    /// alert backgrounds, focus rings) matches the chosen palette.
+    let colorScheme: ColorScheme
 
     // ── Primary
     let primary: Color
@@ -62,7 +66,16 @@ struct Theme: Identifiable, Hashable {
     nonisolated(unsafe) static var current: Theme = .forestFloor
 
     // MARK: All available palettes (registry — ordering = display order)
-    static var all: [Theme] { [.forestFloor, .libraryOak, .cobaltVellum] }
+    // Light themes first row, dark themes second row, so the Settings grid
+    // reads as two paired bands rather than an arbitrary mix.
+    static var all: [Theme] {
+        [
+            .forestFloor, .libraryOak, .cobaltVellum,
+            .pineHollow,  .lamplitOak, .nightshoreCobalt,
+        ]
+    }
+
+    var isDark: Bool { colorScheme == .dark }
 
     static func theme(forID id: String) -> Theme? {
         all.first { $0.id == id }

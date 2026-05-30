@@ -100,6 +100,11 @@ struct ContentView: View {
                 #endif
         }
         .navigationSplitViewStyle(.balanced)
+        // Propagate the active palette's light/dark intent to OS chrome
+        // (title bar, native menus, alert backgrounds). Custom surface
+        // tokens stay in control of the body; this only affects what
+        // SwiftUI / AppKit render on our behalf.
+        .preferredColorScheme(themeManager.current.colorScheme)
         #if os(macOS)
         // Removes the default hairline between title bar and content (reads as a “shadow”
         // above controls that sit on the split of toolbar vs. content).

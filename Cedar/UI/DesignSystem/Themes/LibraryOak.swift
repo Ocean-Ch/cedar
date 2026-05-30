@@ -8,6 +8,7 @@ extension Theme {
     static let libraryOak = Theme(
         id: "library-oak",
         name: "Library Oak",
+        colorScheme: .light,
 
         primary:            Color(hex: "#6e3a14"),
         primaryContainer:   Color(hex: "#8a5230"),

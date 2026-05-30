@@ -8,6 +8,7 @@ extension Theme {
     static let cobaltVellum = Theme(
         id: "cobalt-vellum",
         name: "Cobalt Vellum",
+        colorScheme: .light,
 
         primary:            Color(hex: "#1f3a5f"),
         primaryContainer:   Color(hex: "#365478"),
