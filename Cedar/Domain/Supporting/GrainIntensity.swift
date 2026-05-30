@@ -8,7 +8,7 @@ import Foundation
 
 enum GrainIntensity {
     static let min: Double = 0.0
-    static let max: Double = 0.22
+    static let max: Double = 0.08
     static let `default`: Double = 0.05
 
     /// Clamp arbitrary input back into the valid range so persisted /
