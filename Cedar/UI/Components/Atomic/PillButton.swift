@@ -19,6 +19,7 @@ import SwiftUI
 enum PillButtonStyle {
     case primary
     case secondary
+    case destructive
 }
 
 enum PillButtonSize {
@@ -78,7 +79,7 @@ struct PillButton: View {
         switch style {
         case .primary:
             Text(label).font(.appBody)
-        case .secondary:
+        case .secondary, .destructive:
             Text(label).appLabelStyle()
         }
     }
@@ -87,22 +88,28 @@ struct PillButton: View {
 
     private var foreground: Color {
         switch style {
-        case .primary:   return Color.appOnPrimary
-        case .secondary: return Color.appSecondary
+        case .primary:     return Color.appOnPrimary
+        case .secondary:   return Color.appSecondary
+        case .destructive: return Color.appError
         }
     }
 
     private var backgroundFill: Color {
         switch style {
-        case .primary:   return Color.appPrimary
-        case .secondary: return Color.clear
+        case .primary:                 return Color.appPrimary
+        case .secondary, .destructive: return Color.clear
         }
     }
 
     @ViewBuilder
     private var borderOverlay: some View {
-        if style == .secondary {
+        switch style {
+        case .primary:
+            EmptyView()
+        case .secondary:
             Capsule().stroke(Color.appSecondary.opacity(0.7), lineWidth: 1)
+        case .destructive:
+            Capsule().stroke(Color.appError.opacity(0.7), lineWidth: 1)
         }
     }
 
@@ -117,10 +124,12 @@ struct PillButton: View {
 
     private var verticalPadding: CGFloat {
         switch (style, size) {
-        case (.primary, .regular):   return AppSpacing.sm
-        case (.primary, .large):     return AppSpacing.sm + 2
-        case (.secondary, .regular): return AppSpacing.xs + 2
-        case (.secondary, .large):   return AppSpacing.sm
+        case (.primary, .regular):                     return AppSpacing.sm
+        case (.primary, .large):                       return AppSpacing.sm + 2
+        case (.secondary, .regular),
+             (.destructive, .regular):                 return AppSpacing.xs + 2
+        case (.secondary, .large),
+             (.destructive, .large):                   return AppSpacing.sm
         }
     }
 }
@@ -134,6 +143,8 @@ struct PillButton: View {
         PillButton(label: "Add Category", style: .secondary, action: {})
         PillButton(icon: nil, label: "Set budget",
                    style: .secondary, size: .large, action: {})
+        PillButton(icon: "trash", label: "Reset All Data",
+                   style: .destructive, action: {})
     }
     .padding(AppSpacing.xl)
     .frame(width: 400)

@@ -3,11 +3,11 @@ import AppKit
 
 // MARK: - SettingsView
 // Content-area only. Sidebar + global "New Transaction" toolbar live in
-// ContentView. Four stacked surface cards:
+// ContentView. Three stacked surface cards plus a quiet version footer:
 //   1. Appearance — theme swatches
 //   2. Display    — currency, week-start, default budget period
 //   3. Data       — export / import / restore + destructive Reset All
-//   4. About      — version + tagline
+//   • Footer     — single muted build line
 //
 // All UI tokens via AppColors/AppFonts/AppSpacing — no literals.
 
@@ -35,7 +35,7 @@ struct SettingsView: View {
                 appearanceSection
                 displaySection
                 dataSection
-                aboutSection
+                versionFooter
             }
             .frame(maxWidth: 880, alignment: .leading)
             .padding(.horizontal, AppSpacing.xl)
@@ -65,14 +65,9 @@ struct SettingsView: View {
 
 private extension SettingsView {
     var headerSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            Text("Settings")
-                .font(.appHeadline)
-                .foregroundStyle(Color.appOnSurface)
-            Text("Tune the app to your taste.")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-        }
+        Text("Settings")
+            .font(.appHeadline)
+            .foregroundStyle(Color.appOnSurface)
     }
 }
 
@@ -184,6 +179,10 @@ private extension SettingsView {
         }
     }
 
+    // Visually one selected pill sitting in the same bright capsule track as
+    // the SegmentedPillPicker rows below — the currencies list is too long
+    // to fan out as segments, so the chevron carries the disclosure while
+    // typography + tokens carry the family resemblance.
     var currencyMenu: some View {
         Menu {
             ForEach(AppPreferences.supportedCurrencies, id: \.code) { entry in
@@ -199,28 +198,23 @@ private extension SettingsView {
             }
         } label: {
             HStack(spacing: AppSpacing.xs) {
-                Text(currencyMenuLabel)
-                    .font(.appBody)
+                Text(preferences.displayCurrency)
+                    .appLabelStyle()
                 Image(systemName: "chevron.down")
                     .imageScale(.small)
                     .fontWeight(.thin)
             }
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .padding(.horizontal, AppSpacing.md)
-            .padding(.vertical, AppSpacing.xs + 1)
-            .background(Capsule().fill(Color.appSurfaceContainerLow))
+            .foregroundStyle(Color.appPrimary)
+            .padding(.horizontal, AppSpacing.sm + AppSpacing.xs)
+            .padding(.vertical, AppSpacing.xs + AppSpacing.xs)
+            .background(Color.appSurfaceBright.opacity(0.8))
+            .clipShape(Capsule())
             .contentShape(Capsule())
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-    }
-
-    var currencyMenuLabel: String {
-        let code = preferences.displayCurrency
-        let name = AppPreferences.supportedCurrencies.first(where: { $0.code == code })?.name ?? code
-        return "\(code) — \(name)"
     }
 }
 
@@ -264,12 +258,12 @@ private extension SettingsView {
 
                 HStack {
                     Spacer()
-                    Button("Reset all data") {
-                        showResetConfirm = true
-                    }
-                    .font(.appBody)
-                    .foregroundStyle(Color.appError)
-                    .buttonStyle(.plain)
+                    PillButton(
+                        icon: "trash",
+                        label: "Reset All Data",
+                        style: .destructive,
+                        action: { showResetConfirm = true }
+                    )
                 }
                 .padding(.top, AppSpacing.sm)
             }
@@ -277,20 +271,18 @@ private extension SettingsView {
     }
 }
 
-// MARK: - About
+// MARK: - Version footer
 
 private extension SettingsView {
-    var aboutSection: some View {
-        sectionCard(title: "Cedar") {
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text("\(appVersionLine) · the living ledger")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurface)
-                Text("A quiet place for serious money. Local-first.")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-            }
+    var versionFooter: some View {
+        HStack {
+            Spacer()
+            Text(appVersionLine)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            Spacer()
         }
+        .padding(.top, AppSpacing.sm)
     }
 
     var appVersionLine: String {
