@@ -1,40 +1,43 @@
 import SwiftUI
 
 // MARK: - BalanceCompositionStrip
-// Balance-sheet anatomy for the Accounts screen. Two stats — ASSETS on the
-// left, LIABILITIES on the right — sit directly above the two-segment bar so
-// each label maps spatially onto its segment. Net is intentionally absent
-// here: the dashboard hero already carries that figure, and this strip's
-// job is *anatomy* (what's owned vs owed), not the derived result.
+// Balance-sheet anatomy for the Accounts screen. One full-width card with:
+//   • Top row: ASSETS (with total) on the left, LIABILITIES (with total) on
+//     the right. Each side stays anchored to its edge so the label sits
+//     directly above its segment in the bar.
+//   • Middle: a single stacked bar split assets|liabilities, with each side
+//     further sub-divided into per-group sub-segments (Cash, Investments
+//     within assets; Credit within liabilities). Sub-segments use opacity
+//     variants of the side's tint so the family stays legible at a glance.
+//   • Bottom: a one-line legend showing each group's amount, mirroring the
+//     bar's segmentation. Lets the user read the breakdown without hover.
 //
-// Color tokens follow the rest of the app's negative-state pattern
-// (DeltaPill, StatCard): `appSecondaryContainer` — the design system's
-// literal "overspend backgrounds" token — fills the liability segment,
-// while `appSecondary` carries the text. Using the foreground-layer color
-// for a wide solid fill is what made the previous version read as muddy
-// brown — wrong tier of the token system for that surface area.
+// Empty state: zero totals, neutral muted track, no legend. The bar never
+// collapses to a void — it always carries the "nothing here yet" signal.
+
+struct BalanceCompositionSlice: Identifiable {
+    let id: String
+    let label: String
+    let amount: Decimal
+    let color: Color
+}
 
 struct BalanceCompositionStrip: View {
-    let assets: Decimal
-    let liabilities: Decimal
+    let assetSlices: [BalanceCompositionSlice]
+    let liabilitySlices: [BalanceCompositionSlice]
     let currencyCode: String
 
-    private var totalMass: Decimal { assets + liabilities }
-
-    private var assetShare: Double {
-        guard totalMass > 0 else { return 0 }
-        return NSDecimalNumber(decimal: assets / totalMass).doubleValue
-    }
-
-    private var liabilityShare: Double {
-        guard totalMass > 0 else { return 0 }
-        return NSDecimalNumber(decimal: liabilities / totalMass).doubleValue
-    }
+    private var assetsTotal: Decimal { assetSlices.reduce(0) { $0 + $1.amount } }
+    private var liabilitiesTotal: Decimal { liabilitySlices.reduce(0) { $0 + $1.amount } }
+    private var totalMass: Decimal { assetsTotal + liabilitiesTotal }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            statsRow
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            headerRow
             compositionBar
+            if !assetSlices.isEmpty || !liabilitySlices.isEmpty {
+                legendRow
+            }
         }
         .padding(AppSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,30 +45,17 @@ struct BalanceCompositionStrip: View {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 
-    // MARK: Stats row
-    // ASSETS hugs the leading edge, LIABILITIES hugs the trailing edge —
-    // each lives directly above its bar segment so the eye reads label →
-    // bar without any spatial detour.
+    // MARK: Header
 
-    private var statsRow: some View {
+    private var headerRow: some View {
         HStack(alignment: .top) {
-            stat(
-                label: "ASSETS",
-                value: assets,
-                tint: Color.appPrimary,
-                alignment: .leading
-            )
+            sideStat(label: "ASSETS", value: assetsTotal, tint: Color.appPrimary, alignment: .leading)
             Spacer(minLength: AppSpacing.xl)
-            stat(
-                label: "LIABILITIES",
-                value: liabilities,
-                tint: Color.appSecondary,
-                alignment: .trailing
-            )
+            sideStat(label: "LIABILITIES", value: liabilitiesTotal, tint: Color.appSecondary, alignment: .trailing)
         }
     }
 
-    private func stat(label: String, value: Decimal, tint: Color, alignment: HorizontalAlignment) -> some View {
+    private func sideStat(label: String, value: Decimal, tint: Color, alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: AppSpacing.xs) {
             Text(label)
                 .appLabelStyle()
@@ -77,30 +67,90 @@ struct BalanceCompositionStrip: View {
         }
     }
 
-    // MARK: Composition bar
+    // MARK: Bar
+    // One stacked bar with per-group sub-segments inside each side. The
+    // 2pt gap between assets and liabilities preserves the spatial mapping
+    // back to the header (ASSETS left, LIABILITIES right); 1pt gaps inside
+    // each side separate sub-segments without breaking the family read.
 
-    /// Two-segment horizontal bar — assets on the left, liabilities on the
-    /// right. Widths are proportional to each side's share of total mass.
-    /// Falls back to a muted neutral track when both sides are zero so the
-    /// strip never collapses to an empty void.
     private var compositionBar: some View {
         GeometryReader { geo in
             if totalMass > 0 {
                 HStack(spacing: 2) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.appPrimary)
-                        .frame(width: max(6, geo.size.width * assetShare))
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.appSecondaryContainer)
-                        .frame(width: max(6, geo.size.width * liabilityShare))
+                    sideBar(slices: assetSlices, width: geo.size.width * shareFraction(of: assetsTotal))
+                    sideBar(slices: liabilitySlices, width: geo.size.width * shareFraction(of: liabilitiesTotal))
                 }
             } else {
                 RoundedRectangle(cornerRadius: 3)
                     .fill(Color.appOutlineVariant.opacity(0.4))
-                    .frame(height: 12)
+                    .frame(height: 10)
             }
         }
-        .frame(height: 12)
+        .frame(height: 10)
+    }
+
+    @ViewBuilder
+    private func sideBar(slices: [BalanceCompositionSlice], width: CGFloat) -> some View {
+        let total = slices.reduce(Decimal.zero) { $0 + $1.amount }
+        if total > 0, width > 0 {
+            HStack(spacing: 1) {
+                ForEach(slices) { slice in
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(slice.color)
+                        .frame(width: max(4, width * sliceShare(slice.amount, of: total)))
+                }
+            }
+        } else {
+            Color.clear.frame(width: 0)
+        }
+    }
+
+    private func shareFraction(of amount: Decimal) -> CGFloat {
+        guard totalMass > 0 else { return 0 }
+        return CGFloat(NSDecimalNumber(decimal: amount / totalMass).doubleValue)
+    }
+
+    private func sliceShare(_ slice: Decimal, of total: Decimal) -> CGFloat {
+        guard total > 0 else { return 0 }
+        return CGFloat(NSDecimalNumber(decimal: slice / total).doubleValue)
+    }
+
+    // MARK: Legend
+    // Assets-side groups read leading; liabilities-side groups read trailing.
+    // Each item is a single colored dot + label + amount so the user can map
+    // dot color back to the bar segment above it.
+
+    private var legendRow: some View {
+        HStack(alignment: .top, spacing: AppSpacing.lg) {
+            legendItems(slices: assetSlices)
+            Spacer(minLength: AppSpacing.md)
+            legendItems(slices: liabilitySlices, alignment: .trailing)
+        }
+    }
+
+    private func legendItems(slices: [BalanceCompositionSlice], alignment: HorizontalAlignment = .leading) -> some View {
+        HStack(spacing: AppSpacing.md) {
+            if alignment == .trailing { Spacer(minLength: 0) }
+            ForEach(slices) { slice in
+                legendItem(slice)
+            }
+            if alignment == .leading { Spacer(minLength: 0) }
+        }
+    }
+
+    private func legendItem(_ slice: BalanceCompositionSlice) -> some View {
+        HStack(spacing: AppSpacing.xs) {
+            Circle()
+                .fill(slice.color)
+                .frame(width: 6, height: 6)
+            Text(slice.label)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            Text(formatted(slice.amount))
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurface)
+                .monospacedDigit()
+        }
     }
 
     // MARK: Formatting
@@ -115,9 +165,28 @@ struct BalanceCompositionStrip: View {
 
 #Preview("BalanceCompositionStrip") {
     VStack(spacing: AppSpacing.lg) {
-        BalanceCompositionStrip(assets: 30_000, liabilities: 16_918, currencyCode: "USD")
-        BalanceCompositionStrip(assets: 215_400, liabilities: 0, currencyCode: "USD")
-        BalanceCompositionStrip(assets: 0, liabilities: 0, currencyCode: "USD")
+        BalanceCompositionStrip(
+            assetSlices: [
+                .init(id: "cash", label: "Cash", amount: 30_000, color: .appPrimary),
+                .init(id: "inv",  label: "Investments", amount: 85_000, color: .appPrimary.opacity(0.55)),
+            ],
+            liabilitySlices: [
+                .init(id: "credit", label: "Credit", amount: 16_918, color: .appSecondaryContainer),
+            ],
+            currencyCode: "USD"
+        )
+        BalanceCompositionStrip(
+            assetSlices: [
+                .init(id: "cash", label: "Cash", amount: 215_400, color: .appPrimary),
+            ],
+            liabilitySlices: [],
+            currencyCode: "USD"
+        )
+        BalanceCompositionStrip(
+            assetSlices: [],
+            liabilitySlices: [],
+            currencyCode: "USD"
+        )
     }
     .padding(AppSpacing.xl)
     .background(Color.appSurface)

@@ -75,6 +75,11 @@ final class AccountsViewModel {
     var assetsTotal: Decimal = 0
     /// Sum of `|balance|` across accounts whose live balance is negative.
     var liabilitiesTotal: Decimal = 0
+    /// Per-group asset breakdown. Empty groups omitted. Drives the composition
+    /// strip's sub-segments + legend.
+    var assetsByGroup: [(group: AccountGroup, amount: Decimal)] = []
+    /// Per-group liability breakdown. Same structure as `assetsByGroup`.
+    var liabilitiesByGroup: [(group: AccountGroup, amount: Decimal)] = []
     /// Display currency for the composition strip. We pick the most common
     /// currency across the user's accounts and use that — Cedar is single
     /// currency in practice today, so this just resolves the empty case
@@ -192,21 +197,31 @@ final class AccountsViewModel {
         recomputePeriodStats()
     }
 
-    /// Sign-based asset/liability split. Resolved at load time so the
-    /// composition strip can render synchronously from cached state.
+    /// Sign-based asset/liability split, also bucketed by `AccountGroup` so
+    /// the composition strip can render per-group sub-segments + legend.
+    /// Resolved at load time so the view reads from cached state.
     private func recomputeComposition() {
-        var assets = Decimal.zero
-        var liabilities = Decimal.zero
+        var assetsByGroup: [AccountGroup: Decimal] = [:]
+        var liabilitiesByGroup: [AccountGroup: Decimal] = [:]
         for account in accounts {
             let balance = balanceMap[account.id] ?? account.openingBalance
+            let group = AccountGroup.group(for: account.type)
             if balance > 0 {
-                assets += balance
+                assetsByGroup[group, default: 0] += balance
             } else if balance < 0 {
-                liabilities += -balance
+                liabilitiesByGroup[group, default: 0] += -balance
             }
         }
-        assetsTotal = assets
-        liabilitiesTotal = liabilities
+        self.assetsByGroup = AccountGroup.allCases.compactMap { g in
+            guard let v = assetsByGroup[g], v > 0 else { return nil }
+            return (g, v)
+        }
+        self.liabilitiesByGroup = AccountGroup.allCases.compactMap { g in
+            guard let v = liabilitiesByGroup[g], v > 0 else { return nil }
+            return (g, v)
+        }
+        assetsTotal = self.assetsByGroup.reduce(0) { $0 + $1.amount }
+        liabilitiesTotal = self.liabilitiesByGroup.reduce(0) { $0 + $1.amount }
         primaryCurrency = mostCommonCurrency()
     }
 
@@ -392,6 +407,11 @@ extension AccountsViewModel {
         vm.accountMap = Dictionary(uniqueKeysWithValues: vm.accounts.map { ($0.id, $0) })
         vm.balanceMap = Dictionary(uniqueKeysWithValues: vm.accounts.map { ($0.id, $0.openingBalance) })
         vm.transactionCountMap = [acctId0: 14, acctId1: 3, acctId2: 27]
+        vm.assetsByGroup = [
+            (.cash, 42850 + 215400),
+            (.investments, 1026252),
+        ]
+        vm.liabilitiesByGroup = []
         vm.assetsTotal = 42850 + 215400 + 1026252
         vm.liabilitiesTotal = 0
         vm.primaryCurrency = "USD"
