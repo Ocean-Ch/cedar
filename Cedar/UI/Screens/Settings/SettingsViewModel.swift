@@ -62,6 +62,10 @@ final class SettingsViewModel {
         preferences.defaultBudgetPeriod = value
     }
 
+    func setGrainIntensity(_ value: Double) {
+        preferences.grainIntensity = value
+    }
+
     // MARK: - Data ops
 
     /// Export all transactions to a CSV file at a user-chosen path.

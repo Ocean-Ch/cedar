@@ -50,6 +50,7 @@ struct ContentView: View {
     /// `.id(themeManager.current.id)` to the detail container forces SwiftUI
     /// to rebuild that subtree exactly once per swap.
     private let themeManager: ThemeManager
+    @Bindable private var preferences: AppPreferences
 
     @State private var dashboardViewModel: DashboardViewModel
     @State private var accountsViewModel: AccountsViewModel
@@ -64,6 +65,7 @@ struct ContentView: View {
 
     init(container: DependencyContainer) {
         self.themeManager      = container.themeManager
+        self.preferences       = container.preferences
         _dashboardViewModel    = State(initialValue: DashboardViewModel(container: container))
         _accountsViewModel     = State(initialValue: AccountsViewModel(container: container))
         _transactionsViewModel = State(initialValue: TransactionsViewModel(container: container))
@@ -100,6 +102,10 @@ struct ContentView: View {
                 #endif
         }
         .navigationSplitViewStyle(.balanced)
+        // Single grain overlay spans both panes — Arc-style. The overlay is
+        // pure render, no hit-testing, so toolbars and controls underneath
+        // remain interactive.
+        .grainOverlay(preferences.grainIntensity)
         // Propagate the active palette's light/dark intent to OS chrome
         // (title bar, native menus, alert backgrounds). Custom surface
         // tokens stay in control of the body; this only affects what

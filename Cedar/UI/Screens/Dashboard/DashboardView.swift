@@ -73,7 +73,7 @@ private extension DashboardView {
 
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
                 Text(viewModel.netWorthFormatted)
-                    .font(.appDisplayLg)
+                    .font(.custom("CormorantGaramond-Light", size: 66))
                     .foregroundStyle(Color.appPrimary)
 
                 if !viewModel.netWorthDelta.isEmpty {

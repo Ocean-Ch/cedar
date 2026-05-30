@@ -20,6 +20,7 @@ final class AppPreferences {
         static let displayCurrency      = "cedar.preferences.displayCurrency"
         static let weekStartsOn         = "cedar.preferences.weekStartsOn"
         static let defaultBudgetPeriod  = "cedar.preferences.defaultBudgetPeriod"
+        static let grainIntensity       = "cedar.preferences.grainIntensity"
     }
 
     // MARK: Stored values
@@ -69,15 +70,33 @@ final class AppPreferences {
         }
     }
 
+    /// How strongly the canvas grain overlay is rendered, as an opacity
+    /// multiplier in `[GrainIntensity.min, GrainIntensity.max]`. A value of
+    /// `0` skips the overlay entirely.
+    var grainIntensity: Double {
+        didSet {
+            let clamped = GrainIntensity.clamp(grainIntensity)
+            if clamped != grainIntensity {
+                grainIntensity = clamped
+                return
+            }
+            guard oldValue != grainIntensity else { return }
+            UserDefaults.standard.set(grainIntensity, forKey: Key.grainIntensity)
+        }
+    }
+
     // MARK: Init
 
     init(defaults: UserDefaults = .standard) {
         let currency = defaults.string(forKey: Key.displayCurrency) ?? "USD"
         let week = (defaults.string(forKey: Key.weekStartsOn).flatMap(WeekStart.init(rawValue:))) ?? .sunday
         let period = (defaults.string(forKey: Key.defaultBudgetPeriod).flatMap(BudgetPeriod.init(rawValue:))) ?? .monthly
+        let storedGrain = defaults.object(forKey: Key.grainIntensity) as? Double
+        let grain = GrainIntensity.clamp(storedGrain ?? GrainIntensity.default)
         self.displayCurrency = currency
         self.weekStartsOn = week
         self.defaultBudgetPeriod = period
+        self.grainIntensity = grain
         AppPreferences.displayCurrencyCode = currency
         AppPreferences.weekStartFirstWeekday = week.calendarFirstWeekday
     }

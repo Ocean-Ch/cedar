@@ -117,18 +117,32 @@ private extension SettingsView {
 private extension SettingsView {
     var appearanceSection: some View {
         sectionCard(title: "Appearance") {
-            // 3-column grid keeps the light row above the dark row at the
-            // canonical 3-up layout — same silhouette as a single-row picker
-            // but doubled. `Theme.all`'s ordering puts light themes first.
-            let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
-                           GridItem(.flexible(), spacing: AppSpacing.md),
-                           GridItem(.flexible(), spacing: AppSpacing.md)]
-            LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.md) {
-                ForEach(Theme.all) { theme in
-                    ThemeSwatch(
-                        theme: theme,
-                        isSelected: themeManager.current.id == theme.id,
-                        action: { viewModel.selectTheme(theme) }
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                // 3-column grid keeps the light row above the dark row at the
+                // canonical 3-up layout — same silhouette as a single-row picker
+                // but doubled. `Theme.all`'s ordering puts light themes first.
+                let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
+                               GridItem(.flexible(), spacing: AppSpacing.md),
+                               GridItem(.flexible(), spacing: AppSpacing.md)]
+                LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.md) {
+                    ForEach(Theme.all) { theme in
+                        ThemeSwatch(
+                            theme: theme,
+                            isSelected: themeManager.current.id == theme.id,
+                            action: { viewModel.selectTheme(theme) }
+                        )
+                    }
+                }
+
+                settingsRow(
+                    label: "Grain",
+                    caption: "Adds a soft film texture to the canvas."
+                ) {
+                    GrainSlider(
+                        value: Binding(
+                            get: { preferences.grainIntensity },
+                            set: { viewModel.setGrainIntensity($0) }
+                        )
                     )
                 }
             }
@@ -290,6 +304,46 @@ private extension SettingsView {
         let version = info?["CFBundleShortVersionString"] as? String ?? "0.1"
         let build = info?["CFBundleVersion"] as? String ?? "—"
         return "v\(version) (build \(build))"
+    }
+}
+
+// MARK: - GrainSlider
+// Continuous strength selector for the canvas grain. Capsule track + thumb
+// to fit the same vocabulary as the SegmentedPillPicker sitting one row up
+// — same bright-track silhouette, same primary-on-bright thumb.
+
+private struct GrainSlider: View {
+    @Binding var value: Double
+
+    private let trackWidth: CGFloat = 160
+    private let trackHeight: CGFloat = 20
+    private let thumbDiameter: CGFloat = 14
+
+    var body: some View {
+        let range = GrainIntensity.max - GrainIntensity.min
+        let normalized = range > 0 ? (value - GrainIntensity.min) / range : 0
+        let usable = trackWidth - thumbDiameter
+        let thumbX = usable * normalized
+
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(Color.appSurfaceBright.opacity(0.8))
+                .frame(width: trackWidth, height: trackHeight)
+            Circle()
+                .fill(Color.appPrimary)
+                .frame(width: thumbDiameter, height: thumbDiameter)
+                .offset(x: thumbX)
+        }
+        .frame(width: trackWidth, height: trackHeight)
+        .contentShape(Capsule())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { gesture in
+                    let raw = (gesture.location.x - thumbDiameter / 2) / usable
+                    let clamped = min(max(raw, 0), 1)
+                    value = GrainIntensity.min + Double(clamped) * range
+                }
+        )
     }
 }
 
