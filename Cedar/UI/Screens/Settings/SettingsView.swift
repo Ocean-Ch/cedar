@@ -19,13 +19,11 @@ struct SettingsView: View {
 
     @State private var showResetConfirm = false
     @State private var showRestartNotice = false
-    @State private var currencyPickerSelection: String = ""
 
     init(viewModel: SettingsViewModel) {
         _viewModel = State(initialValue: viewModel)
         self.preferences = viewModel.preferences
         self.themeManager = viewModel.themeManager
-        _currencyPickerSelection = State(initialValue: viewModel.preferences.displayCurrency)
     }
 
     var body: some View {
@@ -42,6 +40,10 @@ struct SettingsView: View {
             .padding(.vertical, AppSpacing.lg)
         }
         .background(Color.appSurface)
+        // Host must sit above the ScrollView (which clips its content) so the
+        // floating dropdown panel can render over the scrollable section
+        // cards without being chopped at the card edge.
+        .inlineDropdownOverlayHost()
         .alert("Reset all data?", isPresented: $showResetConfirm) {
             Button("Delete Everything", role: .destructive) {
                 viewModel.resetAllData()
@@ -86,8 +88,10 @@ private extension SettingsView {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(AppSpacing.lg)
-        .background(Color.appSurfaceContainerLowest)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        // Background painted as a rounded rect rather than via .clipShape so
+        // floating dropdowns hosted inside the card (e.g. the currency
+        // picker) can extend below the card edge.
+        .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
     }
 
     func settingsRow<Trailing: View>(
@@ -193,42 +197,19 @@ private extension SettingsView {
         }
     }
 
-    // Visually one selected pill sitting in the same bright capsule track as
-    // the SegmentedPillPicker rows below — the currencies list is too long
-    // to fan out as segments, so the chevron carries the disclosure while
-    // typography + tokens carry the family resemblance.
+    // Bespoke dropdown — same panel vocabulary as the SearchableSinglePicker
+    // used by the account modals, just hung off a compact capsule pill
+    // appropriate for a row-aligned settings control.
     var currencyMenu: some View {
-        Menu {
-            ForEach(AppPreferences.supportedCurrencies, id: \.code) { entry in
-                Button {
-                    viewModel.setDisplayCurrency(entry.code)
-                } label: {
-                    if preferences.displayCurrency == entry.code {
-                        Label("\(entry.code) — \(entry.name)", systemImage: "checkmark")
-                    } else {
-                        Text("\(entry.code) — \(entry.name)")
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: AppSpacing.xs) {
-                Text(preferences.displayCurrency)
-                    .appLabelStyle()
-                Image(systemName: "chevron.down")
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-            }
-            .foregroundStyle(Color.appPrimary)
-            .padding(.horizontal, AppSpacing.sm + AppSpacing.xs)
-            .padding(.vertical, AppSpacing.xs + AppSpacing.xs)
-            .background(Color.appSurfaceBright.opacity(0.8))
-            .clipShape(Capsule())
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        InlineDropdownPicker(
+            items: AppPreferences.supportedCurrencies.map(\.code),
+            selection: Binding(
+                get: { preferences.displayCurrency },
+                set: { viewModel.setDisplayCurrency($0) }
+            ),
+            id: \.self,
+            display: { $0 }
+        )
     }
 }
 

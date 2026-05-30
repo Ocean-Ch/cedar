@@ -71,8 +71,8 @@ private extension EditAccountView {
             id: \.self,
             label: "Currency",
             placeholder: "Select Currency",
-            name: { "\($0) — \(currencyName(for: $0))" },
-            searchable: false
+            name: { $0 },
+            searchable: true
         )
     }
 
@@ -104,15 +104,6 @@ private extension EditAccountView {
         }
     }
 
-    func currencyName(for code: String) -> String {
-        switch code {
-        case "USD": "Dollar"
-        case "EUR": "Euro"
-        case "GBP": "Pound"
-        case "JPY": "Yen"
-        default: code
-        }
-    }
 }
 
 // MARK: - Preview
