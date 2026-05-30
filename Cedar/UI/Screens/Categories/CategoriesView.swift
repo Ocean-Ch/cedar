@@ -109,7 +109,6 @@ private extension CategoriesView {
     var distributionSection: some View {
         HStack(alignment: .top, spacing: AppSpacing.md) {
             CategoryDistributionPanel(
-                eyebrow: "Where Money Goes",
                 title: "Top Expenses",
                 items: viewModel.topExpenseDistribution,
                 totalLabel: "This Month",
@@ -118,7 +117,6 @@ private extension CategoriesView {
                 legendColumns: 1
             )
             CategoryDistributionPanel(
-                eyebrow: "Where Money Comes From",
                 title: "Top Income",
                 items: viewModel.topIncomeDistribution,
                 totalLabel: "This Month",

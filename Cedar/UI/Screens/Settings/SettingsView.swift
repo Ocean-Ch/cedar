@@ -80,19 +80,13 @@ private extension SettingsView {
 
 private extension SettingsView {
     func sectionCard<Content: View>(
-        eyebrow: String,
         title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text(eyebrow)
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                Text(title)
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appPrimary)
-            }
+            Text(title)
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appPrimary)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,7 +121,7 @@ private extension SettingsView {
 
 private extension SettingsView {
     var appearanceSection: some View {
-        sectionCard(eyebrow: "Look & Feel", title: "Appearance") {
+        sectionCard(title: "Appearance") {
             // 3-column grid keeps the light row above the dark row at the
             // canonical 3-up layout — same silhouette as a single-row picker
             // but doubled. `Theme.all`'s ordering puts light themes first.
@@ -151,7 +145,7 @@ private extension SettingsView {
 
 private extension SettingsView {
     var displaySection: some View {
-        sectionCard(eyebrow: "Display", title: "Formats & Periods") {
+        sectionCard(title: "Formats & Periods") {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 settingsRow(
                     label: "Display currency",
@@ -234,7 +228,7 @@ private extension SettingsView {
 
 private extension SettingsView {
     var dataSection: some View {
-        sectionCard(eyebrow: "Ledger", title: "Data") {
+        sectionCard(title: "Data") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 HStack(spacing: AppSpacing.md) {
                     PillButton(
@@ -287,7 +281,7 @@ private extension SettingsView {
 
 private extension SettingsView {
     var aboutSection: some View {
-        sectionCard(eyebrow: "About", title: "Cedar") {
+        sectionCard(title: "Cedar") {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text("\(appVersionLine) · the living ledger")
                     .font(.appBody)

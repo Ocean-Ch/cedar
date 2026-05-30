@@ -106,7 +106,7 @@ private extension DashboardView {
     var spendingTrajectoryCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(alignment: .top) {
-                cardHeader(eyebrow: "Trajectory", title: "Net Worth")
+                cardHeader(title: "Net Worth")
                 Spacer()
                 trajectoryHoverReadout
             }
@@ -135,41 +135,56 @@ private extension DashboardView {
     /// • Hovering: amount in serif + date in label.
     /// • Idle: range-delta caption (% change across selected granularity) plus
     ///   a "Since …" line when the requested range exceeds available data.
-    @ViewBuilder
+    ///
+    /// Both states live in a ZStack so the HStack reserves space for the
+    /// taller (two-line hover) shape at all times — otherwise hovering would
+    /// grow the header by a line and shove the chart down by ~16pt.
     var trajectoryHoverReadout: some View {
-        if let point = hoveredNetWorthPoint {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(formattedAmount(point.amount))
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appPrimary)
-                    .monospacedDigit()
-                Text(point.date.formatted(.dateTime.month(.abbreviated).day().year()))
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.9))
-            }
-            .transition(.opacity)
-        } else {
-            VStack(alignment: .trailing, spacing: 2) {
-                if let delta = rangeDelta {
-                    HStack(spacing: 4) {
-                        Image(systemName: delta.isPositive ? "arrow.up.right" : "arrow.down.right")
-                            .font(.system(size: 9, weight: .semibold))
-                        Text(delta.label)
-                            .appLabelStyle()
-                            .monospacedDigit()
-                        Text("·")
-                            .appLabelStyle()
-                            .opacity(0.5)
-                        Text(rangeContextLabel)
-                            .appLabelStyle()
-                    }
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-                if let caption = trackingSinceCaption {
-                    Text(caption)
+        let isHovering = hoveredNetWorthPoint != nil
+        return ZStack(alignment: .topTrailing) {
+            hoverReadoutContent
+                .opacity(isHovering ? 1 : 0)
+            idleReadoutContent
+                .opacity(isHovering ? 0 : 1)
+        }
+    }
+
+    /// Two-line layout: amount on top, date below. Rendered even when idle
+    /// (with opacity 0) so the header reserves room for it.
+    private var hoverReadoutContent: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(formattedAmount(hoveredNetWorthPoint?.amount ?? 0))
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appPrimary)
+                .monospacedDigit()
+            Text((hoveredNetWorthPoint?.date ?? Date()).formatted(.dateTime.month(.abbreviated).day().year()))
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.9))
+        }
+    }
+
+    @ViewBuilder
+    private var idleReadoutContent: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if let delta = rangeDelta {
+                HStack(spacing: 4) {
+                    Image(systemName: delta.isPositive ? "arrow.up.right" : "arrow.down.right")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(delta.label)
                         .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
+                        .monospacedDigit()
+                    Text("·")
+                        .appLabelStyle()
+                        .opacity(0.5)
+                    Text(rangeContextLabel)
+                        .appLabelStyle()
                 }
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+            if let caption = trackingSinceCaption {
+                Text(caption)
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
             }
         }
     }
@@ -183,7 +198,7 @@ private extension DashboardView {
     var budgetHealthCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(alignment: .top) {
-                cardHeader(eyebrow: "This Month", title: "Budget Health")
+                cardHeader(title: "Budget Health")
                 Spacer()
                 if viewModel.hasBudgets {
                     Text(viewModel.totalBudgetCaption)
@@ -357,23 +372,16 @@ private extension DashboardView {
 }
 
 // MARK: - Card headers
-// Shared eyebrow + serif title block for dashboard cards & sections. Keeps
-// hierarchy consistent: short uppercase Label sits above a Cormorant Headline.
+// Serif title used for dashboard cards & sections. The earlier eyebrow
+// (uppercase Label) was dropped — categorical hints like "TRAJECTORY" /
+// "THIS MONTH" added visual chrome without information the serif title
+// didn't already convey.
 
 private extension DashboardView {
-    func cardHeader(eyebrow: String, title: String) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            Text(eyebrow)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            Text(title)
-                .font(.appHeadlineSm)
-                .foregroundStyle(Color.appPrimary)
-        }
-    }
-
-    func sectionHeader(eyebrow: String, title: String) -> some View {
-        cardHeader(eyebrow: eyebrow, title: title)
+    func cardHeader(title: String) -> some View {
+        Text(title)
+            .font(.appHeadlineSm)
+            .foregroundStyle(Color.appPrimary)
     }
 }
 
@@ -384,7 +392,6 @@ private extension DashboardView {
 private extension DashboardView {
     var topCategoriesSection: some View {
         CategoryDistributionPanel(
-            eyebrow: "Where Money Goes",
             title: "Top Categories",
             items: viewModel.topCategories,
             totalLabel: "Tracked Total",
@@ -407,7 +414,7 @@ private extension DashboardView {
 private extension DashboardView {
     var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            sectionHeader(eyebrow: "Ledger", title: "Recent Activity")
+            cardHeader(title: "Recent Activity")
 
             if viewModel.recentTransactions.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {

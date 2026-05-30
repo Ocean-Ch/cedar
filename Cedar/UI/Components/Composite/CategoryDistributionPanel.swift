@@ -7,7 +7,10 @@ import SwiftUI
 // truth so both screens speak the same visual language.
 
 struct CategoryDistributionPanel: View {
-    let eyebrow: String
+    /// Optional uppercase label above the serif title. Dashboard omits it;
+    /// the Categories screen still uses it to differentiate "Top Expenses"
+    /// vs "Top Income" panels that sit side by side.
+    var eyebrow: String? = nil
     let title: String
     let items: [TopCategorySpend]
     /// Optional right-aligned readout in the header, e.g. "Tracked Total".
@@ -38,9 +41,11 @@ struct CategoryDistributionPanel: View {
     private var header: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text(eyebrow)
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
+                if let eyebrow {
+                    Text(eyebrow)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
                 Text(title)
                     .font(.appHeadlineSm)
                     .foregroundStyle(Color.appPrimary)

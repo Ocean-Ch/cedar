@@ -48,14 +48,9 @@ struct SidebarView: View {
     // MARK: Header
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Cedar")
-                .font(.appHeadlineSm)
-                .foregroundStyle(Color.appOnSurface)
-            Text("THE LIVING LEDGER")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-        }
+        Text("Cedar")
+            .font(.appHeadlineSm)
+            .foregroundStyle(Color.appOnSurface)
     }
 
     // MARK: Nav Items
