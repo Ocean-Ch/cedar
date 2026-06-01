@@ -1,0 +1,339 @@
+import SwiftUI
+
+// MARK: - BankSyncCoordinator
+// Drives the Settings → Bank Sync user flow as a small state machine. The
+// SettingsView observes `phase` and presents whichever sheet/alert that
+// phase corresponds to (credentials → Link → mapping). The coordinator
+// also owns the in-flight sync state surfaced as per-connection rows so
+// the Settings card can render without per-row VM gymnastics.
+//
+// Plaid flow has two distinct entry points:
+//   • First-time setup    — "Set Up Bank Sync"   → credentials → Link → mapping
+//   • Connect another     — "Connect Another"     → Link → mapping
+//   • Reauth / fix item   — Settings "Fix" button → update-mode Link → mapping (no-op)
+//
+// All three converge on the same `presentLink` step; only the credentials
+// step is gated on whether the user has saved Plaid keys.
+
+@Observable
+@MainActor
+final class BankSyncCoordinator {
+
+    // MARK: - Phase
+
+    enum Phase: Equatable {
+        case idle
+        case enteringCredentials                    // showing credentials sheet
+        case requestingLinkToken                    // hitting /link/token/create
+        case presentingLink(linkToken: String)      // showing PlaidLinkWebView
+        case exchangingPublicToken                  // hitting /item/public_token/exchange
+        case fetchingAccounts(connectionId: UUID)   // hitting /accounts/get
+        case mappingAccounts(MappingPayload)        // showing PlaidAccountMappingView
+        case syncing(connectionId: UUID)            // initial post-mapping sync
+    }
+
+    struct MappingPayload: Equatable {
+        var connectionId: UUID
+        var institutionName: String
+        var plaidAccounts: [PlaidAccount]
+
+        static func == (lhs: MappingPayload, rhs: MappingPayload) -> Bool {
+            lhs.connectionId == rhs.connectionId
+                && lhs.institutionName == rhs.institutionName
+                && lhs.plaidAccounts.map(\.account_id) == rhs.plaidAccounts.map(\.account_id)
+        }
+    }
+
+    // MARK: - Public state
+
+    var phase: Phase = .idle
+    var connections: [PlaidConnection] = []
+    var errorMessage: String?
+    var hasCredentials: Bool { keychain.hasCredentials }
+
+    // Credentials sheet bindings
+    var clientIDInput: String = ""
+    var secretInput: String = ""
+    var isSavingCredentials: Bool = false
+
+    // Disconnect confirmation
+    var pendingDisconnect: PlaidConnection?
+
+    // MARK: - Dependencies
+
+    private let keychain: PlaidKeychainService
+    private let api: PlaidAPIClient
+    private let connectionsRepo: PlaidConnectionRepositoryProtocol
+    private let linksRepo: PlaidAccountLinkRepositoryProtocol
+    private let accountsRepo: AccountRepositoryProtocol
+    private let getConnections: GetPlaidConnectionsUseCase
+    private let createConnection: CreatePlaidConnectionUseCase
+    private let deleteConnection: DeletePlaidConnectionUseCase
+    private let saveMapping: SavePlaidAccountMappingUseCase
+    private let getAccounts: GetAccountsUseCase
+    private let syncEngine: PlaidSyncEngine
+
+    // The persistent device-scoped user identifier Plaid expects for
+    // `client_user_id`. We don't have multi-user support in Cedar, so
+    // any stable per-install string suffices.
+    private static let clientUserIDKey = "cedar.plaid.client_user_id"
+
+    init(container: DependencyContainer) {
+        self.keychain = container.plaidKeychain
+        self.api = container.plaidAPIClient
+        self.connectionsRepo = container.plaidConnectionRepo
+        self.linksRepo = container.plaidAccountLinkRepo
+        self.accountsRepo = container.accountRepo
+        self.getConnections = container.getPlaidConnections
+        self.createConnection = container.createPlaidConnection
+        self.deleteConnection = container.deletePlaidConnection
+        self.saveMapping = container.savePlaidAccountMapping
+        self.getAccounts = container.getAccounts
+        self.syncEngine = container.plaidSyncEngine
+
+        refreshConnections()
+    }
+
+    // MARK: - Connections
+
+    func refreshConnections() {
+        connections = (try? getConnections.execute()) ?? []
+    }
+
+    // MARK: - Flow entry
+
+    /// Tap on "Set Up Bank Sync" — pops the credentials sheet (or jumps
+    /// straight to Link if keys are already saved).
+    func startFirstTimeSetup() {
+        errorMessage = nil
+        if hasCredentials {
+            requestLinkToken()
+        } else {
+            clientIDInput = keychain.getClientID() ?? ""
+            secretInput = keychain.getSecret() ?? ""
+            phase = .enteringCredentials
+        }
+    }
+
+    /// Tap on "Connect Another Institution" — credentials already exist
+    /// by definition, so straight to Link.
+    func startConnectAnother() {
+        errorMessage = nil
+        if hasCredentials {
+            requestLinkToken()
+        } else {
+            phase = .enteringCredentials
+        }
+    }
+
+    /// Save the credentials and proceed to Link.
+    func saveCredentialsAndContinue() {
+        errorMessage = nil
+        let id = clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = secretInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, !secret.isEmpty else {
+            errorMessage = "Enter both a Client ID and a Secret."
+            return
+        }
+        isSavingCredentials = true
+        defer { isSavingCredentials = false }
+        do {
+            try keychain.saveClientID(id)
+            try keychain.saveSecret(secret)
+            requestLinkToken()
+        } catch {
+            errorMessage = "Could not save credentials to Keychain."
+        }
+    }
+
+    func cancelCredentials() {
+        phase = .idle
+        clientIDInput = ""
+        secretInput = ""
+    }
+
+    // MARK: - Link
+
+    private func requestLinkToken() {
+        phase = .requestingLinkToken
+        let userID = Self.clientUserID()
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let response = try await api.createLinkToken(clientUserID: userID)
+                await MainActor.run {
+                    self.phase = .presentingLink(linkToken: response.link_token)
+                }
+            } catch let apiErr as PlaidAPIError {
+                await MainActor.run {
+                    self.errorMessage = apiErr.isUnauthorized
+                        ? "Invalid Client ID or Secret."
+                        : (apiErr.errorDescription ?? "Could not start Plaid Link.")
+                    // If credentials were the problem, drop back to the
+                    // credentials sheet so the user can correct them.
+                    self.phase = apiErr.isUnauthorized ? .enteringCredentials : .idle
+                }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = error.localizedDescription
+                    self.phase = .idle
+                }
+            }
+        }
+    }
+
+    func cancelLink() {
+        phase = .idle
+    }
+
+    /// Called by `PlaidLinkWebView`'s success bridge.
+    func handleLinkSuccess(_ result: PlaidLinkResult) {
+        phase = .exchangingPublicToken
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let exchange = try await api.exchangePublicToken(result.publicToken)
+                // Persist access token in Keychain, then create the
+                // plaid_connection row so the rest of the app can see it.
+                let connectionId = UUID()
+                let tag = PlaidKeychainService.keychainTag(forConnectionID: connectionId)
+                try keychain.saveAccessToken(exchange.access_token, keychainTag: tag)
+
+                let connection = try createConnection.execute(
+                    .init(
+                        id: connectionId,
+                        institutionId: result.institutionId ?? exchange.item_id,
+                        institutionName: result.institutionName ?? "Bank",
+                        keychainTag: tag
+                    )
+                )
+
+                // Fetch accounts to drive the mapping sheet.
+                await MainActor.run {
+                    self.phase = .fetchingAccounts(connectionId: connection.id)
+                }
+                let accountsResponse = try await api.getAccounts(accessToken: exchange.access_token)
+
+                await MainActor.run {
+                    self.phase = .mappingAccounts(
+                        MappingPayload(
+                            connectionId: connection.id,
+                            institutionName: result.institutionName ?? "Bank",
+                            plaidAccounts: accountsResponse.accounts
+                        )
+                    )
+                }
+            } catch let apiErr as PlaidAPIError {
+                await MainActor.run {
+                    self.errorMessage = apiErr.errorDescription
+                    self.phase = .idle
+                    self.refreshConnections()
+                }
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = error.localizedDescription
+                    self.phase = .idle
+                    self.refreshConnections()
+                }
+            }
+        }
+    }
+
+    func handleLinkExit(_ info: PlaidLinkExitInfo) {
+        if info.didError {
+            errorMessage = info.errorMessage ?? "Plaid Link exited with an error."
+        }
+        phase = .idle
+    }
+
+    // MARK: - Mapping
+
+    func makeMappingViewModel(payload: MappingPayload) -> PlaidAccountMappingViewModel {
+        let existing = (try? accountsRepo.fetchAll()) ?? []
+        return PlaidAccountMappingViewModel(
+            connectionId: payload.connectionId,
+            institutionName: payload.institutionName,
+            plaidAccounts: payload.plaidAccounts,
+            existingAccounts: existing,
+            saveMapping: saveMapping
+        )
+    }
+
+    func handleMappingSaved(connectionId: UUID) {
+        phase = .syncing(connectionId: connectionId)
+        refreshConnections()
+        Task { [weak self] in
+            guard let self else { return }
+            if let connection = connections.first(where: { $0.id == connectionId }) {
+                _ = await syncEngine.sync(connection: connection)
+            }
+            await MainActor.run {
+                self.phase = .idle
+                self.refreshConnections()
+            }
+        }
+    }
+
+    func handleMappingCancelled() {
+        // Bail without leaving an orphan connection: the user can re-Link
+        // later, and the access token will be re-issued by Plaid.
+        if case .mappingAccounts(let payload) = phase {
+            try? deleteConnection.execute(.init(id: payload.connectionId))
+        }
+        phase = .idle
+        refreshConnections()
+    }
+
+    // MARK: - Sync
+
+    func syncNow(connection: PlaidConnection) {
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await self.syncEngine.sync(connection: connection)
+            await MainActor.run { self.refreshConnections() }
+        }
+    }
+
+    func syncAllOnLaunch() {
+        // Fire and forget — UI continues to render whatever state we have.
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await self.syncEngine.syncAll()
+            await MainActor.run { self.refreshConnections() }
+        }
+    }
+
+    // MARK: - Disconnect
+
+    func requestDisconnect(_ connection: PlaidConnection) {
+        pendingDisconnect = connection
+    }
+
+    func confirmDisconnect() {
+        guard let connection = pendingDisconnect else { return }
+        do {
+            try deleteConnection.execute(.init(id: connection.id))
+        } catch {
+            errorMessage = "Could not disconnect: \(error.localizedDescription)"
+        }
+        pendingDisconnect = nil
+        refreshConnections()
+    }
+
+    func cancelDisconnect() {
+        pendingDisconnect = nil
+    }
+
+    // MARK: - Helpers
+
+    private static func clientUserID() -> String {
+        if let existing = UserDefaults.standard.string(forKey: clientUserIDKey),
+           !existing.isEmpty
+        {
+            return existing
+        }
+        let fresh = UUID().uuidString
+        UserDefaults.standard.set(fresh, forKey: clientUserIDKey)
+        return fresh
+    }
+}

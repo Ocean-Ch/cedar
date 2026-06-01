@@ -154,6 +154,12 @@ struct ContentView: View {
         }) {
             NewBudgetView(viewModel: newBudgetViewModel)
         }
+        // Kick off Plaid sync once per launch if any connections exist.
+        // Errors are surfaced on per-connection rows in Settings, so this
+        // fires and forgets.
+        .task {
+            settingsViewModel.bankSync.syncAllOnLaunch()
+        }
     }
 
     @ViewBuilder

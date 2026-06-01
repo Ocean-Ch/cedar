@@ -1,0 +1,247 @@
+import Foundation
+
+/// Talks to the Plaid REST API directly from the macOS app. The BYOK
+/// model means `client_id` and `secret` are pulled from Keychain on each
+/// call and sent in the JSON body alongside whichever endpoint-specific
+/// fields are required.
+///
+/// The client is intentionally `async` even though the rest of Cedar is
+/// synchronous — networking is the one place where async is unavoidable,
+/// and the surface is scoped to this module.
+struct PlaidAPIClient {
+
+    /// Base URL for Plaid's REST API. Defaults to production; swap to
+    /// `sandbox.plaid.com` via `CEDAR_PLAID_ENV=sandbox` in the scheme env
+    /// for development. Per spec, the toggle is developer-only — no UI.
+    let baseURL: URL
+
+    private let keychain: PlaidKeychainService
+    private let session: URLSession
+
+    init(
+        keychain: PlaidKeychainService,
+        baseURL: URL? = nil,
+        session: URLSession = .shared
+    ) {
+        self.keychain = keychain
+        if let baseURL {
+            self.baseURL = baseURL
+        } else {
+            let env = ProcessInfo.processInfo.environment["CEDAR_PLAID_ENV"]?.lowercased()
+            let host = env == "sandbox" ? "sandbox.plaid.com" : "production.plaid.com"
+            self.baseURL = URL(string: "https://\(host)")!
+        }
+        self.session = session
+    }
+
+    // MARK: - Endpoints
+
+    func createLinkToken(clientUserID: String) async throws -> CreateLinkTokenResponse {
+        let creds = try credentials()
+        let body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "client_name": "Cedar",
+            "country_codes": ["CA", "US"],
+            "language": "en",
+            "user": ["client_user_id": clientUserID],
+            "products": ["transactions"],
+        ]
+        return try await post("/link/token/create", body: body)
+    }
+
+    func exchangePublicToken(_ publicToken: String) async throws -> ExchangePublicTokenResponse {
+        let creds = try credentials()
+        let body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "public_token": publicToken,
+        ]
+        return try await post("/item/public_token/exchange", body: body)
+    }
+
+    func getAccounts(accessToken: String) async throws -> GetAccountsResponse {
+        let creds = try credentials()
+        let body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "access_token": accessToken,
+        ]
+        return try await post("/accounts/get", body: body)
+    }
+
+    func syncTransactions(
+        accessToken: String,
+        cursor: String?,
+        count: Int = 100
+    ) async throws -> SyncTransactionsResponse {
+        let creds = try credentials()
+        var body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "access_token": accessToken,
+            "count": count,
+        ]
+        if let cursor, !cursor.isEmpty {
+            body["cursor"] = cursor
+        }
+        return try await post("/transactions/sync", body: body)
+    }
+
+    // MARK: - Plumbing
+
+    private struct Credentials {
+        let clientID: String
+        let secret: String
+    }
+
+    private func credentials() throws -> Credentials {
+        guard let id = keychain.getClientID(), !id.isEmpty,
+              let secret = keychain.getSecret(), !secret.isEmpty
+        else {
+            throw AppError.validationFailed("Plaid credentials are not configured")
+        }
+        return Credentials(clientID: id, secret: secret)
+    }
+
+    private func post<T: Decodable>(_ path: String, body: [String: Any]) async throws -> T {
+        let url = baseURL.appendingPathComponent(path)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw PlaidAPIError.network(error)
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw PlaidAPIError.invalidResponse
+        }
+
+        if (200..<300).contains(http.statusCode) {
+            do {
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .iso8601
+                return try decoder.decode(T.self, from: data)
+            } catch {
+                throw PlaidAPIError.decoding(error)
+            }
+        }
+
+        // Plaid error envelope is consistent across endpoints
+        let plaidErr = try? JSONDecoder().decode(PlaidErrorBody.self, from: data)
+        throw PlaidAPIError.api(
+            statusCode: http.statusCode,
+            code: plaidErr?.error_code,
+            type: plaidErr?.error_type,
+            message: plaidErr?.error_message ?? "Plaid request failed (\(http.statusCode))"
+        )
+    }
+}
+
+// MARK: - Response models
+
+struct CreateLinkTokenResponse: Decodable {
+    let link_token: String
+    let expiration: String?
+}
+
+struct ExchangePublicTokenResponse: Decodable {
+    let access_token: String
+    let item_id: String
+}
+
+struct GetAccountsResponse: Decodable {
+    let accounts: [PlaidAccount]
+    let item: PlaidItem
+}
+
+struct PlaidItem: Decodable {
+    let item_id: String
+    let institution_id: String?
+}
+
+struct PlaidAccount: Decodable {
+    let account_id: String
+    let name: String
+    let mask: String?
+    let type: String
+    let subtype: String?
+    let balances: PlaidBalances
+}
+
+struct PlaidBalances: Decodable {
+    let current: Double?
+    let available: Double?
+    let iso_currency_code: String?
+}
+
+struct SyncTransactionsResponse: Decodable {
+    let added: [PlaidTransaction]
+    let modified: [PlaidTransaction]
+    let removed: [PlaidRemovedTransaction]
+    let next_cursor: String
+    let has_more: Bool
+}
+
+struct PlaidTransaction: Decodable {
+    let transaction_id: String
+    let account_id: String
+    let amount: Double
+    let iso_currency_code: String?
+    let date: String
+    let authorized_date: String?
+    let name: String
+    let merchant_name: String?
+    let pending: Bool
+    let category: [String]?
+}
+
+struct PlaidRemovedTransaction: Decodable {
+    let transaction_id: String
+    let account_id: String?
+}
+
+// MARK: - Errors
+
+private struct PlaidErrorBody: Decodable {
+    let error_type: String?
+    let error_code: String?
+    let error_message: String?
+}
+
+enum PlaidAPIError: Error, LocalizedError {
+    case network(Error)
+    case invalidResponse
+    case decoding(Error)
+    case api(statusCode: Int, code: String?, type: String?, message: String)
+
+    var errorDescription: String? {
+        switch self {
+        case .network(let e): return "Network error: \(e.localizedDescription)"
+        case .invalidResponse: return "Invalid response from Plaid"
+        case .decoding(let e): return "Failed to decode Plaid response: \(e.localizedDescription)"
+        case .api(_, _, _, let message): return message
+        }
+    }
+
+    /// Plaid's error_code for items that need re-auth via Link update mode.
+    var isItemLoginRequired: Bool {
+        if case .api(_, let code, _, _) = self { return code == "ITEM_LOGIN_REQUIRED" }
+        return false
+    }
+
+    var isUnauthorized: Bool {
+        if case .api(let status, _, _, _) = self { return status == 401 }
+        return false
+    }
+
+    var isRateLimited: Bool {
+        if case .api(let status, _, _, _) = self { return status == 429 }
+        return false
+    }
+}

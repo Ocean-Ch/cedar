@@ -25,6 +25,22 @@ class DependencyContainer {
     lazy var ruleRepo: RuleRepositoryProtocol = GRDBRuleRepository(db: db)
     lazy var assetRepo: AssetRepositoryProtocol = GRDBAssetRepository(db: db)
     lazy var liabilityRepo: LiabilityRepositoryProtocol = GRDBLiabilityRepository(db: db)
+    lazy var plaidConnectionRepo: PlaidConnectionRepositoryProtocol = GRDBPlaidConnectionRepository(db: db)
+    lazy var plaidAccountLinkRepo: PlaidAccountLinkRepositoryProtocol = GRDBPlaidAccountLinkRepository(db: db)
+
+    // MARK: - Plaid services
+    lazy var plaidKeychain: PlaidKeychainService = PlaidKeychainService()
+    lazy var plaidAPIClient: PlaidAPIClient = PlaidAPIClient(keychain: plaidKeychain)
+    @MainActor lazy var plaidSyncEngine: PlaidSyncEngine = PlaidSyncEngine(
+        api: plaidAPIClient,
+        keychain: plaidKeychain,
+        connections: plaidConnectionRepo,
+        links: plaidAccountLinkRepo,
+        accounts: accountRepo,
+        transactions: transactionRepo,
+        rules: ruleRepo,
+        tags: tagRepo
+    )
 
     // MARK: - Account Use Cases
 
@@ -90,6 +106,20 @@ class DependencyContainer {
     lazy var updateLiability = UpdateLiabilityUseCase(liabilities: liabilityRepo)
     lazy var deleteLiability = DeleteLiabilityUseCase(liabilities: liabilityRepo)
     lazy var getLiabilities = GetLiabilitiesUseCase(liabilities: liabilityRepo)
+
+    // MARK: - Plaid Use Cases
+
+    lazy var getPlaidConnections = GetPlaidConnectionsUseCase(connections: plaidConnectionRepo)
+    lazy var createPlaidConnection = CreatePlaidConnectionUseCase(connections: plaidConnectionRepo)
+    lazy var deletePlaidConnection = DeletePlaidConnectionUseCase(
+        connections: plaidConnectionRepo,
+        links: plaidAccountLinkRepo,
+        keychain: plaidKeychain
+    )
+    lazy var savePlaidAccountMapping = SavePlaidAccountMappingUseCase(
+        accounts: accountRepo,
+        links: plaidAccountLinkRepo
+    )
 
     // MARK: - Report Use Cases
 

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Connect Bank</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  #status {
+    display: flex;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    color: #6b6b6b;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+<div id="status">Loading bank picker…</div>
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+  (function () {
+    const linkToken = "__PLAID_LINK_TOKEN__";
+    function postBridge(name, payload) {
+      try {
+        window.webkit.messageHandlers[name].postMessage(payload || {});
+      } catch (e) {
+        // host bridge not available — nothing we can do from JS
+      }
+    }
+    if (typeof Plaid === "undefined") {
+      document.getElementById("status").textContent = "Could not load Plaid Link.";
+      postBridge("plaidExit", { error: { display_message: "Plaid Link script failed to load" } });
+      return;
+    }
+    const handler = Plaid.create({
+      token: linkToken,
+      onSuccess: function (public_token, metadata) {
+        postBridge("plaidSuccess", {
+          public_token: public_token,
+          institution: metadata && metadata.institution ? metadata.institution : null,
+          accounts: metadata && metadata.accounts ? metadata.accounts : []
+        });
+      },
+      onExit: function (err, metadata) {
+        postBridge("plaidExit", {
+          error: err || null,
+          metadata: metadata || null
+        });
+      },
+      onEvent: function (eventName, metadata) {
+        // Optional: surface fine-grained events for future telemetry.
+      }
+    });
+    handler.open();
+  })();
+</script>
+</body>
+</html>

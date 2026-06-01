@@ -32,6 +32,7 @@ struct SettingsView: View {
                 headerSection
                 appearanceSection
                 displaySection
+                bankSyncSection
                 dataSection
                 versionFooter
             }
@@ -60,6 +61,117 @@ struct SettingsView: View {
         } message: {
             Text("Your data has been cleared. Cedar will quit so the next launch starts from a clean ledger.")
         }
+        // Bank Sync flow sheets are driven by coordinator.phase. Each
+        // condition isolates one phase so only the relevant sheet binds.
+        .sheet(isPresented: bindingForPhase(.enteringCredentials)) {
+            PlaidCredentialsSheet(coordinator: viewModel.bankSync)
+        }
+        .sheet(isPresented: bindingForLinkPresentation()) {
+            if case .presentingLink(let token) = viewModel.bankSync.phase {
+                PlaidLinkSheet(
+                    linkToken: token,
+                    onSuccess: { viewModel.bankSync.handleLinkSuccess($0) },
+                    onExit: { viewModel.bankSync.handleLinkExit($0) }
+                )
+            }
+        }
+        .sheet(isPresented: bindingForMappingPresentation()) {
+            if case .mappingAccounts(let payload) = viewModel.bankSync.phase {
+                PlaidAccountMappingHost(
+                    coordinator: viewModel.bankSync,
+                    payload: payload
+                )
+            }
+        }
+        .alert(
+            "Disconnect \(viewModel.bankSync.pendingDisconnect?.institutionName ?? "")?",
+            isPresented: bindingForDisconnectAlert()
+        ) {
+            Button("Disconnect", role: .destructive) {
+                viewModel.bankSync.confirmDisconnect()
+            }
+            Button("Cancel", role: .cancel) {
+                viewModel.bankSync.cancelDisconnect()
+            }
+        } message: {
+            Text("Your existing transactions will not be deleted. Future syncs from this institution will stop.")
+        }
+    }
+
+    // MARK: - Phase bindings
+
+    private func bindingForPhase(_ target: BankSyncCoordinator.Phase) -> Binding<Bool> {
+        Binding(
+            get: { viewModel.bankSync.phase == target },
+            set: { newValue in
+                if !newValue, viewModel.bankSync.phase == target {
+                    viewModel.bankSync.cancelCredentials()
+                }
+            }
+        )
+    }
+
+    private func bindingForLinkPresentation() -> Binding<Bool> {
+        Binding(
+            get: {
+                if case .presentingLink = viewModel.bankSync.phase { return true }
+                return false
+            },
+            set: { newValue in
+                if !newValue, case .presentingLink = viewModel.bankSync.phase {
+                    viewModel.bankSync.cancelLink()
+                }
+            }
+        )
+    }
+
+    private func bindingForMappingPresentation() -> Binding<Bool> {
+        Binding(
+            get: {
+                if case .mappingAccounts = viewModel.bankSync.phase { return true }
+                return false
+            },
+            set: { newValue in
+                if !newValue, case .mappingAccounts = viewModel.bankSync.phase {
+                    viewModel.bankSync.handleMappingCancelled()
+                }
+            }
+        )
+    }
+
+    private func bindingForDisconnectAlert() -> Binding<Bool> {
+        Binding(
+            get: { viewModel.bankSync.pendingDisconnect != nil },
+            set: { newValue in
+                if !newValue { viewModel.bankSync.cancelDisconnect() }
+            }
+        )
+    }
+}
+
+// MARK: - Mapping host
+// Bridges the coordinator's mapping payload into the screen's VM and
+// catches its `didSave` so the coordinator can hand off to the initial
+// sync step.
+
+private struct PlaidAccountMappingHost: View {
+    let coordinator: BankSyncCoordinator
+    let payload: BankSyncCoordinator.MappingPayload
+    @State private var viewModel: PlaidAccountMappingViewModel
+
+    init(coordinator: BankSyncCoordinator, payload: BankSyncCoordinator.MappingPayload) {
+        self.coordinator = coordinator
+        self.payload = payload
+        _viewModel = State(initialValue: coordinator.makeMappingViewModel(payload: payload))
+    }
+
+    var body: some View {
+        PlaidAccountMappingView(viewModel: viewModel)
+            .onChange(of: viewModel.didSave) { _, saved in
+                if saved {
+                    coordinator.handleMappingSaved(connectionId: payload.connectionId)
+                }
+            }
     }
 }
 
@@ -210,6 +322,138 @@ private extension SettingsView {
             id: \.self,
             display: { $0 }
         )
+    }
+}
+
+// MARK: - Bank Sync
+
+private extension SettingsView {
+    var bankSyncSection: some View {
+        sectionCard(title: "Bank Sync") {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                if viewModel.bankSync.connections.isEmpty {
+                    bankSyncEmptyState
+                } else {
+                    ForEach(viewModel.bankSync.connections) { connection in
+                        bankSyncRow(connection)
+                            .padding(.vertical, AppSpacing.xs)
+                        if connection.id != viewModel.bankSync.connections.last?.id {
+                            Divider().overlay(Color.appOutlineVariant.opacity(0.3))
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        PillButton(
+                            label: "Connect Another Institution",
+                            style: .secondary,
+                            action: { viewModel.bankSync.startConnectAnother() }
+                        )
+                    }
+                    .padding(.top, AppSpacing.sm)
+                }
+
+                if let error = viewModel.bankSync.errorMessage,
+                   !error.isEmpty,
+                   viewModel.bankSync.phase == .idle
+                {
+                    HStack(spacing: AppSpacing.xs) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .imageScale(.small)
+                            .foregroundStyle(Color.appError)
+                        Text(error)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appError)
+                    }
+                }
+            }
+        }
+    }
+
+    var bankSyncEmptyState: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text("Set up automatic transaction import using your own Plaid developer account. No subscription required.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                PillButton(
+                    icon: nil,
+                    label: "Set Up Bank Sync",
+                    style: .secondary,
+                    size: .large,
+                    action: { viewModel.bankSync.startFirstTimeSetup() }
+                )
+                Spacer()
+                if viewModel.bankSync.phase == .requestingLinkToken {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+    }
+
+    func bankSyncRow(_ connection: PlaidConnection) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            HStack(spacing: AppSpacing.sm) {
+                statusDot(for: connection.syncStatus)
+                Text(connection.institutionName)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                Spacer()
+                if isSyncing(connection) {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            Text(secondaryLine(for: connection))
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            HStack(spacing: AppSpacing.sm) {
+                Button("Sync Now") {
+                    viewModel.bankSync.syncNow(connection: connection)
+                }
+                .buttonStyle(.plain)
+                .appLabelStyle()
+                .foregroundStyle(Color.appPrimary)
+                .disabled(isSyncing(connection))
+
+                Button("Disconnect") {
+                    viewModel.bankSync.requestDisconnect(connection)
+                }
+                .buttonStyle(.plain)
+                .appLabelStyle()
+                .foregroundStyle(Color.appError)
+            }
+        }
+    }
+
+    func statusDot(for status: PlaidSyncStatus) -> some View {
+        let color: Color = {
+            switch status {
+            case .idle: return Color.appPrimary
+            case .syncing: return Color.appPrimary.opacity(0.6)
+            case .error: return Color.appError
+            }
+        }()
+        return Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+    }
+
+    func isSyncing(_ connection: PlaidConnection) -> Bool {
+        if connection.syncStatus == .syncing { return true }
+        if case .syncing(let id) = viewModel.bankSync.phase, id == connection.id { return true }
+        return false
+    }
+
+    func secondaryLine(for connection: PlaidConnection) -> String {
+        if connection.syncStatus == .error, let message = connection.lastErrorMessage {
+            return message
+        }
+        if let last = connection.lastSyncedAt {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.unitsStyle = .full
+            return "Last synced \(formatter.localizedString(for: last, relativeTo: Date()))"
+        }
+        return "Not synced yet"
     }
 }
 

@@ -14,4 +14,43 @@ struct Transaction: Equatable, Identifiable {
     var recurrenceRule: String?
     var transferPairId: UUID?
     var isPending: Bool
+    var plaidTransactionId: String?
+    var importSource: String?
+    var needsReview: Bool
+
+    init(
+        id: UUID,
+        createdAt: Date,
+        accountId: UUID,
+        amount: Decimal,
+        date: Date,
+        merchant: String,
+        note: String? = nil,
+        categoryId: UUID? = nil,
+        receiptImagePath: String? = nil,
+        isRecurring: Bool = false,
+        recurrenceRule: String? = nil,
+        transferPairId: UUID? = nil,
+        isPending: Bool = false,
+        plaidTransactionId: String? = nil,
+        importSource: String? = nil,
+        needsReview: Bool = false
+    ) {
+        self.id = id
+        self.createdAt = createdAt
+        self.accountId = accountId
+        self.amount = amount
+        self.date = date
+        self.merchant = merchant
+        self.note = note
+        self.categoryId = categoryId
+        self.receiptImagePath = receiptImagePath
+        self.isRecurring = isRecurring
+        self.recurrenceRule = recurrenceRule
+        self.transferPairId = transferPairId
+        self.isPending = isPending
+        self.plaidTransactionId = plaidTransactionId
+        self.importSource = importSource
+        self.needsReview = needsReview
+    }
 }
