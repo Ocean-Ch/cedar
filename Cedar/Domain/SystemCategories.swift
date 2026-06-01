@@ -1,7 +1,7 @@
 import Foundation
 
 // Canonical seed list for the built-in "system" categories. Both
-// Migration_002_SeedSystemCategories (initial install) and
+// Migration_001_InitialSchema (initial install) and
 // RestoreSystemCategoriesUseCase (re-insert deleted defaults) read from this
 // table so the two paths stay in lockstep.
 //

@@ -26,7 +26,7 @@ final class ThemeManager {
 
     init() {
         let storedID = UserDefaults.standard.string(forKey: Self.storageKey)
-        let resolved = storedID.flatMap(Theme.theme(forID:)) ?? .forestFloor
+        let resolved = storedID.flatMap(Theme.theme(forID:)) ?? .lamplitOak
         self.current = resolved
         Theme.current = resolved
     }

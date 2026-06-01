@@ -9,7 +9,7 @@ enum Migration_001_InitialSchema {
                 t.column("name", .text).notNull()
                 t.column("type", .text).notNull()
                 t.column("currency", .text).notNull()
-                t.column("balance", .text).notNull().defaults(to: "0")  // Decimal as String
+                t.column("openingBalance", .text).notNull().defaults(to: "0")  // Decimal as String
             }
 
             try db.create(table: "category") { t in
@@ -20,6 +20,7 @@ enum Migration_001_InitialSchema {
                 t.column("icon", .text).notNull()
                 t.column("parentCategoryId", .text)
                 t.column("isSystem", .boolean).notNull().defaults(to: false)
+                t.column("kind", .text).notNull().defaults(to: CategoryKind.expense.rawValue)
             }
 
             try db.create(table: "tag") { t in
@@ -97,6 +98,27 @@ enum Migration_001_InitialSchema {
                 t.column("linkedAssetId", .text)
                 t.column("linkedAccountId", .text)
                 t.column("notes", .text)
+            }
+
+            // Seed built-in system categories from the canonical SystemCategories.all
+            // list so the install seed and the RestoreSystemCategoriesUseCase path
+            // can never drift. UUIDs are written as uppercase via uuidString, matching
+            // every Swift-side write.
+            for seed in SystemCategories.all {
+                try db.execute(
+                    sql: """
+                        INSERT INTO category (id, createdAt, name, color, icon, parentCategoryId, isSystem, kind)
+                        VALUES (?, ?, ?, ?, ?, NULL, 1, ?)
+                        """,
+                    arguments: [
+                        seed.id.uuidString,
+                        SystemCategories.seedCreatedAt,
+                        seed.name,
+                        seed.color,
+                        seed.icon,
+                        seed.kind.rawValue,
+                    ]
+                )
             }
         }
     }
