@@ -29,30 +29,6 @@ transactions are run through Cedar's existing rule engine and flagged for review
 
 ---
 
-## Architecture
-
-```
-User's Mac
-├── Cedar.app
-│   ├── PlaidKeychainService       — read/write credentials + tokens
-│   ├── PlaidAPIClient             — direct HTTPS calls to api.plaid.com
-│   ├── PlaidLinkWebView           — WKWebView hosting Plaid Link JS
-│   ├── PlaidSyncEngine            — orchestrates sync, deduplication, rule application
-│   └── PlaidAccountMapper         — maps Plaid account IDs → Cedar account IDs
-│
-└── iCloud Keychain
-    ├── plaid.client_id
-    ├── plaid.secret
-    └── plaid.access_token.<institution_id>   (one per connected institution)
-
-SQLite (GRDB)
-├── plaid_connection               — one row per connected institution
-├── plaid_account_link             — maps Plaid account_id → Cedar account.id
-└── transaction                    — gains plaidTransactionId + importSource columns
-```
-
----
-
 ## Schema Changes
 
 ### New table: `plaid_connection`
