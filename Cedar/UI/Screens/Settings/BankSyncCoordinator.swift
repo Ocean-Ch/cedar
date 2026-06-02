@@ -436,13 +436,32 @@ final class BankSyncCoordinator {
 
     func confirmDisconnect() {
         guard let connection = pendingDisconnect else { return }
-        do {
-            try deleteConnection.execute(.init(id: connection.id))
-        } catch {
-            errorMessage = "Could not disconnect: \(error.localizedDescription)"
-        }
+        // Snapshot before clearing so the async task can use it after the
+        // alert binding flips and the original `pendingDisconnect` is nil.
+        let target = connection
         pendingDisconnect = nil
-        refreshConnections()
+        errorMessage = nil
+        Task { [weak self] in
+            guard let self else { return }
+            // Best-effort: tell Plaid to remove the Item so it stops
+            // counting against the BYOK Trial quota. Read the access
+            // token BEFORE local cleanup runs (deleteConnection wipes it
+            // from Keychain). Failures here are tolerated — user-intent
+            // is to disconnect, and a network blip shouldn't strand them.
+            if let token = self.keychain.getAccessToken(keychainTag: target.keychainTag) {
+                try? await self.api.removeItem(accessToken: token)
+            }
+            do {
+                try self.deleteConnection.execute(.init(id: target.id))
+            } catch {
+                await MainActor.run {
+                    self.errorMessage = "Could not disconnect: \(error.localizedDescription)"
+                }
+            }
+            await MainActor.run {
+                self.refreshConnections()
+            }
+        }
     }
 
     func cancelDisconnect() {

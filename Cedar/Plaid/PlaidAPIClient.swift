@@ -70,6 +70,20 @@ struct PlaidAPIClient {
         return try await post("/accounts/get", body: body)
     }
 
+    /// Tells Plaid to delete the Item entirely. Frees the Trial-plan
+    /// quota slot the Item was holding and invalidates the access token.
+    /// Called by Disconnect — failures are tolerated by the caller so
+    /// that a network blip doesn't strand the user mid-disconnect.
+    func removeItem(accessToken: String) async throws {
+        let creds = try credentials()
+        let body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "access_token": accessToken,
+        ]
+        let _: RemoveItemResponse = try await post("/item/remove", body: body)
+    }
+
     func syncTransactions(
         accessToken: String,
         cursor: String?,
@@ -204,6 +218,10 @@ struct PlaidTransaction: Decodable {
 struct PlaidRemovedTransaction: Decodable {
     let transaction_id: String
     let account_id: String?
+}
+
+struct RemoveItemResponse: Decodable {
+    let request_id: String?
 }
 
 // MARK: - Errors
