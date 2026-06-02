@@ -186,6 +186,15 @@ extension View {
     /// _above_ any clipping ancestor (ScrollView, masked card). The host
     /// renders the open picker's panel in its own coordinate space so the
     /// panel never participates in the screen's normal layout.
+    ///
+    /// Placement is space-aware:
+    ///   • If there's enough room below the trigger, the panel renders
+    ///     below (the usual case).
+    ///   • If below is tight and above has more room, the panel flips up
+    ///     and anchors its bottom edge at the trigger's top.
+    ///   • Either way, the panel's height is clamped to the available
+    ///     space minus a margin, so the panel never extends past the host
+    ///     bounds (no more clipping at the sheet edge).
     func floatingPickerOverlayHost() -> some View {
         overlayPreferenceValue(FloatingPickerPresentationKey.self) { presentation in
             if let p = presentation {
@@ -195,6 +204,16 @@ extension View {
                         for: p.layout,
                         trigger: triggerFrame
                     )
+                    let gap = AppSpacing.xs
+                    let spaceBelow = max(0, proxy.size.height - triggerFrame.maxY - gap)
+                    let spaceAbove = max(0, triggerFrame.minY - gap)
+                    // Typical searchable panel: search row + a few rows ≈
+                    // 250–280pt. Flip when below can't comfortably hold
+                    // that AND above has more headroom.
+                    let preferredHeight: CGFloat = 280
+                    let flipUp = spaceBelow < preferredHeight && spaceAbove > spaceBelow
+                    let availableHeight = flipUp ? spaceAbove : spaceBelow
+
                     ZStack(alignment: .topLeading) {
                         // Hit-only backdrop: invisible but tappable. Outside-
                         // click dismiss matches the system popover instinct
@@ -204,12 +223,36 @@ extension View {
                             .contentShape(Rectangle())
                             .onTapGesture { p.dismiss() }
 
-                        p.panel
-                            .frame(width: panelWidth, alignment: .topLeading)
-                            .offset(
-                                x: max(0, originX),
-                                y: triggerFrame.maxY + AppSpacing.xs
+                        if flipUp {
+                            // Bottom-anchored container of explicit height =
+                            // space above the trigger. The Spacer pushes the
+                            // panel to the bottom of the container, putting
+                            // the panel's bottom edge at triggerFrame.minY -
+                            // gap. The outer .frame(maxHeight:) clamps so a
+                            // long list scrolls inside rather than overflowing.
+                            VStack(spacing: 0) {
+                                Spacer(minLength: 0)
+                                p.panel
+                                    .frame(maxHeight: max(120, availableHeight))
+                            }
+                            .frame(
+                                width: panelWidth,
+                                height: max(0, triggerFrame.minY - gap),
+                                alignment: .bottom
                             )
+                            .offset(x: max(0, originX), y: 0)
+                        } else {
+                            p.panel
+                                .frame(
+                                    width: panelWidth,
+                                    alignment: .topLeading
+                                )
+                                .frame(maxHeight: max(120, availableHeight))
+                                .offset(
+                                    x: max(0, originX),
+                                    y: triggerFrame.maxY + gap
+                                )
+                        }
                     }
                 }
             }
