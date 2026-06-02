@@ -102,17 +102,16 @@ final class BankSyncCoordinator {
 
     // MARK: - Flow entry
 
-    /// Tap on "Set Up Bank Sync" — pops the credentials sheet (or jumps
-    /// straight to Link if keys are already saved).
+    /// Tap on "Set Up Bank Sync" — always pops the credentials sheet,
+    /// pre-filled with whatever's in Keychain. The user might be coming
+    /// here for the first time or correcting bad keys from a previous
+    /// attempt; either way, exposing the credentials field is the right
+    /// move. They can hit Save & Connect to advance to Link.
     func startFirstTimeSetup() {
         errorMessage = nil
-        if hasCredentials {
-            requestLinkToken()
-        } else {
-            clientIDInput = keychain.getClientID() ?? ""
-            secretInput = keychain.getSecret() ?? ""
-            phase = .enteringCredentials
-        }
+        clientIDInput = keychain.getClientID() ?? ""
+        secretInput = keychain.getSecret() ?? ""
+        phase = .enteringCredentials
     }
 
     /// Tap on "Connect Another Institution" — credentials already exist
@@ -169,12 +168,21 @@ final class BankSyncCoordinator {
                 }
             } catch let apiErr as PlaidAPIError {
                 await MainActor.run {
-                    self.errorMessage = apiErr.isUnauthorized
-                        ? "Invalid Client ID or Secret."
+                    // Plaid returns invalid credentials as HTTP 400 with
+                    // INVALID_API_KEYS, not 401. When that's the failure
+                    // mode, drop back to the credentials sheet pre-filled
+                    // so the user can fix the keys without re-typing.
+                    let isCredFail = apiErr.isInvalidCredentials
+                    self.errorMessage = isCredFail
+                        ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
                         : (apiErr.errorDescription ?? "Could not start Plaid Link.")
-                    // If credentials were the problem, drop back to the
-                    // credentials sheet so the user can correct them.
-                    self.phase = apiErr.isUnauthorized ? .enteringCredentials : .idle
+                    if isCredFail {
+                        self.clientIDInput = self.keychain.getClientID() ?? ""
+                        self.secretInput = self.keychain.getSecret() ?? ""
+                        self.phase = .enteringCredentials
+                    } else {
+                        self.phase = .idle
+                    }
                 }
             } catch {
                 await MainActor.run {

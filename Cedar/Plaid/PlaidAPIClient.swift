@@ -240,6 +240,20 @@ enum PlaidAPIError: Error, LocalizedError {
         return false
     }
 
+    /// True for Plaid's invalid-keys error, which arrives as HTTP 400 +
+    /// `INVALID_API_KEYS` (not 401 — Plaid doesn't use 401 for BYOK
+    /// credential rejection). Also covers the generic 401 case for
+    /// robustness against future API changes.
+    var isInvalidCredentials: Bool {
+        if isUnauthorized { return true }
+        if case .api(_, let code, _, _) = self {
+            return code == "INVALID_API_KEYS"
+                || code == "INVALID_CLIENT_ID"
+                || code == "INVALID_SECRET"
+        }
+        return false
+    }
+
     var isRateLimited: Bool {
         if case .api(let status, _, _, _) = self { return status == 429 }
         return false
