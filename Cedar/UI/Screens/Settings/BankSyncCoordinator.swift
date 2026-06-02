@@ -66,6 +66,7 @@ final class BankSyncCoordinator {
     private let connectionsRepo: PlaidConnectionRepositoryProtocol
     private let linksRepo: PlaidAccountLinkRepositoryProtocol
     private let accountsRepo: AccountRepositoryProtocol
+    private let transactionsRepo: TransactionRepositoryProtocol
     private let getConnections: GetPlaidConnectionsUseCase
     private let createConnection: CreatePlaidConnectionUseCase
     private let deleteConnection: DeletePlaidConnectionUseCase
@@ -84,6 +85,7 @@ final class BankSyncCoordinator {
         self.connectionsRepo = container.plaidConnectionRepo
         self.linksRepo = container.plaidAccountLinkRepo
         self.accountsRepo = container.accountRepo
+        self.transactionsRepo = container.transactionRepo
         self.getConnections = container.getPlaidConnections
         self.createConnection = container.createPlaidConnection
         self.deleteConnection = container.deletePlaidConnection
@@ -270,18 +272,59 @@ final class BankSyncCoordinator {
         )
     }
 
-    func handleMappingSaved(connectionId: UUID) {
+    func handleMappingSaved(connectionId: UUID, createdAccounts: [Account]) {
         phase = .syncing(connectionId: connectionId)
         refreshConnections()
+        // Snapshot each new account's intended opening balance (the Plaid
+        // current balance at link time, written by SavePlaidAccountMapping).
+        // We need this captured before reconciliation overwrites it.
+        let targets: [(id: UUID, plaidBalance: Decimal)] = createdAccounts.map {
+            (id: $0.id, plaidBalance: $0.openingBalance)
+        }
         Task { [weak self] in
             guard let self else { return }
-            if let connection = connections.first(where: { $0.id == connectionId }) {
-                _ = await syncEngine.sync(connection: connection)
+            if let connection = self.connections.first(where: { $0.id == connectionId }) {
+                _ = await self.syncEngine.sync(connection: connection)
+            }
+            // Now that 24mo of history is in the ledger, adjust each new
+            // account's openingBalance so its live balance equals what
+            // Plaid reported on the mapping card.
+            for target in targets {
+                self.reconcileNewAccountBalance(
+                    accountId: target.id,
+                    plaidBalance: target.plaidBalance
+                )
             }
             await MainActor.run {
                 self.phase = .idle
                 self.refreshConnections()
             }
+        }
+    }
+
+    /// Adjusts a newly-mapped account's `openingBalance` so that
+    /// `openingBalance + sum(plaid-imported transactions) == plaidBalance`,
+    /// which matches the live balance the user saw on the mapping card.
+    /// Only Plaid-imported transactions are summed — any manual entries
+    /// the user added in the meantime are their own input and should not
+    /// be eaten by reconciliation.
+    private func reconcileNewAccountBalance(accountId: UUID, plaidBalance: Decimal) {
+        do {
+            guard var account = try accountsRepo.fetch(id: accountId) else { return }
+            let all = try transactionsRepo.fetchAll(
+                filter: TransactionFilter(accountId: accountId)
+            )
+            let plaidSum = all
+                .filter { $0.importSource == "plaid" }
+                .reduce(Decimal.zero) { $0 + $1.amount }
+            account.openingBalance = plaidBalance - plaidSum
+            try accountsRepo.save(account)
+        } catch {
+            // Best-effort: if the adjustment fails the user can fix the
+            // opening balance manually from the Edit Account form.
+            #if DEBUG
+            print("[BankSync] reconcile failed for \(accountId): \(error)")
+            #endif
         }
     }
 

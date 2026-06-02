@@ -146,7 +146,12 @@ final class PlaidAccountMappingViewModel {
                     return .create(
                         name: row.newAccountName,
                         type: row.newAccountType,
-                        currency: row.currency
+                        currency: row.currency,
+                        // Plaid's reported current balance becomes the
+                        // initial opening balance; the coordinator later
+                        // reconciles after the initial sync so the live
+                        // balance still equals this number.
+                        openingBalance: row.currentBalance ?? 0
                     )
                 case .linkExisting:
                     // canConfirm guarantees existingAccountId is non-nil.

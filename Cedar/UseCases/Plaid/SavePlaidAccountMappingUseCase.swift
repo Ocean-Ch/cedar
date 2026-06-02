@@ -8,10 +8,13 @@ struct SavePlaidAccountMappingUseCase {
 
     /// One row in the mapping sheet — already resolved into either
     /// `.existing(UUID)` or `.create(...)` so this use case never has to
-    /// branch on UI state.
+    /// branch on UI state. New accounts carry the Plaid-reported current
+    /// balance so the Account screen reads the same number the user saw
+    /// on the mapping card the instant the sheet dismisses (before sync
+    /// pulls history).
     enum CedarTarget: Equatable {
         case existing(UUID)
-        case create(name: String, type: AccountType, currency: String)
+        case create(name: String, type: AccountType, currency: String, openingBalance: Decimal)
     }
 
     struct Item: Equatable {
@@ -56,7 +59,7 @@ struct SavePlaidAccountMappingUseCase {
             switch item.target {
             case .existing(let id):
                 cedarAccountId = id
-            case .create(let name, let type, let currency):
+            case .create(let name, let type, let currency, let openingBalance):
                 guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
                     throw AppError.validationFailed("New account name cannot be empty")
                 }
@@ -66,7 +69,7 @@ struct SavePlaidAccountMappingUseCase {
                     name: name,
                     type: type,
                     currency: currency.uppercased(),
-                    openingBalance: 0
+                    openingBalance: openingBalance
                 )
                 try accounts.save(account)
                 createdAccounts.append(account)

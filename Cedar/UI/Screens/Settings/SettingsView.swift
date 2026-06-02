@@ -169,7 +169,10 @@ private struct PlaidAccountMappingHost: View {
         PlaidAccountMappingView(viewModel: viewModel)
             .onChange(of: viewModel.didSave) { _, saved in
                 if saved {
-                    coordinator.handleMappingSaved(connectionId: payload.connectionId)
+                    coordinator.handleMappingSaved(
+                        connectionId: payload.connectionId,
+                        createdAccounts: viewModel.output?.createdAccounts ?? []
+                    )
                 }
             }
     }
