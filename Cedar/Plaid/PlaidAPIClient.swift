@@ -104,18 +104,14 @@ struct PlaidAPIClient {
 
     // MARK: - Plumbing
 
-    private struct Credentials {
-        let clientID: String
-        let secret: String
-    }
-
-    private func credentials() throws -> Credentials {
-        guard let id = keychain.getClientID(), !id.isEmpty,
-              let secret = keychain.getSecret(), !secret.isEmpty
+    private func credentials() throws -> PlaidCredentials {
+        guard let creds = keychain.getCredentials(),
+              !creds.clientID.isEmpty,
+              !creds.secret.isEmpty
         else {
             throw AppError.validationFailed("Plaid credentials are not configured")
         }
-        return Credentials(clientID: id, secret: secret)
+        return creds
     }
 
     private func post<T: Decodable>(_ path: String, body: [String: Any]) async throws -> T {

@@ -112,15 +112,16 @@ final class BankSyncCoordinator {
 
     // MARK: - Flow entry
 
-    /// Tap on "Set Up Bank Sync" — always pops the credentials sheet,
-    /// pre-filled with whatever's in Keychain. The user might be coming
-    /// here for the first time or correcting bad keys from a previous
-    /// attempt; either way, exposing the credentials field is the right
-    /// move. They can hit Save & Connect to advance to Link.
+    /// Tap on "Set Up Bank Sync" — pops the credentials sheet with EMPTY
+    /// inputs. Reading from Keychain to pre-fill would cost two ACL
+    /// prompts on macOS Debug builds; instead the sheet's placeholder
+    /// says "Saved — type to replace" when credentials exist, and an
+    /// empty submission falls through to the saved values without touching
+    /// the Keychain.
     func startFirstTimeSetup() {
         errorMessage = nil
-        clientIDInput = keychain.getClientID() ?? ""
-        secretInput = keychain.getSecret() ?? ""
+        clientIDInput = ""
+        secretInput = ""
         phase = .enteringCredentials
     }
 
@@ -135,20 +136,36 @@ final class BankSyncCoordinator {
         }
     }
 
-    /// Save the credentials and proceed to Link.
+    /// Save the credentials and proceed to Link. Three paths:
+    ///   • Both fields empty AND credentials already saved → use the
+    ///     saved values, skip any Keychain write (no ACL prompt).
+    ///   • Both fields filled → save the new blob and proceed.
+    ///   • Anything else (one filled, none filled with no saved creds) →
+    ///     ask the user to complete the form.
     func saveCredentialsAndContinue() {
         errorMessage = nil
         let id = clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret = secretInput.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if id.isEmpty && secret.isEmpty {
+            guard hasCredentials else {
+                errorMessage = "Enter both a Client ID and a Secret."
+                return
+            }
+            // Re-using already-saved credentials — straight to Link.
+            requestLinkToken()
+            return
+        }
+
         guard !id.isEmpty, !secret.isEmpty else {
             errorMessage = "Enter both a Client ID and a Secret."
             return
         }
+
         isSavingCredentials = true
         defer { isSavingCredentials = false }
         do {
-            try keychain.saveClientID(id)
-            try keychain.saveSecret(secret)
+            try keychain.saveCredentials(PlaidCredentials(clientID: id, secret: secret))
             requestLinkToken()
         } catch {
             // Surface the underlying reason — Keychain failures are almost
@@ -187,8 +204,12 @@ final class BankSyncCoordinator {
                         ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
                         : (apiErr.errorDescription ?? "Could not start Plaid Link.")
                     if isCredFail {
-                        self.clientIDInput = self.keychain.getClientID() ?? ""
-                        self.secretInput = self.keychain.getSecret() ?? ""
+                        // Don't pre-fill the inputs — reading from
+                        // Keychain would re-prompt ACL. The placeholder
+                        // already says "Saved", and the user can blow
+                        // away the saved values by typing new ones.
+                        self.clientIDInput = ""
+                        self.secretInput = ""
                         self.phase = .enteringCredentials
                     } else {
                         self.phase = .idle

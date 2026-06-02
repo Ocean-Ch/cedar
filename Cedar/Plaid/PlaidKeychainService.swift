@@ -1,6 +1,14 @@
 import Foundation
 import Security
 
+/// The client_id / secret pair the user pastes from their Plaid dashboard.
+/// Persisted as a JSON blob under a single Keychain account key — see
+/// `PlaidKeychainService.saveCredentials`.
+struct PlaidCredentials: Codable, Equatable {
+    var clientID: String
+    var secret: String
+}
+
 /// Stores Plaid BYOK secrets (client_id, secret, per-connection access tokens) in
 /// the user's iCloud Keychain. Each item is `kSecClassGenericPassword` with
 /// `kSecAttrSynchronizable = true` so credentials follow the user between
@@ -13,13 +21,21 @@ struct PlaidKeychainService {
 
     // MARK: - Account key scheme
 
-    /// Account key for the shared Plaid `client_id`.
-    static let clientIDAccount = "cedar.plaid.client_id"
-    /// Account key for the shared Plaid `secret`.
-    static let secretAccount = "cedar.plaid.secret"
+    /// Combined client_id + secret blob. Stored as a single Keychain item
+    /// (JSON-encoded `PlaidCredentials`) so opening the credentials sheet
+    /// reads ONE item, not two. On macOS Debug builds (ad-hoc signed) every
+    /// Keychain read can trigger an ACL prompt; halving the read count
+    /// halves the prompt count.
+    static let credentialsAccount = "cedar.plaid.credentials"
     /// Account key prefix for per-institution access tokens. The full account
     /// key is `cedar.plaid.token.<plaid_connection.id>`.
     static let accessTokenAccountPrefix = "cedar.plaid.token."
+
+    /// UserDefaults-backed flag mirroring "credentials exist in Keychain".
+    /// Lets `hasCredentials` answer without touching the Keychain — no ACL
+    /// prompt for the existence check. Kept in sync by `saveCredentials`
+    /// / `deleteCredentials` only.
+    private static let credentialsExistFlag = "cedar.plaid.credentialsExist"
 
     private static let service = "com.oceanchen.Cedar.Plaid"
 
@@ -32,20 +48,26 @@ struct PlaidKeychainService {
 
     // MARK: - Public API
 
-    func saveClientID(_ value: String) throws {
-        try set(value, account: Self.clientIDAccount)
+    func saveCredentials(_ credentials: PlaidCredentials) throws {
+        let data = try JSONEncoder().encode(credentials)
+        guard let string = String(data: data, encoding: .utf8) else {
+            throw AppError.validationFailed("Could not encode credentials")
+        }
+        try set(string, account: Self.credentialsAccount)
+        UserDefaults.standard.set(true, forKey: Self.credentialsExistFlag)
+        // Clear out legacy split items if they're hanging around from an
+        // earlier version of Cedar. SecItemDelete doesn't require an ACL
+        // prompt — the OS just removes the item.
+        delete(account: "cedar.plaid.client_id")
+        delete(account: "cedar.plaid.secret")
     }
 
-    func getClientID() -> String? {
-        get(account: Self.clientIDAccount)
-    }
-
-    func saveSecret(_ value: String) throws {
-        try set(value, account: Self.secretAccount)
-    }
-
-    func getSecret() -> String? {
-        get(account: Self.secretAccount)
+    func getCredentials() -> PlaidCredentials? {
+        guard let string = get(account: Self.credentialsAccount),
+              let data = string.data(using: .utf8),
+              let creds = try? JSONDecoder().decode(PlaidCredentials.self, from: data)
+        else { return nil }
+        return creds
     }
 
     func saveAccessToken(_ value: String, keychainTag: String) throws {
@@ -60,17 +82,18 @@ struct PlaidKeychainService {
         delete(account: keychainTag)
     }
 
-    /// Removes the shared client_id and secret. Per-connection access tokens
+    /// Removes the shared credentials blob. Per-connection access tokens
     /// must be cleared separately via `deleteAccessToken`.
     func deleteCredentials() {
-        delete(account: Self.clientIDAccount)
-        delete(account: Self.secretAccount)
+        delete(account: Self.credentialsAccount)
+        UserDefaults.standard.set(false, forKey: Self.credentialsExistFlag)
     }
 
-    /// Convenience used by Flow A's credential sheet to check whether the
-    /// user has previously saved Plaid keys without exposing the values.
+    /// Whether the user has previously saved Plaid keys. Answered from
+    /// UserDefaults (no Keychain read, no ACL prompt) so the UI can hint
+    /// "saved" without paying the prompt cost.
     var hasCredentials: Bool {
-        getClientID()?.isEmpty == false && getSecret()?.isEmpty == false
+        UserDefaults.standard.bool(forKey: Self.credentialsExistFlag)
     }
 
     // MARK: - Keychain primitives
