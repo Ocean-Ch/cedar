@@ -43,7 +43,7 @@ final class SettingsViewModel {
         self.importTransactionsUseCase = container.importTransactions
         self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
         self.getAccountsUseCase = container.getAccounts
-        self.bankSync = BankSyncCoordinator(container: container)
+        self.bankSync = container.bankSyncCoordinator
     }
 
     // MARK: - Theme

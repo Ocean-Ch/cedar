@@ -102,8 +102,35 @@ private extension AccountsView {
             PillButton(label: "Add Account", style: .secondary) {
                 onAddAccount?()
             }
+            // Only surfaces when at least one Plaid institution is
+            // connected. Calls Sync Now across every connection; the
+            // existing per-connection spinner state drives the disabled
+            // look here too.
+            if viewModel.hasBankConnections {
+                syncBanksButton
+            }
             Spacer()
             groupFilterPills
+        }
+    }
+
+    @ViewBuilder
+    var syncBanksButton: some View {
+        if viewModel.isSyncingBanks {
+            HStack(spacing: AppSpacing.xs) {
+                ProgressView().controlSize(.small)
+                Text("Syncing…")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+        } else {
+            PillButton(
+                icon: "arrow.triangle.2.circlepath",
+                label: "Sync Banks",
+                style: .secondary
+            ) {
+                viewModel.syncBankAccounts()
+            }
         }
     }
 

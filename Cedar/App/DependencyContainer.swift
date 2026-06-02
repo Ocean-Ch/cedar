@@ -42,6 +42,12 @@ class DependencyContainer {
         tags: tagRepo
     )
 
+    /// Shared across Settings (full management UI) and Accounts (one-tap
+    /// sync from the holdings screen). Lazy so it only spins up when
+    /// either screen actually loads, but reused thereafter so the two
+    /// screens observe the same sync state.
+    @MainActor lazy var bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(container: self)
+
     // MARK: - Account Use Cases
 
     lazy var createAccount = CreateAccountUseCase(accounts: accountRepo)
