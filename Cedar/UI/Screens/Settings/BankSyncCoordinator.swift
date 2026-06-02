@@ -357,6 +357,77 @@ final class BankSyncCoordinator {
         }
     }
 
+    // MARK: - Reconcile balances
+
+    /// Fetches the connection's current Plaid balances and rewrites each
+    /// linked account's `openingBalance` so its live balance equals what
+    /// Plaid reports right now. Useful for: (a) accounts that were
+    /// originally created before the openingBalance-from-Plaid fix landed
+    /// and (b) drift correction when Plaid retroactively adjusts older
+    /// transactions.
+    ///
+    /// Note: this also rewrites openingBalance for accounts that were
+    /// originally "link to existing" mappings — the user opted in by
+    /// tapping Reconcile, so the previous opening balance is intentionally
+    /// overwritten. If they want to preserve a manual opening balance,
+    /// don't use Reconcile on that connection.
+    func reconcileBalances(connection: PlaidConnection) {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.performReconciliation(connection: connection)
+            await MainActor.run { self.refreshConnections() }
+        }
+    }
+
+    private func performReconciliation(connection: PlaidConnection) async {
+        // Reuse syncStatus so the existing row spinner / status dot reads
+        // correctly during reconciliation — no parallel UI state needed.
+        var working = connection
+        working.syncStatus = .syncing
+        working.lastErrorMessage = nil
+        try? connectionsRepo.save(working)
+
+        guard let accessToken = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
+            working.syncStatus = .error
+            working.lastErrorMessage = "Missing access token in Keychain"
+            try? connectionsRepo.save(working)
+            return
+        }
+
+        do {
+            let response = try await api.getAccounts(accessToken: accessToken)
+            let links = try linksRepo.fetch(connectionId: connection.id)
+            for plaidAccount in response.accounts {
+                guard let link = links.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
+                      let rawBalance = plaidAccount.balances.current
+                else { continue }
+                let plaidBalance = Self.decimalFromDouble(rawBalance)
+                reconcileNewAccountBalance(
+                    accountId: link.cedarAccountId,
+                    plaidBalance: plaidBalance
+                )
+            }
+            working.syncStatus = .idle
+            working.lastErrorMessage = nil
+            working.lastSyncedAt = Date()
+            try? connectionsRepo.save(working)
+        } catch let apiErr as PlaidAPIError {
+            working.syncStatus = .error
+            working.lastErrorMessage = apiErr.errorDescription
+            try? connectionsRepo.save(working)
+        } catch {
+            working.syncStatus = .error
+            working.lastErrorMessage = error.localizedDescription
+            try? connectionsRepo.save(working)
+        }
+    }
+
+    /// Round-trip a Plaid double through a 2dp string to avoid binary-FP
+    /// noise (12.34 → 12.3399999…). Mirrors PlaidSyncEngine.
+    private static func decimalFromDouble(_ d: Double) -> Decimal {
+        Decimal(string: String(format: "%.2f", d)) ?? Decimal(d)
+    }
+
     // MARK: - Disconnect
 
     func requestDisconnect(_ connection: PlaidConnection) {

@@ -418,6 +418,14 @@ private extension SettingsView {
                 .foregroundStyle(Color.appPrimary)
                 .disabled(isSyncing(connection))
 
+                Button("Reconcile Balances") {
+                    viewModel.bankSync.reconcileBalances(connection: connection)
+                }
+                .buttonStyle(.plain)
+                .appLabelStyle()
+                .foregroundStyle(Color.appPrimary)
+                .disabled(isSyncing(connection))
+
                 Button("Disconnect") {
                     viewModel.bankSync.requestDisconnect(connection)
                 }
