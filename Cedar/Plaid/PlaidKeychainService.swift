@@ -75,13 +75,33 @@ struct PlaidKeychainService {
 
     // MARK: - Keychain primitives
 
+    // iCloud Keychain sync requires the app to be signed with a real Team
+    // ID and the matching `keychain-access-groups` / iCloud entitlement.
+    // Debug builds are signed ad-hoc ("Sign to Run Locally"), where
+    // requesting `kSecAttrSynchronizable = true` fails with
+    // `errSecMissingEntitlement` (-34018). So: Debug → local Keychain,
+    // Release → iCloud. The two namespaces don't collide (the
+    // synchronizable flag is part of item identity), so a Debug-saved
+    // credential is invisible to Release and vice versa — that's the
+    // intentional separation.
+    private static let useICloudKeychain: Bool = {
+        #if DEBUG
+        return false
+        #else
+        return true
+        #endif
+    }()
+
     private func baseQuery(account: String) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
             kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
         ]
+        if Self.useICloudKeychain {
+            query[kSecAttrSynchronizable as String] = kCFBooleanTrue as Any
+        }
+        return query
     }
 
     private func set(_ value: String, account: String) throws {
@@ -125,7 +145,11 @@ struct PlaidKeychainService {
     }
 
     private static func keychainError(_ status: OSStatus) -> NSError {
-        let message = (SecCopyErrorMessageString(status, nil) as String?) ?? "Keychain error"
+        let base = (SecCopyErrorMessageString(status, nil) as String?) ?? "Keychain error"
+        // Include the OSStatus so the user (and future me) can look up the
+        // failure mode without rebuilding. -34018 = missing entitlement,
+        // -25300 = item not found, etc.
+        let message = "\(base) (OSStatus \(status))"
         return NSError(
             domain: "com.oceanchen.Cedar.PlaidKeychain",
             code: Int(status),

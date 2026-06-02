@@ -142,7 +142,10 @@ final class BankSyncCoordinator {
             try keychain.saveSecret(secret)
             requestLinkToken()
         } catch {
-            errorMessage = "Could not save credentials to Keychain."
+            // Surface the underlying reason — Keychain failures are almost
+            // always entitlement / signing issues, and the OSStatus is the
+            // only useful clue.
+            errorMessage = "Could not save credentials to Keychain: \(error.localizedDescription)"
         }
     }
 
