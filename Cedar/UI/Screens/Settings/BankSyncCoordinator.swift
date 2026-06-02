@@ -59,6 +59,14 @@ final class BankSyncCoordinator {
     // Disconnect confirmation
     var pendingDisconnect: PlaidConnection?
 
+    // SwiftUI fires the sheet's binding-set(false) and FormSheet's own
+    // didSave handler in undefined order when the mapping sheet closes
+    // after a successful save. If the binding set runs first, the
+    // "treat dismiss as cancel" branch would delete the just-saved
+    // connection. Setting this flag in handleMappingSaved means the next
+    // cancel call is treated as the post-save auto-dismiss and ignored.
+    private var suppressNextMappingCancel: Bool = false
+
     // MARK: - Dependencies
 
     private let keychain: PlaidKeychainService
@@ -273,6 +281,10 @@ final class BankSyncCoordinator {
     }
 
     func handleMappingSaved(connectionId: UUID, createdAccounts: [Account]) {
+        // Set BEFORE transitioning phase — if SwiftUI fires the sheet's
+        // binding-set(false) before this method completes, the flag is
+        // already up and the cancel path will no-op.
+        suppressNextMappingCancel = true
         phase = .syncing(connectionId: connectionId)
         refreshConnections()
         // Snapshot each new account's intended opening balance (the Plaid
@@ -329,8 +341,16 @@ final class BankSyncCoordinator {
     }
 
     func handleMappingCancelled() {
-        // Bail without leaving an orphan connection: the user can re-Link
-        // later, and the access token will be re-issued by Plaid.
+        // Distinguish a real user cancel from the post-save auto-dismiss.
+        // handleMappingSaved raises suppressNextMappingCancel as it fires
+        // — if we see that flag, this is the noise and we drop it.
+        if suppressNextMappingCancel {
+            suppressNextMappingCancel = false
+            return
+        }
+        // Real cancel — bail without leaving an orphan connection: the
+        // user can re-Link later, and the access token will be re-issued
+        // by Plaid.
         if case .mappingAccounts(let payload) = phase {
             try? deleteConnection.execute(.init(id: payload.connectionId))
         }
