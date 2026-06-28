@@ -10,9 +10,10 @@ import Foundation
 /// and the surface is scoped to this module.
 struct PlaidAPIClient {
 
-    /// Base URL for Plaid's REST API. Defaults to production; swap to
-    /// `sandbox.plaid.com` via `CEDAR_PLAID_ENV=sandbox` in the scheme env
-    /// for development. Per spec, the toggle is developer-only — no UI.
+    /// Base URL for Plaid's REST API. Resolved from `PlaidEnvironment.current`
+    /// (driven by the `CEDAR_PLAID_ENV` scheme variable) unless an explicit
+    /// `baseURL` is injected for tests. Per spec, the toggle is developer-only
+    /// — no UI.
     let baseURL: URL
 
     private let keychain: PlaidKeychainService
@@ -24,13 +25,7 @@ struct PlaidAPIClient {
         session: URLSession = .shared
     ) {
         self.keychain = keychain
-        if let baseURL {
-            self.baseURL = baseURL
-        } else {
-            let env = ProcessInfo.processInfo.environment["CEDAR_PLAID_ENV"]?.lowercased()
-            let host = env == "sandbox" ? "sandbox.plaid.com" : "production.plaid.com"
-            self.baseURL = URL(string: "https://\(host)")!
-        }
+        self.baseURL = baseURL ?? URL(string: "https://\(PlaidEnvironment.current.apiHost)")!
         self.session = session
     }
 

@@ -26,7 +26,13 @@ struct PlaidKeychainService {
     /// reads ONE item, not two. On macOS Debug builds (ad-hoc signed) every
     /// Keychain read can trigger an ACL prompt; halving the read count
     /// halves the prompt count.
-    static let credentialsAccount = "cedar.plaid.credentials"
+    ///
+    /// Suffixed by `PlaidEnvironment` so sandbox credentials live under a
+    /// distinct account and never overwrite the production pair (production
+    /// suffix is empty, preserving the original key).
+    static var credentialsAccount: String {
+        "cedar.plaid.credentials" + PlaidEnvironment.current.keychainSuffix
+    }
     /// Account key prefix for per-institution access tokens. The full account
     /// key is `cedar.plaid.token.<plaid_connection.id>`.
     static let accessTokenAccountPrefix = "cedar.plaid.token."
@@ -34,8 +40,11 @@ struct PlaidKeychainService {
     /// UserDefaults-backed flag mirroring "credentials exist in Keychain".
     /// Lets `hasCredentials` answer without touching the Keychain — no ACL
     /// prompt for the existence check. Kept in sync by `saveCredentials`
-    /// / `deleteCredentials` only.
-    private static let credentialsExistFlag = "cedar.plaid.credentialsExist"
+    /// / `deleteCredentials` only. Env-suffixed to match `credentialsAccount`
+    /// so the "saved" hint reflects the current environment's credentials.
+    private static var credentialsExistFlag: String {
+        "cedar.plaid.credentialsExist" + PlaidEnvironment.current.keychainSuffix
+    }
 
     private static let service = "com.oceanchen.Cedar.Plaid"
 

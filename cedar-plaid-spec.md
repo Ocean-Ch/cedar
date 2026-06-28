@@ -468,4 +468,9 @@ Migration adds:
 - Automatic balance reconciliation against Plaid's reported balance
 - Multi-user / shared vault scenarios
 - Webhook-based real-time sync (requires a server; not possible in BYOK model)
-- Sandbox mode toggle in UI (developer-only; use scheme environment variable)
+- Sandbox mode toggle in UI (developer-only). Use the **Cedar-Sandbox** scheme,
+  which sets `CEDAR_PLAID_ENV=sandbox`. Per `PlaidEnvironment`, this routes Plaid
+  to the sandbox host *and* isolates a separate database (`cedar-sandbox.sqlite`)
+  plus Keychain namespace, so sandbox testing never touches production
+  connections, transactions, or credentials. `make reset-sandbox-db` wipes the
+  sandbox database between runs.

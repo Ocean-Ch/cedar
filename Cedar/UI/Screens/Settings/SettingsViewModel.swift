@@ -141,7 +141,7 @@ final class SettingsViewModel {
     func resetAllData() {
         let dbURL = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first?.appendingPathComponent("cedar.sqlite")
+            .first?.appendingPathComponent(PlaidEnvironment.current.databaseFileName)
         guard let dbURL else {
             dataActionMessage = .failure("Could not locate the Cedar database.")
             return

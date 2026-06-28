@@ -42,3 +42,46 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.CedarTests
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
+
+# Schemes are declared here (not hand-edited in the gitignored .xcodeproj) so
+# they survive `xcodegen generate` and stay in version control. The Sandbox
+# scheme sets CEDAR_PLAID_ENV=sandbox, which routes Plaid to the sandbox host
+# AND isolates a separate database + Keychain namespace — see PlaidEnvironment.
+schemes:
+  Cedar:
+    build:
+      targets:
+        Cedar: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - CedarTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
+  Cedar-Sandbox:
+    build:
+      targets:
+        Cedar: all
+    run:
+      config: Debug
+      environmentVariables:
+        - variable: CEDAR_PLAID_ENV
+          value: sandbox
+          isEnabled: true
+    test:
+      config: Debug
+      targets:
+        - CedarTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
