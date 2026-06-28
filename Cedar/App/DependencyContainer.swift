@@ -48,6 +48,14 @@ class DependencyContainer {
     /// screens observe the same sync state.
     @MainActor lazy var bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(container: self)
 
+    #if DEBUG
+    // MARK: - Debug introspection (read-only, loopback, DEBUG-only)
+    // Powers an HTTP API for automated screen-data verification. Compiled out
+    // of Release; only listens when CEDAR_DEBUG_API is set (Cedar-Sandbox).
+    lazy var debugQueryService = DebugQueryService(db: db)
+    lazy var debugServer = DebugServer(container: self)
+    #endif
+
     // MARK: - Account Use Cases
 
     lazy var createAccount = CreateAccountUseCase(accounts: accountRepo)

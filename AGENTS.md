@@ -1,0 +1,72 @@
+# Agent Guide — Cedar
+
+Cedar is a local-first macOS/iOS finance app (SwiftUI + GRDB/SQLite). See
+`CLAUDE.md` and `docs/` for architecture. This file covers the **debug
+introspection API** an agent can use to verify screen data without
+screenshots or manual entry.
+
+## Sandbox + debug API
+
+Two things are gated behind the **`Cedar-Sandbox`** Xcode scheme (declared in
+`project.yml`, not the gitignored `.xcodeproj`):
+
+| Env var | Effect |
+|---|---|
+| `CEDAR_PLAID_ENV=sandbox` | Plaid → sandbox host; isolated DB `cedar-sandbox.sqlite` + Keychain namespace (see `PlaidEnvironment`). Never touches production data. |
+| `CEDAR_DEBUG_API=1` | Starts the read-only `DebugServer` on `http://127.0.0.1:8722` (DEBUG builds only, loopback only). |
+
+Running the plain **`Cedar`** scheme uses real data and starts **no** server.
+
+### Start it
+
+Run the `Cedar-Sandbox` scheme from Xcode (or launch the built binary with both
+env vars). Confirm it's up:
+
+```bash
+curl -s http://127.0.0.1:8722/health
+# { "ok": true, "environment": "sandbox", "databaseFile": "cedar-sandbox.sqlite", ... }
+```
+
+Override the port with `CEDAR_DEBUG_API=9000` (values ≥1024 are treated as a port;
+`1`/`true` mean "on, default port 8722").
+
+## Endpoints (all read-only `GET`, JSON)
+
+| Endpoint | Returns |
+|---|---|
+| `/health` | env, live DB file, route list |
+| `/screens/accounts` | accounts + **live** balances (opening + Σ transactions) |
+| `/screens/transactions?review=true&accountId=<uuid>&pending=true&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount` |
+| `/screens/plaid` | connections, `syncStatus`, `lastErrorMessage`, account links |
+| `/reports/networth` | net worth + line-item breakdown |
+| `/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense\|income` | category spend totals |
+| `/db/tables` | user table names |
+| `/db/query?sql=SELECT...` | raw read-only SQL (SELECT/WITH/EXPLAIN only; writes → HTTP 400) |
+
+Money is serialized as exact decimal **strings** (e.g. `"-12.34"`) — no float or
+sign ambiguity. Dates are ISO-8601. `transaction` is a SQL reserved word, so
+quote it: `/db/query?sql=SELECT * FROM "transaction" LIMIT 5`.
+
+## Example: verify a Plaid sandbox sync
+
+```bash
+B=http://127.0.0.1:8722
+curl -s $B/screens/plaid                              # connection present? syncStatus "idle"?
+curl -s "$B/screens/transactions?review=true&limit=5" # imported rows land in the review queue
+curl -s $B/screens/accounts                           # balances rolled up correctly
+```
+
+## Reset sandbox data
+
+```bash
+make reset-sandbox-db   # removes cedar-sandbox.sqlite; leaves real cedar.sqlite untouched
+```
+
+## Notes
+
+- The API reads through the app's real use cases/ViewModels, so it reflects what
+  screens actually render — not just raw rows.
+- DEBUG-only: `DebugServer.swift` / `DebugQueryService.swift` are wrapped in
+  `#if DEBUG` and never ship in Release.
+- After editing `project.yml`, run `xcodegen generate` (the `.xcodeproj` is
+  generated and gitignored).

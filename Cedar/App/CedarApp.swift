@@ -17,6 +17,11 @@ struct CedarApp: App {
         _ = container.themeManager
         _ = container.preferences
         registerBundleFonts()
+        #if DEBUG
+        // Read-only introspection API for automated screen verification.
+        // No-op unless CEDAR_DEBUG_API is set (the Cedar-Sandbox scheme).
+        container.debugServer.startIfEnabled()
+        #endif
     }
 
     var body: some Scene {

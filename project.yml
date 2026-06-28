@@ -75,6 +75,11 @@ schemes:
         - variable: CEDAR_PLAID_ENV
           value: sandbox
           isEnabled: true
+        # Starts the read-only DebugServer introspection API on
+        # http://127.0.0.1:8722 (DEBUG builds only) for agent verification.
+        - variable: CEDAR_DEBUG_API
+          value: "1"
+          isEnabled: true
     test:
       config: Debug
       targets:
