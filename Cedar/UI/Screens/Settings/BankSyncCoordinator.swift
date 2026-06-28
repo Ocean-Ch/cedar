@@ -369,12 +369,27 @@ final class BankSyncCoordinator {
             suppressNextMappingCancel = false
             return
         }
-        // Real cancel — bail without leaving an orphan connection: the
-        // user can re-Link later, and the access token will be re-issued
-        // by Plaid.
-        if case .mappingAccounts(let payload) = phase {
-            try? deleteConnection.execute(.init(id: payload.connectionId))
+        guard case .mappingAccounts(let payload) = phase else {
+            phase = .idle
+            refreshConnections()
+            return
         }
+        // The mapping sheet auto-dismisses on save (FormSheet reacts to
+        // `didSave`), and SwiftUI can fire that dismissal's binding-set(false)
+        // BEFORE handleMappingSaved runs and raises the suppress flag. A
+        // phase/flag check alone therefore races and can delete a just-saved
+        // connection. SavePlaidAccountMapping persists the account links
+        // synchronously before `didSave` flips, so their presence is the
+        // durable proof the user confirmed — never delete when they exist.
+        let wasSaved = !(((try? linksRepo.fetch(connectionId: payload.connectionId)) ?? []).isEmpty)
+        guard !wasSaved else {
+            // Saved after all — leave the phase for handleMappingSaved to
+            // advance into sync. Dropping the delete is the whole fix.
+            return
+        }
+        // Real cancel — bail without leaving an orphan connection: the user
+        // can re-Link later, and the access token will be re-issued by Plaid.
+        try? deleteConnection.execute(.init(id: payload.connectionId))
         phase = .idle
         refreshConnections()
     }
