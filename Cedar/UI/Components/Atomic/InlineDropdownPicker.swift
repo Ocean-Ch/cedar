@@ -99,11 +99,11 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
                 }
                 .padding(AppSpacing.xs)
             }
-            .frame(maxHeight: panelMaxHeight)
-            // Without fixedSize the ScrollView would happily accept the full
-            // host height; clamp it to its content so the panel hugs the
-            // shortest currency list as tightly as the longest.
-            .fixedSize(horizontal: false, vertical: true)
+            // Explicit height (not max) because SwiftUI ScrollView's
+            // .frame(maxHeight:) is unreliable when wrapped in a VStack whose
+            // parent proposes a larger height — the ScrollView happily fills
+            // the proposed space. Fixed height = predictable panel.
+            .frame(height: panelMaxHeight)
         }
         .frame(width: panelWidth)
         .background(Color.appSurfaceContainerLowest)
@@ -224,21 +224,21 @@ extension View {
                             .onTapGesture { p.dismiss() }
 
                         if flipUp {
-                            // Bottom-anchored container of explicit height =
-                            // space above the trigger. The Spacer pushes the
-                            // panel to the bottom of the container, putting
-                            // the panel's bottom edge at triggerFrame.minY -
-                            // gap. The outer .frame(maxHeight:) clamps so a
-                            // long list scrolls inside rather than overflowing.
-                            VStack(spacing: 0) {
-                                Spacer(minLength: 0)
+                            // Container is exactly the height of the room
+                            // above the trigger. Color.clear fills the whole
+                            // container (it accepts any proposed size); the
+                            // panel rides ZStack's .bottom alignment to land
+                            // just above the trigger. ZStack alignment is
+                            // robust to fixedSize behavior from descendants
+                            // — VStack + Spacer is not.
+                            ZStack(alignment: .bottom) {
+                                Color.clear
                                 p.panel
                                     .frame(maxHeight: max(120, availableHeight))
                             }
                             .frame(
                                 width: panelWidth,
-                                height: max(0, triggerFrame.minY - gap),
-                                alignment: .bottom
+                                height: max(0, triggerFrame.minY - gap)
                             )
                             .offset(x: max(0, originX), y: 0)
                         } else {
