@@ -22,12 +22,20 @@ the rest of the app. No change to `GetNetWorth` (already sums signed balances):
 - `PlaidSyncEngine.signedAmount`: always negate Plaid's amount (drop the credit
   special-case). A card charge then drives the balance more negative (more
   owed); a payment raises it toward zero.
-- `reconcileNewAccountBalance`: target `-plaidBalance` for `.credit` accounts.
+- `reconcileNewAccountBalance` takes an already-**signed** target; callers own
+  the sign. The connect path passes the signed mapping seed straight through;
+  the manual-Reconcile path signs the raw Plaid balance (`-raw` for `.credit`).
+  (Earlier draft re-signed inside reconcile *and* seeded signed → a
+  double-negation flipped debts back positive; caught in live verification.)
 - Map Plaid `loan` → `.credit` so mortgages/student loans group as liabilities
   and go negative. (`AccountGroup` has no dedicated loan bucket; "Credit" is the
   closest liability group — acceptable.)
 - Seed the mapping's opening balance with the signed value too (covers the
   sync-failed path).
+
+**Verified live (sandbox).** Net worth +$213,535.80 → **−$40,452.32**; every
+credit/loan account now negative; float fix confirmed (401k reads `23631.9805`,
+not `23631.98050000000512`).
 
 ## 2. ⚪ Float noise in money — FIX NOW
 

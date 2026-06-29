@@ -252,7 +252,10 @@ final class PlaidSyncEngine {
     /// Credit-card payments usually clear same-day or within a day or two.
     private static let transferMatchWindowDays = 5
 
-    private static func isTransferCategory(_ detailed: String?) -> Bool {
+    /// Whether Plaid's `personal_finance_category.detailed` denotes money
+    /// moving between accounts rather than real spending/income. Internal so
+    /// the unit tests can exercise the gate.
+    static func isTransferCategory(_ detailed: String?) -> Bool {
         guard let detailed else { return false }
         return transferPrimaries.contains { detailed == $0 || detailed.hasPrefix($0 + "_") }
     }
@@ -263,16 +266,12 @@ final class PlaidSyncEngine {
     /// exclude `transferPairId != nil`, so pairing is all that's needed to
     /// stop a transfer being double-counted as spending.
     ///
-    /// Conservative, two-sided matching: a pair requires both Plaid accounts
-    /// to be linked in Cedar (so both legs exist as rows), equal magnitude,
-    /// opposite sign, different Cedar accounts, posting dates within
-    /// `transferMatchWindowDays`, and *both* legs flagged transfer-class by
-    /// Plaid's `personal_finance_category`. Unmatched transfer-class rows are
-    /// left as normal transactions (a payment to an untracked card still
-    /// counts as spending — its purchases were never recorded either).
-    ///
-    /// Idempotent: only unpaired rows are considered, so re-running across
-    /// syncs never disturbs existing pairs or manual transfers.
+    /// Conservative, two-sided matching (see `matchTransferPairs`). Unmatched
+    /// transfer-class rows are left as normal transactions (a payment to an
+    /// untracked card still counts as spending — its purchases were never
+    /// recorded either). Idempotent: only unpaired rows are considered, so
+    /// re-running across syncs never disturbs existing pairs or manual
+    /// transfers.
     private func pairTransfers() {
         let candidates = ((try? transactions.fetchAll(filter: TransactionFilter())) ?? [])
             .filter {
@@ -282,6 +281,26 @@ final class PlaidSyncEngine {
             }
         guard !candidates.isEmpty else { return }
 
+        for (out, inflow) in Self.matchTransferPairs(candidates, windowDays: Self.transferMatchWindowDays) {
+            let pairId = UUID()
+            var outLeg = out
+            var inLeg = inflow
+            outLeg.transferPairId = pairId
+            inLeg.transferPairId = pairId
+            try? transactions.save(outLeg)
+            try? transactions.save(inLeg)
+        }
+    }
+
+    /// Pure two-sided matcher: given a set of transfer-class candidates,
+    /// returns `(outflow, inflow)` pairs that should share a `transferPairId`.
+    /// A pair requires equal magnitude, opposite sign, different Cedar
+    /// accounts, and posting dates within `windowDays`. Greedy nearest-date
+    /// matching; each inflow is used at most once. No IO — exposed for tests.
+    static func matchTransferPairs(
+        _ candidates: [Transaction],
+        windowDays: Int
+    ) -> [(Transaction, Transaction)] {
         // Bucket by absolute amount so matching is near-linear: only legs of
         // equal magnitude can pair. Plaid amounts are 2dp and opposite legs
         // share an exact magnitude, so Decimal keys compare cleanly.
@@ -290,7 +309,8 @@ final class PlaidSyncEngine {
             byMagnitude[abs(txn.amount), default: []].append(txn)
         }
 
-        let window = TimeInterval(Self.transferMatchWindowDays * 24 * 60 * 60)
+        let window = TimeInterval(windowDays * 24 * 60 * 60)
+        var pairs: [(Transaction, Transaction)] = []
         for (_, group) in byMagnitude {
             let outflows = group.filter { $0.amount < 0 }.sorted { $0.date < $1.date }
             let inflows = group.filter { $0.amount > 0 }.sorted { $0.date < $1.date }
@@ -302,15 +322,10 @@ final class PlaidSyncEngine {
                         && abs(inflow.date.timeIntervalSince(out.date)) <= window
                 }) else { continue }
                 usedInflows.insert(match.id)
-                let pairId = UUID()
-                var outLeg = out
-                var inLeg = match
-                outLeg.transferPairId = pairId
-                inLeg.transferPairId = pairId
-                try? transactions.save(outLeg)
-                try? transactions.save(inLeg)
+                pairs.append((out, match))
             }
         }
+        return pairs
     }
 
     // MARK: - Mapping helpers

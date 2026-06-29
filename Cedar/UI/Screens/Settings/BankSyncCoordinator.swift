@@ -360,11 +360,12 @@ final class BankSyncCoordinator {
         suppressNextMappingCancel = true
         phase = .syncing(connectionId: connectionId)
         refreshConnections()
-        // Snapshot each new account's intended opening balance (the Plaid
-        // current balance at link time, written by SavePlaidAccountMapping).
-        // We need this captured before reconciliation overwrites it.
-        let targets: [(id: UUID, plaidBalance: Decimal)] = createdAccounts.map {
-            (id: $0.id, plaidBalance: $0.openingBalance)
+        // Snapshot each new account's seeded opening balance before sync
+        // overwrites it. SavePlaidAccountMapping already wrote this SIGNED
+        // (negative for debts), so it is the signed live-balance target the
+        // reconcile should hit — pass it straight through, no re-signing.
+        let targets: [(id: UUID, signedTarget: Decimal)] = createdAccounts.map {
+            (id: $0.id, signedTarget: $0.openingBalance)
         }
         Task { [weak self] in
             guard let self else { return }
@@ -377,7 +378,7 @@ final class BankSyncCoordinator {
             for target in targets {
                 self.reconcileNewAccountBalance(
                     accountId: target.id,
-                    plaidBalance: target.plaidBalance
+                    signedTarget: target.signedTarget
                 )
             }
             await MainActor.run {
@@ -388,12 +389,19 @@ final class BankSyncCoordinator {
     }
 
     /// Adjusts a newly-mapped account's `openingBalance` so that
-    /// `openingBalance + sum(plaid-imported transactions) == plaidBalance`,
+    /// `openingBalance + sum(plaid-imported transactions) == signedTarget`,
     /// which matches the live balance the user saw on the mapping card.
-    /// Only Plaid-imported transactions are summed — any manual entries
-    /// the user added in the meantime are their own input and should not
-    /// be eaten by reconciliation.
-    private func reconcileNewAccountBalance(accountId: UUID, plaidBalance: Decimal) {
+    ///
+    /// `signedTarget` is the *signed* live balance in Cedar's ledger —
+    /// negative for debts (credit cards, mapped loans). Callers own the sign:
+    /// the mapping seed is already signed, and the manual Reconcile path signs
+    /// the raw Plaid balance before calling. Re-signing here would double-flip
+    /// debts back to positive.
+    ///
+    /// Only Plaid-imported transactions are summed — any manual entries the
+    /// user added in the meantime are their own input and should not be eaten
+    /// by reconciliation.
+    private func reconcileNewAccountBalance(accountId: UUID, signedTarget: Decimal) {
         do {
             guard var account = try accountsRepo.fetch(id: accountId) else { return }
             let all = try transactionsRepo.fetchAll(
@@ -402,13 +410,7 @@ final class BankSyncCoordinator {
             let plaidSum = all
                 .filter { $0.importSource == "plaid" }
                 .reduce(Decimal.zero) { $0 + $1.amount }
-            // Debt accounts (credit cards, mapped loans) carry a NEGATIVE live
-            // balance in Cedar's sign-based ledger — you owe that money. Plaid
-            // reports the owed amount as a positive number, so flip it for
-            // credit-type accounts. The opening balance is then back-solved so
-            // live balance (= opening + Σ plaid txns) equals that target.
-            let target = account.type == .credit ? -plaidBalance : plaidBalance
-            account.openingBalance = target - plaidSum
+            account.openingBalance = signedTarget - plaidSum
             try accountsRepo.save(account)
         } catch {
             // Best-effort: if the adjustment fails the user can fix the
@@ -513,12 +515,17 @@ final class BankSyncCoordinator {
             let links = try linksRepo.fetch(connectionId: connection.id)
             for plaidAccount in response.accounts {
                 guard let link = links.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
-                      let rawBalance = plaidAccount.balances.current
+                      let rawBalance = plaidAccount.balances.current,
+                      let account = try? accountsRepo.fetch(id: link.cedarAccountId)
                 else { continue }
+                // Plaid reports a debt's balance as a positive "amount owed";
+                // sign it negative for credit-type accounts so the reconcile
+                // hits the correct signed live balance.
                 let plaidBalance = Self.decimalFromDouble(rawBalance)
+                let signedTarget = account.type == .credit ? -plaidBalance : plaidBalance
                 reconcileNewAccountBalance(
                     accountId: link.cedarAccountId,
-                    plaidBalance: plaidBalance
+                    signedTarget: signedTarget
                 )
             }
             working.syncStatus = .idle

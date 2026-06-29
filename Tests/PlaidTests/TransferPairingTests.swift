@@ -1,0 +1,132 @@
+import XCTest
+@testable import Cedar
+
+/// Unit coverage for `PlaidSyncEngine`'s transfer-pairing logic (plaid-gaps
+/// #4). Plaid's sandbox only emits one-sided transfers, so the pairing path
+/// can't be exercised end-to-end there — these tests prove the positive case
+/// (a matched credit-card payment pairs) and the guards that keep it from
+/// false-pairing unrelated transactions.
+@MainActor
+final class TransferPairingTests: XCTestCase {
+
+    private let base = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func txn(
+        _ amount: String,
+        account: UUID,
+        dayOffset: Int = 0,
+        category: String? = "TRANSFER_OUT_ACCOUNT_TRANSFER"
+    ) -> Transaction {
+        Transaction(
+            id: UUID(),
+            createdAt: base,
+            accountId: account,
+            amount: Decimal(string: amount)!,
+            date: Calendar.current.date(byAdding: .day, value: dayOffset, to: base)!,
+            merchant: "test",
+            importSource: "plaid",
+            plaidCategory: category
+        )
+    }
+
+    // MARK: - Positive case
+
+    func test_match_creditCardPayment_pairsBothLegs() {
+        let checking = UUID(), card = UUID()
+        // Money out of checking, matching credit onto the card a day later.
+        let out = txn("-200.00", account: checking, dayOffset: 0, category: "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT")
+        let credit = txn("200.00", account: card, dayOffset: 1, category: "TRANSFER_IN_ACCOUNT_TRANSFER")
+
+        let pairs = PlaidSyncEngine.matchTransferPairs([out, credit], windowDays: 5)
+
+        XCTAssertEqual(pairs.count, 1)
+        let (a, b) = pairs[0]
+        XCTAssertEqual(a.id, out.id, "first element should be the outflow")
+        XCTAssertEqual(b.id, credit.id, "second element should be the inflow")
+        XCTAssertTrue(a.amount < 0 && b.amount > 0)
+    }
+
+    func test_match_multipleTransfers_pairsEachByNearestDate() {
+        let a = UUID(), b = UUID()
+        let pairs = PlaidSyncEngine.matchTransferPairs([
+            txn("-300.00", account: a, dayOffset: 0),
+            txn("300.00", account: b, dayOffset: 1),
+            txn("-300.00", account: a, dayOffset: 30),
+            txn("300.00", account: b, dayOffset: 31),
+        ], windowDays: 5)
+
+        XCTAssertEqual(pairs.count, 2)
+        // Each pair's legs post within the window of each other.
+        for (out, inflow) in pairs {
+            XCTAssertLessThanOrEqual(abs(out.date.timeIntervalSince(inflow.date)), TimeInterval(5 * 86400))
+        }
+    }
+
+    // MARK: - Guards (no false positives)
+
+    func test_match_differentMagnitudes_doesNotPair() {
+        let a = UUID(), b = UUID()
+        let pairs = PlaidSyncEngine.matchTransferPairs([
+            txn("-200.00", account: a),
+            txn("199.00", account: b),
+        ], windowDays: 5)
+        XCTAssertTrue(pairs.isEmpty)
+    }
+
+    func test_match_sameAccount_doesNotPair() {
+        let a = UUID()
+        let pairs = PlaidSyncEngine.matchTransferPairs([
+            txn("-200.00", account: a, dayOffset: 0),
+            txn("200.00", account: a, dayOffset: 0),
+        ], windowDays: 5)
+        XCTAssertTrue(pairs.isEmpty)
+    }
+
+    func test_match_outsideDateWindow_doesNotPair() {
+        let a = UUID(), b = UUID()
+        let pairs = PlaidSyncEngine.matchTransferPairs([
+            txn("-200.00", account: a, dayOffset: 0),
+            txn("200.00", account: b, dayOffset: 10),
+        ], windowDays: 5)
+        XCTAssertTrue(pairs.isEmpty)
+    }
+
+    func test_match_sameSign_doesNotPair() {
+        let a = UUID(), b = UUID()
+        let pairs = PlaidSyncEngine.matchTransferPairs([
+            txn("-200.00", account: a),
+            txn("-200.00", account: b),
+        ], windowDays: 5)
+        XCTAssertTrue(pairs.isEmpty)
+    }
+
+    /// Mirrors the Plaid sandbox data: one-sided outflows of various amounts
+    /// plus one unrelated small inflow. Nothing should pair.
+    func test_match_sandboxLikeOneSided_doesNotPair() {
+        let cd = UUID(), saving = UUID(), money = UUID(), card = UUID()
+        let pairs = PlaidSyncEngine.matchTransferPairs([
+            txn("-1000.00", account: cd, dayOffset: 0),
+            txn("-5850.00", account: money, dayOffset: 0),
+            txn("-2078.50", account: card, dayOffset: 0),
+            txn("-25.00", account: saving, dayOffset: 0),
+            txn("4.22", account: saving, dayOffset: -4),
+        ], windowDays: 5)
+        XCTAssertTrue(pairs.isEmpty)
+    }
+
+    // MARK: - Category gate
+
+    func test_isTransferCategory_recognizesTransferAndLoanPayments() {
+        XCTAssertTrue(PlaidSyncEngine.isTransferCategory("TRANSFER_IN_OTHER_TRANSFER_IN"))
+        XCTAssertTrue(PlaidSyncEngine.isTransferCategory("TRANSFER_OUT_ACCOUNT_TRANSFER"))
+        XCTAssertTrue(PlaidSyncEngine.isTransferCategory("LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"))
+        XCTAssertTrue(PlaidSyncEngine.isTransferCategory("LOAN_PAYMENTS"))
+    }
+
+    func test_isTransferCategory_rejectsSpendingAndNil() {
+        XCTAssertFalse(PlaidSyncEngine.isTransferCategory("FOOD_AND_DRINK_FAST_FOOD"))
+        XCTAssertFalse(PlaidSyncEngine.isTransferCategory("TRANSPORTATION_TAXIS_AND_RIDE_SHARES"))
+        XCTAssertFalse(PlaidSyncEngine.isTransferCategory(nil))
+        XCTAssertFalse(PlaidSyncEngine.isTransferCategory(""))
+    }
+}
