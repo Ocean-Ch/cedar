@@ -245,6 +245,10 @@ private extension SettingsView {
                     .padding(.top, AppSpacing.sm)
                 }
 
+                if !viewModel.bankSync.orphanedTokenTags.isEmpty {
+                    recoverableConnectionsSection
+                }
+
                 if let error = viewModel.bankSync.errorMessage,
                    !error.isEmpty,
                    viewModel.bankSync.phase == .idle
@@ -282,6 +286,51 @@ private extension SettingsView {
                 }
             }
         }
+    }
+
+    /// Surfaces Keychain access tokens that lost their `plaid_connection` row.
+    /// Restore rebuilds the row from the surviving token (no new Plaid Link,
+    /// no extra slot); Forget removes a dead / wrong-environment token.
+    var recoverableConnectionsSection: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Divider().overlay(Color.appOutlineVariant.opacity(0.3))
+            Text("Recover a previous connection")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+            Text("These banks still have a saved access token but lost their sync record. Restore reuses the existing Plaid connection — no new login, no extra Plaid slot.")
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(viewModel.bankSync.orphanedTokenTags, id: \.self) { tag in
+                HStack(spacing: AppSpacing.sm) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .imageScale(.small)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                    Text("Previous connection \(shortConnectionLabel(tag))")
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                    Spacer(minLength: AppSpacing.md)
+                    if viewModel.bankSync.recoveringTokenTags.contains(tag) {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        PillButton(icon: "arrow.clockwise", label: "Restore", style: .secondary) {
+                            viewModel.bankSync.recoverConnection(keychainTag: tag)
+                        }
+                        PillButton(icon: nil, label: "Forget", style: .destructive) {
+                            viewModel.bankSync.forgetOrphanedToken(keychainTag: tag)
+                        }
+                        .fixedSize()
+                    }
+                }
+                .padding(.vertical, AppSpacing.xs)
+            }
+        }
+        .padding(.top, AppSpacing.sm)
+    }
+
+    func shortConnectionLabel(_ tag: String) -> String {
+        guard let id = PlaidKeychainService.connectionID(fromTag: tag) else { return "" }
+        return "••\(id.uuidString.prefix(4))"
     }
 
     func bankSyncRow(_ connection: PlaidConnection) -> some View {

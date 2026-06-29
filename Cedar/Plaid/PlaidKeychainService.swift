@@ -51,8 +51,58 @@ struct PlaidKeychainService {
     /// Builds the keychainTag column value persisted on `plaid_connection`.
     /// The tag IS the account key — keeping them identical means a future
     /// migration of the storage scheme only needs to touch one place.
+    ///
+    /// Suffixed by `PlaidEnvironment` (empty for production, ".sandbox" for
+    /// sandbox) so a sandbox token and a production token are distinct
+    /// Keychain items even though connection UUIDs are unique. Without this,
+    /// orphaned-token detection can't tell which environment a leftover token
+    /// belongs to (the token value itself is env-stamped, but reading it costs
+    /// an ACL prompt). Existing un-suffixed tokens keep working because the tag
+    /// is read back from the `plaid_connection` row verbatim.
     static func keychainTag(forConnectionID id: UUID) -> String {
-        accessTokenAccountPrefix + id.uuidString
+        accessTokenAccountPrefix + id.uuidString + PlaidEnvironment.current.keychainSuffix
+    }
+
+    /// All access-token account keys for the CURRENT environment (attributes
+    /// only — no `kSecValueData`, so no ACL prompt). Used to detect tokens
+    /// whose `plaid_connection` row was lost but whose Plaid Item (slot)
+    /// survives, so the connection can be rebuilt without a new Link.
+    ///
+    /// Env scoping: production matches token accounts WITHOUT a ".sandbox"
+    /// suffix; sandbox matches only those WITH it. Legacy un-suffixed tokens
+    /// therefore read as production — acceptable, since the cleanup path
+    /// retires them.
+    func allAccessTokenTags() -> [String] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecReturnAttributes as String: kCFBooleanTrue as Any,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        if Self.useICloudKeychain {
+            query[kSecAttrSynchronizable as String] = kCFBooleanTrue as Any
+        }
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else { return [] }
+        let suffix = PlaidEnvironment.current.keychainSuffix
+        return items
+            .compactMap { $0[kSecAttrAccount as String] as? String }
+            .filter { $0.hasPrefix(Self.accessTokenAccountPrefix) }
+            .filter { tag in
+                // Sandbox: only ".sandbox"-suffixed. Production: anything not
+                // suffixed with ".sandbox" (covers legacy un-suffixed tokens).
+                suffix.isEmpty ? !tag.hasSuffix(".sandbox") : tag.hasSuffix(suffix)
+            }
+    }
+
+    /// Recovers the `plaid_connection.id` encoded in a token account key,
+    /// tolerating the optional environment suffix. Inverse of `keychainTag`.
+    static func connectionID(fromTag tag: String) -> UUID? {
+        guard tag.hasPrefix(accessTokenAccountPrefix) else { return nil }
+        var body = String(tag.dropFirst(accessTokenAccountPrefix.count))
+        if let dot = body.firstIndex(of: ".") { body = String(body[..<dot]) }
+        return UUID(uuidString: body)
     }
 
     // MARK: - Public API

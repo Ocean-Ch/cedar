@@ -55,6 +55,22 @@ struct PlaidAPIClient {
         return try await post("/item/public_token/exchange", body: body)
     }
 
+    /// Best-effort human name for an institution id (e.g. `ins_109511` →
+    /// "Tartan Bank"). Used when rebuilding a connection from a recovered
+    /// token, where Plaid Link metadata (which normally carries the name) is
+    /// long gone. Returns nil on any failure so callers fall back gracefully.
+    func institutionName(institutionId: String) async -> String? {
+        guard let creds = try? credentials() else { return nil }
+        let body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "institution_id": institutionId,
+            "country_codes": ["CA", "US"],
+        ]
+        let response: GetInstitutionResponse? = try? await post("/institutions/get_by_id", body: body)
+        return response?.institution.name
+    }
+
     func getAccounts(accessToken: String) async throws -> GetAccountsResponse {
         let creds = try credentials()
         let body: [String: Any] = [
@@ -163,6 +179,15 @@ struct ExchangePublicTokenResponse: Decodable {
 struct GetAccountsResponse: Decodable {
     let accounts: [PlaidAccount]
     let item: PlaidItem
+}
+
+struct GetInstitutionResponse: Decodable {
+    let institution: PlaidInstitution
+}
+
+struct PlaidInstitution: Decodable {
+    let institution_id: String
+    let name: String
 }
 
 struct PlaidItem: Decodable {

@@ -91,6 +91,12 @@ final class BankSyncCoordinator {
     /// Connections with an in-flight "Check for new accounts" fetch — drives
     /// the button's spinner / disabled state.
     var checkingForNewAccounts: Set<UUID> = []
+    /// Keychain access tokens (current env) with no matching `plaid_connection`
+    /// row — a connection whose DB row was lost but whose Plaid Item (slot)
+    /// survives. Recoverable without a new Link. Rebuilt with `connections`.
+    var orphanedTokenTags: [String] = []
+    /// Tags with an in-flight recover/forget — drives per-row spinner state.
+    var recoveringTokenTags: Set<String> = []
     var errorMessage: String?
     var hasCredentials: Bool { keychain.hasCredentials }
 
@@ -195,6 +201,10 @@ final class BankSyncCoordinator {
         }
         linkedAccountsByConnection = map
         syncedAccountInfoByCedarId = infoMap
+
+        // Tokens with no backing connection row = recoverable orphans.
+        let liveTags = Set(connections.map(\.keychainTag))
+        orphanedTokenTags = keychain.allAccessTokenTags().filter { !liveTags.contains($0) }
     }
 
     /// Sub-line for a linked account: account subtype, lightly humanized.
@@ -726,6 +736,109 @@ final class BankSyncCoordinator {
                 deletesConnectionOnCancel: false
             )
         )
+    }
+
+    // MARK: - Recover orphaned connection
+
+    /// Rebuilds a `plaid_connection` whose DB row was lost but whose Keychain
+    /// access token (Plaid Item) survives — no new Plaid Link, so no slot is
+    /// consumed. Re-fetches the institution's accounts, recreates the row
+    /// pointing at the existing token, auto-links Plaid accounts to existing
+    /// Cedar accounts with matching names, then syncs + reconciles balances.
+    /// Plaid accounts with no name match are left in the Available list.
+    func recoverConnection(keychainTag: String) {
+        guard !recoveringTokenTags.contains(keychainTag) else { return }
+        guard let connectionId = PlaidKeychainService.connectionID(fromTag: keychainTag) else {
+            errorMessage = "Could not read the saved connection id."
+            return
+        }
+        guard let token = keychain.getAccessToken(keychainTag: keychainTag) else {
+            errorMessage = "Could not read the saved access token."
+            return
+        }
+        recoveringTokenTags.insert(keychainTag)
+        errorMessage = nil
+        Task { [weak self] in
+            await self?.performRecovery(connectionId: connectionId, keychainTag: keychainTag, token: token)
+        }
+    }
+
+    private func performRecovery(connectionId: UUID, keychainTag: String, token: String) async {
+        defer { recoveringTokenTags.remove(keychainTag) }
+        do {
+            let response = try await api.getAccounts(accessToken: token)
+            let institutionId = response.item.institution_id ?? response.item.item_id
+            let name = await api.institutionName(institutionId: institutionId) ?? "Recovered Bank"
+
+            let connection = try createConnection.execute(
+                .init(id: connectionId, institutionId: institutionId, institutionName: name, keychainTag: keychainTag)
+            )
+
+            // Auto-link by exact (case-insensitive) name. Unmatched Plaid
+            // accounts go to Available rather than creating duplicates.
+            let existing = (try? accountsRepo.fetchAll()) ?? []
+            let idByName = Dictionary(existing.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+            var items: [SavePlaidAccountMappingUseCase.Item] = []
+            var unmatched: [PlaidAccount] = []
+            for acct in response.accounts {
+                if let cedarId = idByName[acct.name.lowercased()] {
+                    items.append(.init(
+                        plaidAccountId: acct.account_id,
+                        plaidAccountName: acct.name,
+                        plaidAccountType: acct.type,
+                        plaidAccountSubtype: acct.subtype ?? "",
+                        target: .existing(cedarId)
+                    ))
+                } else {
+                    unmatched.append(acct)
+                }
+            }
+            if !items.isEmpty {
+                _ = try saveMapping.execute(.init(connectionId: connection.id, items: items))
+            }
+            availableAccountsByConnection[connection.id] = unmatched
+
+            // Pull history, then reconcile each linked account to its live
+            // Plaid balance using the balances we already fetched (avoids a
+            // second /accounts/get and never rewrites the just-set cursor).
+            _ = await syncEngine.sync(connection: connection)
+            let linkedNames = Set(items.map { $0.plaidAccountName.lowercased() })
+            for acct in response.accounts where linkedNames.contains(acct.name.lowercased()) {
+                guard let cedarId = idByName[acct.name.lowercased()],
+                      let raw = acct.balances.current,
+                      let account = try? accountsRepo.fetch(id: cedarId)
+                else { continue }
+                let plaidBalance = Self.decimalFromDouble(raw)
+                let signedTarget = account.type == .credit ? -plaidBalance : plaidBalance
+                reconcileNewAccountBalance(accountId: cedarId, signedTarget: signedTarget)
+            }
+            refreshConnections()
+        } catch let apiErr as PlaidAPIError {
+            // Wrong-environment / revoked tokens surface a clear Plaid message
+            // ("…access token is for the wrong Plaid environment…"); pass it
+            // through so the user knows to Forget rather than retry.
+            errorMessage = apiErr.errorDescription ?? "Could not recover this connection."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Drops a saved token that can't be recovered (dead or wrong-environment).
+    /// Best-effort `/item/remove` first so a still-live Item stops counting
+    /// against the Plaid slot quota, then deletes the local Keychain item.
+    func forgetOrphanedToken(keychainTag: String) {
+        guard !recoveringTokenTags.contains(keychainTag) else { return }
+        recoveringTokenTags.insert(keychainTag)
+        errorMessage = nil
+        Task { [weak self] in
+            guard let self else { return }
+            if let token = self.keychain.getAccessToken(keychainTag: keychainTag) {
+                try? await self.api.removeItem(accessToken: token)
+            }
+            self.keychain.deleteAccessToken(keychainTag: keychainTag)
+            self.recoveringTokenTags.remove(keychainTag)
+            self.refreshConnections()
+        }
     }
 
     // MARK: - Helpers

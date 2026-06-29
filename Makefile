@@ -15,6 +15,13 @@ reset-sandbox-db:
 	rm -f "$(HOME)/Library/Application Support/cedar-sandbox.sqlite" \
 	      "$(HOME)/Library/Application Support/cedar-sandbox.sqlite-wal" \
 	      "$(HOME)/Library/Application Support/cedar-sandbox.sqlite-shm"
+	@echo "Purging sandbox Plaid access tokens from the Keychain (env-suffixed)…"
+	@security dump-keychain "$(HOME)/Library/Keychains/login.keychain-db" 2>/dev/null \
+	  | grep -oE 'cedar\.plaid\.token\.[0-9A-Fa-f-]+\.sandbox' | sort -u \
+	  | while read -r acct; do \
+	      security delete-generic-password -s com.oceanchen.Cedar.Plaid -a "$$acct" >/dev/null 2>&1 \
+	        && echo "  removed $$acct"; \
+	    done; true
 	@echo "Done. Run the Cedar-Sandbox scheme to create a new empty sandbox database."
 
 # Removes the repo-local build/ directory. Builds belong in the default
