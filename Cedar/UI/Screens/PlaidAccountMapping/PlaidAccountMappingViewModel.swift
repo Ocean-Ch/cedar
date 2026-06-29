@@ -102,7 +102,10 @@ final class PlaidAccountMappingViewModel {
         self.saveMapping = saveMapping
         self.rows = plaidAccounts.map { acct in
             let cedarType = Self.inferCedarType(plaidType: acct.type, subtype: acct.subtype)
-            let balance = acct.balances.current.map { Decimal($0) }
+            // Convert through the Double's shortest round-trippable string so
+            // the exact decimal is preserved — `Decimal(Double)` leaks binary
+            // float error (e.g. 23631.9805 → 23631.98050000000512).
+            let balance = acct.balances.current.map { Decimal(string: String($0)) ?? Decimal($0) }
             return Row(
                 id: acct.account_id,
                 plaidAccountName: acct.name,
@@ -143,15 +146,18 @@ final class PlaidAccountMappingViewModel {
             let target: SavePlaidAccountMappingUseCase.CedarTarget = {
                 switch row.kind {
                 case .createNew:
+                    // Debt accounts (.credit, incl. mapped loans) own a
+                    // negative live balance in Cedar's sign-based ledger, so
+                    // seed the opening balance with the signed value. The
+                    // coordinator re-derives this after the initial sync; the
+                    // seed only governs the sync-failed path.
+                    let raw = row.currentBalance ?? 0
+                    let seed = row.newAccountType == .credit ? -raw : raw
                     return .create(
                         name: row.newAccountName,
                         type: row.newAccountType,
                         currency: row.currency,
-                        // Plaid's reported current balance becomes the
-                        // initial opening balance; the coordinator later
-                        // reconciles after the initial sync so the live
-                        // balance still equals this number.
-                        openingBalance: row.currentBalance ?? 0
+                        openingBalance: seed
                     )
                 case .linkExisting:
                     // canConfirm guarantees existingAccountId is non-nil.
@@ -187,7 +193,11 @@ final class PlaidAccountMappingViewModel {
     /// adjust on the same screen before confirming.
     static func inferCedarType(plaidType: String, subtype: String?) -> AccountType {
         switch (plaidType.lowercased(), subtype?.lowercased()) {
-        case ("credit", _):
+        case ("credit", _), ("loan", _):
+            // Loans (mortgage, student) have no dedicated Cedar type; route
+            // them to `.credit` so they group as liabilities and carry a
+            // negative live balance, rather than falling through to a positive
+            // "chequing" asset that would inflate net worth.
             return .credit
         case ("investment", _), ("brokerage", _):
             return .investment

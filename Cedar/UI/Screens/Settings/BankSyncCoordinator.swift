@@ -350,7 +350,13 @@ final class BankSyncCoordinator {
             let plaidSum = all
                 .filter { $0.importSource == "plaid" }
                 .reduce(Decimal.zero) { $0 + $1.amount }
-            account.openingBalance = plaidBalance - plaidSum
+            // Debt accounts (credit cards, mapped loans) carry a NEGATIVE live
+            // balance in Cedar's sign-based ledger — you owe that money. Plaid
+            // reports the owed amount as a positive number, so flip it for
+            // credit-type accounts. The opening balance is then back-solved so
+            // live balance (= opening + Σ plaid txns) equals that target.
+            let target = account.type == .credit ? -plaidBalance : plaidBalance
+            account.openingBalance = target - plaidSum
             try accountsRepo.save(account)
         } catch {
             // Best-effort: if the adjustment fails the user can fix the

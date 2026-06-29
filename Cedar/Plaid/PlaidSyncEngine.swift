@@ -166,11 +166,9 @@ final class PlaidSyncEngine {
                 continue
             }
 
-            let cedarAccount = try? accountForLink(link)
             let txn = makeTransaction(
                 from: plaidTxn,
-                cedarAccountId: link.cedarAccountId,
-                cedarAccount: cedarAccount
+                cedarAccountId: link.cedarAccountId
             )
             let (mutated, tagIds) = RuleEngine.apply(activeRules, to: txn)
             // Plaid imports always land in the review queue, even when a
@@ -191,8 +189,7 @@ final class PlaidSyncEngine {
                 continue
             }
             if var existing = try transactions.fetch(plaidTransactionId: plaidTxn.transaction_id) {
-                let cedarAccount = try? accountForLink(link)
-                let derivedAmount = signedAmount(from: plaidTxn.amount, cedarAccount: cedarAccount)
+                let derivedAmount = signedAmount(from: plaidTxn.amount)
                 let derivedDate = Self.parseDate(plaidTxn.authorized_date ?? plaidTxn.date) ?? existing.date
                 let derivedMerchant = plaidTxn.merchant_name?.nilIfBlank ?? plaidTxn.name
                 existing.amount = derivedAmount
@@ -203,11 +200,9 @@ final class PlaidSyncEngine {
                 report.modified += 1
             } else {
                 // Treat as new — matches spec's "if not found: treat as new".
-                let cedarAccount = try? accountForLink(link)
                 let txn = makeTransaction(
                     from: plaidTxn,
-                    cedarAccountId: link.cedarAccountId,
-                    cedarAccount: cedarAccount
+                    cedarAccountId: link.cedarAccountId
                 )
                 let (mutated, tagIds) = RuleEngine.apply(activeRules, to: txn)
                 var toSave = mutated
@@ -242,17 +237,10 @@ final class PlaidSyncEngine {
 
     // MARK: - Mapping helpers
 
-    /// Translates a `PlaidTransaction` into a Cedar `Transaction`. Sign
-    /// convention follows the spec: Plaid reports positive = debit /
-    /// negative = credit; Cedar's positive = income / negative = expense.
-    /// For depository accounts we therefore negate. For credit-card
-    /// accounts the spec calls for a second negation (i.e. keep Plaid's
-    /// sign) so that charges land positive in Cedar — the natural reading
-    /// when the credit account balance represents "amount owed".
+    /// Translates a `PlaidTransaction` into a Cedar `Transaction`.
     private func makeTransaction(
         from plaidTxn: PlaidTransaction,
-        cedarAccountId: UUID,
-        cedarAccount: Account?
+        cedarAccountId: UUID
     ) -> Transaction {
         let date = Self.parseDate(plaidTxn.authorized_date ?? plaidTxn.date) ?? Date()
         let merchant = plaidTxn.merchant_name?.nilIfBlank ?? plaidTxn.name
@@ -260,7 +248,7 @@ final class PlaidSyncEngine {
             id: UUID(),
             createdAt: Date(),
             accountId: cedarAccountId,
-            amount: signedAmount(from: plaidTxn.amount, cedarAccount: cedarAccount),
+            amount: signedAmount(from: plaidTxn.amount),
             date: date,
             merchant: merchant,
             note: nil,
@@ -276,16 +264,15 @@ final class PlaidSyncEngine {
         )
     }
 
-    private func signedAmount(from plaidAmount: Double, cedarAccount: Account?) -> Decimal {
-        let raw = Self.decimal(from: plaidAmount)
-        if cedarAccount?.type == .credit {
-            // "Negate if credit account type" — i.e. keep Plaid's sign,
-            // so a charge lands positive in Cedar and a payment negative.
-            return raw
-        }
-        // Depository / cash / investment: negate so a Plaid debit becomes
-        // a negative Cedar expense.
-        return -raw
+    /// Plaid reports positive = money out of the account, negative = money in.
+    /// Cedar's ledger is sign-based and type-agnostic (see `AccountsViewModel`):
+    /// a positive live balance is an asset, a negative one is a debt. Negating
+    /// Plaid's amount satisfies this for *every* account type — a chequing
+    /// debit lowers the balance, a credit-card charge drives it more negative
+    /// (more owed), and a card payment (Plaid negative) raises it toward zero.
+    /// There is deliberately no per-type special case.
+    private func signedAmount(from plaidAmount: Double) -> Decimal {
+        -Self.decimal(from: plaidAmount)
     }
 
     private static func decimal(from double: Double) -> Decimal {
@@ -302,10 +289,6 @@ final class PlaidSyncEngine {
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.date(from: string)
-    }
-
-    private func accountForLink(_ link: PlaidAccountLink) throws -> Account? {
-        try accounts.fetch(id: link.cedarAccountId)
     }
 
     // MARK: - Finalization
