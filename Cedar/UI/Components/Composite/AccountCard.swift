@@ -43,6 +43,15 @@ struct AccountCard: View {
     /// When non-nil, the empty card becomes a tappable button.
     var onAddTap: (() -> Void)? = nil
 
+    /// When non-nil, renders a quiet "synced · {institution}" badge that opens
+    /// a popover to unlink this account from its bank. Accounts screen only.
+    var syncBadgeInstitution: String? = nil
+    /// Invoked from the badge popover's Unlink action. Routes through the
+    /// shared coordinator's confirmation alert.
+    var onUnlinkSynced: (() -> Void)? = nil
+
+    @State private var showSyncPopover = false
+
     var body: some View {
         if let account {
             filledCard(account)
@@ -120,11 +129,62 @@ struct AccountCard: View {
                         .foregroundStyle(Color.appOnSurfaceVariant)
                 }
             }
+
+            // Bank-sync footer — quiet chip; tap to manage this account's link.
+            if let institution = syncBadgeInstitution {
+                syncBadge(institution)
+            }
         }
         .padding(AppSpacing.md)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .hoverActionContext()
+    }
+
+    // MARK: Bank-sync badge
+
+    /// A muted "synced · {institution}" chip. Tapping opens a popover that
+    /// explains the link and offers Unlink — the destructive confirm itself
+    /// is the shared coordinator's alert, hosted by `.bankSyncFlow`.
+    private func syncBadge(_ institution: String) -> some View {
+        Button { showSyncPopover = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 9, weight: .semibold))
+                Text("Synced · \(institution)")
+                    .appLabelStyle()
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+            }
+            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.8))
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: $showSyncPopover, arrowEdge: .bottom) {
+            syncPopover(institution)
+        }
+    }
+
+    private func syncPopover(_ institution: String) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Synced with \(institution)")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("Cedar imports this account automatically. Unlink to keep its history but stop syncing.")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                PillButton(icon: nil, label: "Unlink", style: .destructive) {
+                    showSyncPopover = false
+                    onUnlinkSynced?()
+                }
+            }
+        }
+        .padding(AppSpacing.lg)
+        .frame(width: 260)
     }
 
     // MARK: Activity flow row

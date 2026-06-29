@@ -178,6 +178,50 @@ final class AccountsViewModel {
         return bankSync.connections.contains { $0.syncStatus == .syncing }
     }
 
+    /// True while no bank is connected yet — drives the "Connect your bank"
+    /// onboarding card. Hidden once the first institution is linked (and
+    /// always hidden in previews, which carry no coordinator).
+    @MainActor
+    var showBankOnboarding: Bool {
+        guard let bankSync else { return false }
+        return bankSync.connections.isEmpty
+    }
+
+    /// "Connect Bank" entry — first institution runs the credentials → Link →
+    /// mapping flow; subsequent ones skip straight to Link. The shared
+    /// coordinator drives the sheets, hosted via `.bankSyncFlow` on the view.
+    @MainActor
+    func connectBank() {
+        guard let bankSync else { return }
+        if bankSync.connections.isEmpty {
+            bankSync.startFirstTimeSetup()
+        } else {
+            bankSync.startConnectAnother()
+        }
+    }
+
+    /// Sync descriptor for an account's "synced · {institution}" badge, or
+    /// nil when the account isn't backed by a Plaid link.
+    @MainActor
+    func syncedInfo(for accountId: UUID) -> BankSyncCoordinator.SyncedAccountInfo? {
+        bankSync?.syncedAccountInfoByCedarId[accountId]
+    }
+
+    /// Begin unlinking a synced account from its bank (badge → confirm alert).
+    @MainActor
+    func requestUnlinkSynced(accountId: UUID) {
+        bankSync?.requestUnlinkForAccount(cedarAccountId: accountId)
+    }
+
+    /// True while a connect/credentials/Link/mapping/sync flow is running.
+    /// The view reloads when this falls back to false so freshly-linked
+    /// accounts and badges appear without a manual refresh.
+    @MainActor
+    var isBankFlowActive: Bool {
+        guard let phase = bankSync?.phase else { return false }
+        return phase != .idle
+    }
+
     /// Trigger a "Sync Now" across every connection, then reload the
     /// Accounts view so balances and transaction counts reflect the new
     /// transactions. The coordinator handles the actual Plaid calls.

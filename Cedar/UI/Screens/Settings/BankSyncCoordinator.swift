@@ -55,6 +55,18 @@ final class BankSyncCoordinator {
         let cedarAccountName: String
     }
 
+    /// Per-Cedar-account sync descriptor for the Accounts screen's
+    /// "synced · {institution}" badge. Resolves account → link → connection
+    /// so a card can render the badge and drive an inline unlink without
+    /// touching repositories directly.
+    struct SyncedAccountInfo: Equatable {
+        let linkId: UUID
+        let connectionId: UUID
+        let institutionName: String
+        let plaidAccountName: String
+        let detail: String
+    }
+
     // MARK: - Public state
 
     var phase: Phase = .idle
@@ -62,6 +74,9 @@ final class BankSyncCoordinator {
     /// Per-connection linked accounts, rebuilt alongside `connections` so the
     /// "Manage Accounts" list renders without per-row repo calls in the view.
     var linkedAccountsByConnection: [UUID: [LinkedAccountRow]] = [:]
+    /// Cedar account id → its sync descriptor, rebuilt alongside `connections`.
+    /// Drives the Accounts screen's per-card "synced · {institution}" badge.
+    var syncedAccountInfoByCedarId: [UUID: SyncedAccountInfo] = [:]
     var errorMessage: String?
     var hasCredentials: Bool { keychain.hasCredentials }
 
@@ -139,6 +154,7 @@ final class BankSyncCoordinator {
             uniquingKeysWith: { first, _ in first }
         )
         var map: [UUID: [LinkedAccountRow]] = [:]
+        var infoMap: [UUID: SyncedAccountInfo] = [:]
         for connection in connections {
             let links = (try? linksRepo.fetch(connectionId: connection.id)) ?? []
             map[connection.id] = links
@@ -152,8 +168,19 @@ final class BankSyncCoordinator {
                         cedarAccountName: accountNamesById[link.cedarAccountId] ?? "Unlinked account"
                     )
                 }
+            for link in links where infoMap[link.cedarAccountId] == nil {
+                // First link wins if a Cedar account is somehow mapped twice.
+                infoMap[link.cedarAccountId] = SyncedAccountInfo(
+                    linkId: link.id,
+                    connectionId: connection.id,
+                    institutionName: connection.institutionName,
+                    plaidAccountName: link.plaidAccountName,
+                    detail: Self.linkDetail(for: link)
+                )
+            }
         }
         linkedAccountsByConnection = map
+        syncedAccountInfoByCedarId = infoMap
     }
 
     /// Sub-line for a linked account: account subtype, lightly humanized.
@@ -593,6 +620,20 @@ final class BankSyncCoordinator {
 
     func requestUnlink(_ row: LinkedAccountRow) {
         pendingUnlink = row
+    }
+
+    /// Per-account unlink driven from the Accounts screen's synced badge.
+    /// Resolves the Cedar account back to its link and reuses the same
+    /// confirmation alert + `confirmUnlink` path as Manage Accounts.
+    func requestUnlinkForAccount(cedarAccountId: UUID) {
+        guard let info = syncedAccountInfoByCedarId[cedarAccountId] else { return }
+        pendingUnlink = LinkedAccountRow(
+            id: info.linkId,
+            connectionId: info.connectionId,
+            plaidAccountName: info.plaidAccountName,
+            detail: info.detail,
+            cedarAccountName: ""    // unused by the unlink alert / confirm path
+        )
     }
 
     func confirmUnlink() {

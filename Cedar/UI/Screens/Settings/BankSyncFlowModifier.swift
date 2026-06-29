@@ -119,6 +119,17 @@ extension View {
     func bankSyncFlow(coordinator: BankSyncCoordinator) -> some View {
         modifier(BankSyncFlowModifier(coordinator: coordinator))
     }
+
+    /// Same, but a no-op when the coordinator is absent (e.g. SwiftUI
+    /// previews that build a view model without a Plaid coordinator).
+    @ViewBuilder
+    func bankSyncFlowIfAvailable(_ coordinator: BankSyncCoordinator?) -> some View {
+        if let coordinator {
+            modifier(BankSyncFlowModifier(coordinator: coordinator))
+        } else {
+            self
+        }
+    }
 }
 
 // MARK: - Mapping host
