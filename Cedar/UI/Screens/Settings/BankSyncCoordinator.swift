@@ -36,11 +36,17 @@ final class BankSyncCoordinator {
         var connectionId: UUID
         var institutionName: String
         var plaidAccounts: [PlaidAccount]
+        /// First-time Link maps every account at once and a cancel should bin
+        /// the orphan connection. Relink (adding one account to an existing
+        /// connection) must NOT delete the connection on cancel — it owns
+        /// other live links. Defaults to the first-time behaviour.
+        var deletesConnectionOnCancel: Bool = true
 
         static func == (lhs: MappingPayload, rhs: MappingPayload) -> Bool {
             lhs.connectionId == rhs.connectionId
                 && lhs.institutionName == rhs.institutionName
                 && lhs.plaidAccounts.map(\.account_id) == rhs.plaidAccounts.map(\.account_id)
+                && lhs.deletesConnectionOnCancel == rhs.deletesConnectionOnCancel
         }
     }
 
@@ -77,6 +83,14 @@ final class BankSyncCoordinator {
     /// Cedar account id → its sync descriptor, rebuilt alongside `connections`.
     /// Drives the Accounts screen's per-card "synced · {institution}" badge.
     var syncedAccountInfoByCedarId: [UUID: SyncedAccountInfo] = [:]
+    /// Per-connection Plaid accounts that exist at the institution but have no
+    /// `plaid_account_link` yet — populated on demand by "Check for new
+    /// accounts", consumed by Manage Accounts' Available list. Cleared on
+    /// link / unlink so it never shows a stale row.
+    var availableAccountsByConnection: [UUID: [PlaidAccount]] = [:]
+    /// Connections with an in-flight "Check for new accounts" fetch — drives
+    /// the button's spinner / disabled state.
+    var checkingForNewAccounts: Set<UUID> = []
     var errorMessage: String?
     var hasCredentials: Bool { keychain.hasCredentials }
 
@@ -386,6 +400,9 @@ final class BankSyncCoordinator {
         // already up and the cancel path will no-op.
         suppressNextMappingCancel = true
         phase = .syncing(connectionId: connectionId)
+        // The just-linked account(s) leave the Available list; force a re-check
+        // for anything still unmapped rather than showing a stale row.
+        availableAccountsByConnection[connectionId] = nil
         refreshConnections()
         // Snapshot each new account's seeded opening balance before sync
         // overwrites it. SavePlaidAccountMapping already wrote this SIGNED
@@ -457,6 +474,13 @@ final class BankSyncCoordinator {
             return
         }
         guard case .mappingAccounts(let payload) = phase else {
+            phase = .idle
+            refreshConnections()
+            return
+        }
+        // Relink into an existing connection: it owns other live links, so a
+        // cancel must never delete it — just drop back to idle.
+        guard payload.deletesConnectionOnCancel else {
             phase = .idle
             refreshConnections()
             return
@@ -645,11 +669,63 @@ final class BankSyncCoordinator {
         } catch {
             errorMessage = "Could not unlink account: \(error.localizedDescription)"
         }
+        // The links set changed; any cached Available list is now stale.
+        availableAccountsByConnection[row.connectionId] = nil
         refreshConnections()
     }
 
     func cancelUnlink() {
         pendingUnlink = nil
+    }
+
+    // MARK: - Relink / available accounts
+
+    /// On-demand fetch of the institution's accounts, diffed against existing
+    /// links so Manage Accounts can list the ones not yet mapped (newly opened
+    /// at the bank, or previously unlinked). No network call happens on screen
+    /// open — only when the user taps "Check for new accounts".
+    func checkForNewAccounts(connection: PlaidConnection) {
+        guard !checkingForNewAccounts.contains(connection.id) else { return }
+        checkingForNewAccounts.insert(connection.id)
+        errorMessage = nil
+        Task { [weak self] in
+            await self?.performCheckForNewAccounts(connection: connection)
+        }
+    }
+
+    private func performCheckForNewAccounts(connection: PlaidConnection) async {
+        defer { checkingForNewAccounts.remove(connection.id) }
+        guard let token = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
+            errorMessage = "Missing access token in Keychain"
+            return
+        }
+        do {
+            let response = try await api.getAccounts(accessToken: token)
+            let linked = Set(((try? linksRepo.fetch(connectionId: connection.id)) ?? []).map(\.plaidAccountId))
+            availableAccountsByConnection[connection.id] = response.accounts
+                .filter { !linked.contains($0.account_id) }
+        } catch let apiErr as PlaidAPIError {
+            errorMessage = apiErr.errorDescription
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Link one previously-unmapped Plaid account by reusing the mapping sheet
+    /// with a single row. `deletesConnectionOnCancel: false` keeps the existing
+    /// connection intact if the user backs out. Choosing "link to existing" in
+    /// the sheet re-attaches a previously-unlinked Cedar account, reconnecting
+    /// its history.
+    func linkAvailableAccount(connection: PlaidConnection, plaidAccount: PlaidAccount) {
+        errorMessage = nil
+        phase = .mappingAccounts(
+            MappingPayload(
+                connectionId: connection.id,
+                institutionName: connection.institutionName,
+                plaidAccounts: [plaidAccount],
+                deletesConnectionOnCancel: false
+            )
+        )
     }
 
     // MARK: - Helpers

@@ -310,14 +310,14 @@ private extension SettingsView {
                 }
                 .disabled(isSyncing(connection))
 
-                if let count = viewModel.bankSync.linkedAccountsByConnection[connection.id]?.count, count > 0 {
-                    PillButton(
-                        icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
-                        label: "Manage Accounts",
-                        style: .secondary
-                    ) {
-                        toggleExpanded(connection.id)
-                    }
+                // Always available — even a connection whose accounts are all
+                // unlinked needs a way in to "Check for new accounts" and relink.
+                PillButton(
+                    icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
+                    label: "Manage Accounts",
+                    style: .secondary
+                ) {
+                    toggleExpanded(connection.id)
                 }
 
                 // Destructive action sits apart from the safe ones.
@@ -329,13 +329,98 @@ private extension SettingsView {
             }
             .padding(.top, AppSpacing.xs)
 
-            if expandedConnections.contains(connection.id),
-               let rows = viewModel.bankSync.linkedAccountsByConnection[connection.id],
-               !rows.isEmpty
-            {
-                linkedAccountsList(rows)
+            if expandedConnections.contains(connection.id) {
+                manageAccountsSection(connection)
             }
         }
+    }
+
+    /// Manage Accounts disclosure: Linked accounts (Unlink) above, Available
+    /// accounts (Link) below, with an on-demand "Check for new accounts"
+    /// fetch in between. Available rows are institution accounts with no
+    /// current link — newly opened, or previously unlinked.
+    func manageAccountsSection(_ connection: PlaidConnection) -> some View {
+        let linked = viewModel.bankSync.linkedAccountsByConnection[connection.id] ?? []
+        let available = viewModel.bankSync.availableAccountsByConnection[connection.id]
+        let isChecking = viewModel.bankSync.checkingForNewAccounts.contains(connection.id)
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            if !linked.isEmpty {
+                manageSubheading("Linked")
+                linkedAccountsList(linked)
+            }
+
+            manageSubheading("Available")
+            if let available, !available.isEmpty {
+                availableAccountsList(connection, available)
+            } else {
+                Text(availablePlaceholder(checked: available != nil, isChecking: isChecking))
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .padding(.leading, AppSpacing.md)
+            }
+
+            HStack(spacing: AppSpacing.sm) {
+                PillButton(icon: "arrow.triangle.2.circlepath", label: "Check for new accounts", style: .secondary) {
+                    viewModel.bankSync.checkForNewAccounts(connection: connection)
+                }
+                .disabled(isChecking)
+                if isChecking { ProgressView().controlSize(.small) }
+                Spacer()
+            }
+            .padding(.leading, AppSpacing.md)
+            .padding(.top, AppSpacing.xs)
+        }
+        .padding(.top, AppSpacing.xs)
+    }
+
+    func manageSubheading(_ text: String) -> some View {
+        Text(text)
+            .appLabelStyle()
+            .foregroundStyle(Color.appPrimary.opacity(0.8))
+            .padding(.leading, AppSpacing.md)
+            .padding(.top, AppSpacing.xs)
+    }
+
+    func availablePlaceholder(checked: Bool, isChecking: Bool) -> String {
+        if isChecking { return "Checking…" }
+        if checked { return "No unlinked accounts at this institution." }
+        return "Tap below to look for accounts not yet linked to Cedar."
+    }
+
+    func availableAccountsList(_ connection: PlaidConnection, _ accounts: [PlaidAccount]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(accounts, id: \.account_id) { acct in
+                HStack(spacing: AppSpacing.md) {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text(acct.name)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                        Text(availableDetail(acct))
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                    }
+                    Spacer(minLength: AppSpacing.md)
+                    PillButton(icon: "link", label: "Link", style: .secondary) {
+                        viewModel.bankSync.linkAvailableAccount(connection: connection, plaidAccount: acct)
+                    }
+                    .fixedSize()
+                }
+                .padding(.vertical, AppSpacing.sm)
+
+                if acct.account_id != accounts.last?.account_id {
+                    Divider().overlay(Color.appOutlineVariant.opacity(0.25))
+                }
+            }
+        }
+        .padding(.leading, AppSpacing.md)
+    }
+
+    func availableDetail(_ acct: PlaidAccount) -> String {
+        let subtype = (acct.subtype ?? acct.type).replacingOccurrences(of: "_", with: " ")
+        let pieces = [subtype.isEmpty ? nil : subtype.capitalized,
+                      acct.mask.map { "•••• \($0)" }]
+            .compactMap { $0 }
+        return pieces.joined(separator: " · ")
     }
 
     func linkedAccountsList(_ rows: [BankSyncCoordinator.LinkedAccountRow]) -> some View {
