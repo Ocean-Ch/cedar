@@ -36,7 +36,7 @@ Override the port with `CEDAR_DEBUG_API=9000` (values ≥1024 are treated as a p
 |---|---|
 | `/health` | env, live DB file, route list |
 | `/screens/accounts` | accounts + **live** balances (opening + Σ transactions) |
-| `/screens/transactions?review=true&accountId=<uuid>&pending=true&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount` |
+| `/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount`, `transferPairId`, `plaidCategory`. `transfers=true` → only paired transfers |
 | `/screens/plaid` | connections, `syncStatus`, `lastErrorMessage`, account links |
 | `/reports/networth` | net worth + line-item breakdown |
 | `/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense\|income` | category spend totals |

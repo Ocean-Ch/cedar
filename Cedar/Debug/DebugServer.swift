@@ -154,7 +154,7 @@ final class DebugServer: @unchecked Sendable {
     private static let routeList = [
         "/health",
         "/screens/accounts",
-        "/screens/transactions?review=true&accountId=<uuid>&pending=true&limit=200",
+        "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200",
         "/screens/plaid",
         "/reports/networth",
         "/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense|income",
@@ -196,7 +196,8 @@ final class DebugServer: @unchecked Sendable {
         if let acc = query["accountId"], let uuid = UUID(uuidString: acc) { filter.accountId = uuid }
         let limit = Int(query["limit"] ?? "") ?? 200
 
-        let matched = try container.getTransactions.execute(filter: filter)
+        var matched = try container.getTransactions.execute(filter: filter)
+        if Self.isTrue(query["transfers"]) { matched = matched.filter { $0.transferPairId != nil } }
         let accountsById = Dictionary(uniqueKeysWithValues:
             try container.getAccounts.execute().map { ($0.id, $0.name) })
         let categoriesById = Dictionary(uniqueKeysWithValues:
@@ -209,10 +210,11 @@ final class DebugServer: @unchecked Sendable {
                 categoryId: t.categoryId?.uuidString,
                 categoryName: t.categoryId.flatMap { categoriesById[$0] },
                 isPending: t.isPending, needsReview: t.needsReview,
-                importSource: t.importSource, plaidTransactionId: t.plaidTransactionId, note: t.note)
+                importSource: t.importSource, plaidTransactionId: t.plaidTransactionId, note: t.note,
+                transferPairId: t.transferPairId?.uuidString, plaidCategory: t.plaidCategory)
         }
         var echo: [String: String] = [:]
-        for key in ["review", "pending", "accountId", "limit"] where query[key] != nil { echo[key] = query[key] }
+        for key in ["review", "pending", "accountId", "limit", "transfers"] where query[key] != nil { echo[key] = query[key] }
         return TransactionsResponseDTO(
             matched: matched.count, returned: dtos.count, filter: echo, transactions: Array(dtos))
     }
@@ -412,6 +414,8 @@ private struct TransactionDTO: Encodable {
     let importSource: String?
     let plaidTransactionId: String?
     let note: String?
+    let transferPairId: String?
+    let plaidCategory: String?
 }
 
 private struct TransactionsResponseDTO: Encodable {

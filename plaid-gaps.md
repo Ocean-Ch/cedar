@@ -57,17 +57,28 @@ button + confirmation alert.
 because already-imported transactions stay on the old account, which would
 confuse more than it helps; unlink + re-Link-to-existing covers the need.
 
-## 4. 🟡 Inter-account transfers double-count spending — DEFERRED
+## 4. 🟡 Inter-account transfers double-count spending — DONE (two-sided)
 
 A credit-card payment imports as two transactions (outflow on checking + payment
-on the card); neither is marked a transfer (`transferPairId` always nil). Net
-worth is fine, but `GetSpendingOverTime` (sums all negatives) counts the checking
-outflow as spending. The sign fix (#1) removes the *card-side* phantom; the
-checking side remains.
+on the card); neither was marked a transfer (`transferPairId` always nil). Net
+worth was fine, but `GetSpendingOverTime` (sums all negatives) counted the
+checking outflow as spending. The sign fix (#1) removed the *card-side* phantom;
+the checking side remained.
 
-**Approach (next):** request Plaid `personal_finance_category` (additive
-migration) and auto-pair `CREDIT_CARD_PAYMENT`/`TRANSFER_*` across linked
-accounts into a `transferPairId`, or flag them excluded from spending.
+**Shipped (conservative two-sided pairing).** Migration_003 adds a nullable
+`plaidCategory` column (Plaid `personal_finance_category.detailed`).
+`PlaidSyncEngine.pairTransfers()` runs after each sync and stamps both legs of an
+internal transfer with a shared `transferPairId` when **all** hold: both Plaid
+accounts are linked in Cedar, equal magnitude, opposite sign, different Cedar
+accounts, dates within 5 days, and *both* legs are transfer-class
+(`personal_finance_category` primary in `TRANSFER_IN` / `TRANSFER_OUT` /
+`LOAN_PAYMENTS`). Spending reports already exclude `transferPairId != nil`, so no
+reporting change was needed. Idempotent — only unpaired rows are touched.
+
+**Deliberately not done:** one-sided exclusion (a payment to an *untracked* card
+still counts as spending — its purchases were never recorded either, so counting
+the payment is the closer-to-correct default). Debug API exposes `transferPairId`
++ `plaidCategory` and a `?transfers=true` filter for verification.
 
 ## 5. ⚪ Edit reconciliation — WORKING AS INTENDED (documented)
 

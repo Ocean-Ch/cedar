@@ -22,6 +22,7 @@ extension Transaction: FetchableRecord, PersistableRecord {
         static let plaidTransactionId = Column("plaidTransactionId")
         static let importSource = Column("importSource")
         static let needsReview = Column("needsReview")
+        static let plaidCategory = Column("plaidCategory")
     }
 
     init(row: Row) throws {
@@ -42,6 +43,7 @@ extension Transaction: FetchableRecord, PersistableRecord {
         let plaidTransactionId: String? = row["plaidTransactionId"]
         let importSource: String? = row["importSource"]
         let needsReview: Bool = row["needsReview"]
+        let plaidCategory: String? = row["plaidCategory"]
 
         self.init(
             id: id,
@@ -59,7 +61,8 @@ extension Transaction: FetchableRecord, PersistableRecord {
             isPending: isPending,
             plaidTransactionId: plaidTransactionId,
             importSource: importSource,
-            needsReview: needsReview
+            needsReview: needsReview,
+            plaidCategory: plaidCategory
         )
     }
 
@@ -80,6 +83,7 @@ extension Transaction: FetchableRecord, PersistableRecord {
         container["plaidTransactionId"] = plaidTransactionId
         container["importSource"] = importSource
         container["needsReview"] = needsReview
+        container["plaidCategory"] = plaidCategory
     }
 }
 

@@ -204,6 +204,15 @@ struct PlaidTransaction: Decodable {
     let merchant_name: String?
     let pending: Bool
     let category: [String]?
+    let personal_finance_category: PlaidPersonalFinanceCategory?
+}
+
+/// Plaid's modern transaction taxonomy. `detailed` is the most specific
+/// label (e.g. `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`,
+/// `TRANSFER_IN_ACCOUNT_TRANSFER`); `primary` is its top-level group.
+struct PlaidPersonalFinanceCategory: Decodable {
+    let primary: String?
+    let detailed: String?
 }
 
 struct PlaidRemovedTransaction: Decodable {

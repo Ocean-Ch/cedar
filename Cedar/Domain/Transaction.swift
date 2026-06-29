@@ -17,6 +17,10 @@ struct Transaction: Equatable, Identifiable {
     var plaidTransactionId: String?
     var importSource: String?
     var needsReview: Bool
+    /// Plaid's `personal_finance_category.detailed` (e.g.
+    /// `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`). `nil` for manual transactions.
+    /// Drives transfer-pair detection in `PlaidSyncEngine`.
+    var plaidCategory: String?
 
     init(
         id: UUID,
@@ -34,7 +38,8 @@ struct Transaction: Equatable, Identifiable {
         isPending: Bool = false,
         plaidTransactionId: String? = nil,
         importSource: String? = nil,
-        needsReview: Bool = false
+        needsReview: Bool = false,
+        plaidCategory: String? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -52,5 +57,6 @@ struct Transaction: Equatable, Identifiable {
         self.plaidTransactionId = plaidTransactionId
         self.importSource = importSource
         self.needsReview = needsReview
+        self.plaidCategory = plaidCategory
     }
 }

@@ -120,6 +120,10 @@ final class PlaidSyncEngine {
                 // against an unexpected infinite loop.
                 if pageCount > 50 { break }
             }
+            // Now that this connection's pages are in the ledger, link the two
+            // legs of any internal transfer (e.g. a credit-card payment) so
+            // they drop out of spending reports.
+            pairTransfers()
             working.lastSyncedAt = Date()
             working.syncStatus = .idle
             working.lastErrorMessage = nil
@@ -196,6 +200,9 @@ final class PlaidSyncEngine {
                 existing.date = derivedDate
                 existing.merchant = derivedMerchant
                 existing.isPending = plaidTxn.pending
+                if let category = plaidTxn.personal_finance_category?.detailed {
+                    existing.plaidCategory = category
+                }
                 try transactions.save(existing)
                 report.modified += 1
             } else {
@@ -235,6 +242,77 @@ final class PlaidSyncEngine {
         return report
     }
 
+    // MARK: - Transfer pairing
+
+    /// Plaid `personal_finance_category.primary` values that denote money
+    /// moving between accounts rather than real spending/income.
+    private static let transferPrimaries = ["TRANSFER_IN", "TRANSFER_OUT", "LOAN_PAYMENTS"]
+
+    /// How far apart (days) the two legs of a transfer may post and still pair.
+    /// Credit-card payments usually clear same-day or within a day or two.
+    private static let transferMatchWindowDays = 5
+
+    private static func isTransferCategory(_ detailed: String?) -> Bool {
+        guard let detailed else { return false }
+        return transferPrimaries.contains { detailed == $0 || detailed.hasPrefix($0 + "_") }
+    }
+
+    /// Links the two legs of internal transfers — e.g. a credit-card payment
+    /// is an outflow on checking plus the matching credit on the card — by
+    /// stamping both with a shared `transferPairId`. Spending reports already
+    /// exclude `transferPairId != nil`, so pairing is all that's needed to
+    /// stop a transfer being double-counted as spending.
+    ///
+    /// Conservative, two-sided matching: a pair requires both Plaid accounts
+    /// to be linked in Cedar (so both legs exist as rows), equal magnitude,
+    /// opposite sign, different Cedar accounts, posting dates within
+    /// `transferMatchWindowDays`, and *both* legs flagged transfer-class by
+    /// Plaid's `personal_finance_category`. Unmatched transfer-class rows are
+    /// left as normal transactions (a payment to an untracked card still
+    /// counts as spending — its purchases were never recorded either).
+    ///
+    /// Idempotent: only unpaired rows are considered, so re-running across
+    /// syncs never disturbs existing pairs or manual transfers.
+    private func pairTransfers() {
+        let candidates = ((try? transactions.fetchAll(filter: TransactionFilter())) ?? [])
+            .filter {
+                $0.importSource == "plaid"
+                    && $0.transferPairId == nil
+                    && Self.isTransferCategory($0.plaidCategory)
+            }
+        guard !candidates.isEmpty else { return }
+
+        // Bucket by absolute amount so matching is near-linear: only legs of
+        // equal magnitude can pair. Plaid amounts are 2dp and opposite legs
+        // share an exact magnitude, so Decimal keys compare cleanly.
+        var byMagnitude: [Decimal: [Transaction]] = [:]
+        for txn in candidates {
+            byMagnitude[abs(txn.amount), default: []].append(txn)
+        }
+
+        let window = TimeInterval(Self.transferMatchWindowDays * 24 * 60 * 60)
+        for (_, group) in byMagnitude {
+            let outflows = group.filter { $0.amount < 0 }.sorted { $0.date < $1.date }
+            let inflows = group.filter { $0.amount > 0 }.sorted { $0.date < $1.date }
+            var usedInflows = Set<UUID>()
+            for out in outflows {
+                guard let match = inflows.first(where: { inflow in
+                    !usedInflows.contains(inflow.id)
+                        && inflow.accountId != out.accountId
+                        && abs(inflow.date.timeIntervalSince(out.date)) <= window
+                }) else { continue }
+                usedInflows.insert(match.id)
+                let pairId = UUID()
+                var outLeg = out
+                var inLeg = match
+                outLeg.transferPairId = pairId
+                inLeg.transferPairId = pairId
+                try? transactions.save(outLeg)
+                try? transactions.save(inLeg)
+            }
+        }
+    }
+
     // MARK: - Mapping helpers
 
     /// Translates a `PlaidTransaction` into a Cedar `Transaction`.
@@ -260,7 +338,8 @@ final class PlaidSyncEngine {
             isPending: plaidTxn.pending,
             plaidTransactionId: plaidTxn.transaction_id,
             importSource: "plaid",
-            needsReview: true
+            needsReview: true,
+            plaidCategory: plaidTxn.personal_finance_category?.detailed
         )
     }
 
