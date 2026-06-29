@@ -15,41 +15,45 @@ Living notes for the Plaid BYOK integration. Shipped items are one-liners
 
 _(The original five "gaps" write-ups were removed — all closed. See `git log`.)_
 
-## Open — to discuss
+## Next — decided, not yet built
 
-### A. Relink / link accounts without re-connecting
+### A. Relink / link accounts via explicit refresh
 
-**Problem.** After Unlinking an account — or when the bank opens a *new* one —
-there's no way to (re)link it short of Disconnecting the whole institution and
-re-Linking (which re-creates accounts unless mapped to existing).
+Decided: **on-demand fetch** (no auto network call on open).
 
-**Feasible without re-auth.** `/accounts/get` returns *all* of an Item's accounts
-from the stored access token, so Cedar can list the institution's accounts and
-offer to link any that aren't currently mapped — **no new Plaid Link flow**.
+- Manage Accounts splits into **Linked** (today's list + Unlink) and
+  **Available** (institution accounts with no current link).
+- A **"Check for new accounts"** button calls `/accounts/get`
+  (`api.getAccounts(accessToken:)`), diffs the result against existing
+  `plaid_account_link` rows, and lists the unlinked ones under Available.
+- Each Available row → **Link** → reuse the mapping flow (create-new default /
+  link-to-existing). Re-linking an account you'd unlinked re-attaches to its
+  existing Cedar account, so history reconnects.
+- New use case `LinkPlaidAccountUseCase` (single Plaid account → one
+  `plaid_account_link`, optionally creating the Cedar account) — or a 1-item
+  call into `SavePlaidAccountMappingUseCase`. Coordinator holds the fetched
+  Available list per connection; clears it on link / unlink / refresh.
 
-**Proposed.** In Manage Accounts, split into:
-- **Linked** — current mappings, each with Unlink (today's list).
-- **Available** — Plaid accounts with no link → "Link" → reuse the mapping flow
-  (create-new / link-to-existing). Re-linking an unlinked account re-attaches to
-  its existing Cedar account, so history reconnects.
+### B. Connect entry point on Accounts (split)
 
-Populate "Available" from `/accounts/get`. **Open Q:** fetch automatically when
-the sheet opens, or behind an explicit "Check for new accounts" button (one
-network call against the user's BYOK quota)?
+Decided: **split** — visible entry on Accounts, plumbing stays in Settings.
 
-### B. Where the bank-sync flow lives
+- **Accounts screen** — "Connect a bank" entry (drives
+  `BankSyncCoordinator.startFirstTimeSetup()` / `startConnectAnother()`), plus a
+  per-account "synced · {institution}" badge resolved via link → connection.
+- **Settings** — unchanged: BYOK credentials, institution rows (Sync / Reconcile
+  / Manage Accounts / Disconnect), sync diagnostics.
 
-**Question (yours).** Today everything sits under Settings → Bank Sync.
-Connecting a bank is really about *accounts*; burying it in Settings hurts
-discovery for a core feature.
+**Prerequisite.** `BankSyncCoordinator` is currently owned by
+`SettingsViewModel`. To let Accounts drive the same flow without a second
+instance, promote it to a **container-owned shared** instance that both
+`SettingsViewModel` and `AccountsViewModel` read. The Link/credentials/mapping
+sheets it presents must then be hostable from the Accounts screen too (or a
+shared host).
 
-**Proposed split.**
-- **Accounts screen** — the visible entry point: "Connect a bank" / "Add linked
-  account", plus a per-account "synced via {institution}" indicator.
-- **Settings** — keep the plumbing: BYOK credentials, institution Disconnect,
-  sync status / diagnostics.
+### Suggested build order
 
-**Rationale.** Matches Mint / Monarch / Copilot — add-account is action-oriented
-and lives with accounts; institution admin stays in settings. Connect logic
-already lives in `BankSyncCoordinator`, which an Accounts entry point can drive
-without duplication.
+1. Promote `BankSyncCoordinator` to a shared container-owned instance (refactor;
+   no behaviour change). 
+2. Accounts: "Connect a bank" entry + per-account "synced · {bank}" badge (B).
+3. Manage Accounts: Linked/Available split + "Check for new accounts" + Link (A).
