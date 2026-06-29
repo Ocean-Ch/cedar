@@ -1,4 +1,4 @@
-.PHONY: reset-db reset-sandbox-db
+.PHONY: reset-db reset-sandbox-db clean-derived
 
 # Removes ~/Library/Application Support/cedar.sqlite (see CedarApp).
 # Quit Cedar before running so the file is not open.
@@ -16,3 +16,14 @@ reset-sandbox-db:
 	      "$(HOME)/Library/Application Support/cedar-sandbox.sqlite-wal" \
 	      "$(HOME)/Library/Application Support/cedar-sandbox.sqlite-shm"
 	@echo "Done. Run the Cedar-Sandbox scheme to create a new empty sandbox database."
+
+# Removes the repo-local build/ directory. Builds belong in the default
+# DerivedData (~/Library/Developer/Xcode/DerivedData/Cedar-<hash>); a stray
+# `xcodebuild -derivedDataPath build/DerivedData` once left a months-old build
+# here that shadowed the real one and reintroduced a pre-rename crash when
+# launched by accident. build/ is gitignored and fully regenerated, so this is
+# safe. Run it if a launched build behaves like stale code.
+clean-derived:
+	@echo "Removing repo-local build/ (stale DerivedData foot-gun)…"
+	rm -rf build
+	@echo "Done. Builds land in ~/Library/Developer/Xcode/DerivedData/Cedar-<hash>."
