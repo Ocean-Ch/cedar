@@ -19,6 +19,7 @@ struct SettingsView: View {
 
     @State private var showResetConfirm = false
     @State private var showRestartNotice = false
+    @State private var expandedConnections: Set<UUID> = []
 
     init(viewModel: SettingsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -96,6 +97,19 @@ struct SettingsView: View {
         } message: {
             Text("Your existing transactions will not be deleted. Future syncs from this institution will stop.")
         }
+        .alert(
+            "Unlink \(viewModel.bankSync.pendingUnlink?.plaidAccountName ?? "account")?",
+            isPresented: bindingForUnlinkAlert()
+        ) {
+            Button("Unlink", role: .destructive) {
+                viewModel.bankSync.confirmUnlink()
+            }
+            Button("Cancel", role: .cancel) {
+                viewModel.bankSync.cancelUnlink()
+            }
+        } message: {
+            Text("Cedar will stop importing this account. Its existing transactions stay as a manual account; the rest of the institution keeps syncing.")
+        }
     }
 
     // MARK: - Phase bindings
@@ -144,6 +158,15 @@ struct SettingsView: View {
             get: { viewModel.bankSync.pendingDisconnect != nil },
             set: { newValue in
                 if !newValue { viewModel.bankSync.cancelDisconnect() }
+            }
+        )
+    }
+
+    private func bindingForUnlinkAlert() -> Binding<Bool> {
+        Binding(
+            get: { viewModel.bankSync.pendingUnlink != nil },
+            set: { newValue in
+                if !newValue { viewModel.bankSync.cancelUnlink() }
             }
         )
     }
@@ -426,6 +449,19 @@ private extension SettingsView {
                 .foregroundStyle(Color.appPrimary)
                 .disabled(isSyncing(connection))
 
+                if let count = viewModel.bankSync.linkedAccountsByConnection[connection.id]?.count, count > 0 {
+                    Button(action: { toggleExpanded(connection.id) }) {
+                        HStack(spacing: AppSpacing.xs) {
+                            Text("Manage Accounts")
+                            Image(systemName: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down")
+                                .imageScale(.small)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appPrimary)
+                }
+
                 Button("Disconnect") {
                     viewModel.bankSync.requestDisconnect(connection)
                 }
@@ -433,6 +469,48 @@ private extension SettingsView {
                 .appLabelStyle()
                 .foregroundStyle(Color.appError)
             }
+
+            if expandedConnections.contains(connection.id),
+               let rows = viewModel.bankSync.linkedAccountsByConnection[connection.id],
+               !rows.isEmpty
+            {
+                linkedAccountsList(rows)
+            }
+        }
+    }
+
+    func linkedAccountsList(_ rows: [BankSyncCoordinator.LinkedAccountRow]) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            ForEach(rows) { row in
+                HStack(spacing: AppSpacing.sm) {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text(row.plaidAccountName)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                        Text("\(row.detail) → \(row.cedarAccountName)")
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                    }
+                    Spacer()
+                    Button("Unlink") {
+                        viewModel.bankSync.requestUnlink(row)
+                    }
+                    .buttonStyle(.plain)
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appError)
+                }
+                .padding(.vertical, AppSpacing.xs)
+            }
+        }
+        .padding(.leading, AppSpacing.md)
+        .padding(.top, AppSpacing.xs)
+    }
+
+    func toggleExpanded(_ id: UUID) {
+        if expandedConnections.contains(id) {
+            expandedConnections.remove(id)
+        } else {
+            expandedConnections.insert(id)
         }
     }
 

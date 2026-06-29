@@ -44,10 +44,24 @@ final class BankSyncCoordinator {
         }
     }
 
+    /// One linked account under a connection, resolved for display in the
+    /// Bank Sync card's "Manage Accounts" list. `id` is the
+    /// `plaid_account_link.id`, which the unlink action operates on.
+    struct LinkedAccountRow: Identifiable, Equatable {
+        let id: UUID
+        let connectionId: UUID
+        let plaidAccountName: String
+        let detail: String          // "•••• 1234 · Checking" style sub-line
+        let cedarAccountName: String
+    }
+
     // MARK: - Public state
 
     var phase: Phase = .idle
     var connections: [PlaidConnection] = []
+    /// Per-connection linked accounts, rebuilt alongside `connections` so the
+    /// "Manage Accounts" list renders without per-row repo calls in the view.
+    var linkedAccountsByConnection: [UUID: [LinkedAccountRow]] = [:]
     var errorMessage: String?
     var hasCredentials: Bool { keychain.hasCredentials }
 
@@ -58,6 +72,9 @@ final class BankSyncCoordinator {
 
     // Disconnect confirmation
     var pendingDisconnect: PlaidConnection?
+
+    // Per-account unlink confirmation
+    var pendingUnlink: LinkedAccountRow?
 
     // SwiftUI fires the sheet's binding-set(false) and FormSheet's own
     // didSave handler in undefined order when the mapping sheet closes
@@ -78,6 +95,7 @@ final class BankSyncCoordinator {
     private let getConnections: GetPlaidConnectionsUseCase
     private let createConnection: CreatePlaidConnectionUseCase
     private let deleteConnection: DeletePlaidConnectionUseCase
+    private let unlinkAccount: UnlinkPlaidAccountUseCase
     private let saveMapping: SavePlaidAccountMappingUseCase
     private let getAccounts: GetAccountsUseCase
     private let syncEngine: PlaidSyncEngine
@@ -97,6 +115,7 @@ final class BankSyncCoordinator {
         self.getConnections = container.getPlaidConnections
         self.createConnection = container.createPlaidConnection
         self.deleteConnection = container.deletePlaidConnection
+        self.unlinkAccount = container.unlinkPlaidAccount
         self.saveMapping = container.savePlaidAccountMapping
         self.getAccounts = container.getAccounts
         self.syncEngine = container.plaidSyncEngine
@@ -108,6 +127,39 @@ final class BankSyncCoordinator {
 
     func refreshConnections() {
         connections = (try? getConnections.execute()) ?? []
+        rebuildLinkedAccounts()
+    }
+
+    /// Resolves each connection's `plaid_account_link` rows into display rows,
+    /// joining the linked Cedar account name. Cheap and synchronous — link
+    /// counts are tiny — so it's fine to recompute on every refresh.
+    private func rebuildLinkedAccounts() {
+        let accountNamesById = Dictionary(
+            ((try? accountsRepo.fetchAll()) ?? []).map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var map: [UUID: [LinkedAccountRow]] = [:]
+        for connection in connections {
+            let links = (try? linksRepo.fetch(connectionId: connection.id)) ?? []
+            map[connection.id] = links
+                .sorted { $0.plaidAccountName.localizedCaseInsensitiveCompare($1.plaidAccountName) == .orderedAscending }
+                .map { link in
+                    LinkedAccountRow(
+                        id: link.id,
+                        connectionId: connection.id,
+                        plaidAccountName: link.plaidAccountName,
+                        detail: Self.linkDetail(for: link),
+                        cedarAccountName: accountNamesById[link.cedarAccountId] ?? "Unlinked account"
+                    )
+                }
+        }
+        linkedAccountsByConnection = map
+    }
+
+    /// Sub-line for a linked account: account subtype, lightly humanized.
+    private static func linkDetail(for link: PlaidAccountLink) -> String {
+        let subtype = link.plaidAccountSubtype.replacingOccurrences(of: "_", with: " ")
+        return subtype.isEmpty ? link.plaidAccountType.capitalized : subtype.capitalized
     }
 
     // MARK: - Flow entry
@@ -528,6 +580,28 @@ final class BankSyncCoordinator {
 
     func cancelDisconnect() {
         pendingDisconnect = nil
+    }
+
+    // MARK: - Per-account unlink
+
+    func requestUnlink(_ row: LinkedAccountRow) {
+        pendingUnlink = row
+    }
+
+    func confirmUnlink() {
+        guard let row = pendingUnlink else { return }
+        pendingUnlink = nil
+        errorMessage = nil
+        do {
+            try unlinkAccount.execute(.init(linkId: row.id))
+        } catch {
+            errorMessage = "Could not unlink account: \(error.localizedDescription)"
+        }
+        refreshConnections()
+    }
+
+    func cancelUnlink() {
+        pendingUnlink = nil
     }
 
     // MARK: - Helpers

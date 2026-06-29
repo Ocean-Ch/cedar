@@ -40,17 +40,22 @@ the rest of the app. No change to `GetNetWorth` (already sums signed balances):
 `Decimal(string: String(d))`. (Keeps full precision for >2dp investment
 balances, unlike the `%.2f` trick used elsewhere.)
 
-## 3. 🟡 No per-account unlink / remap — DEFERRED
+## 3. 🟡 No per-account unlink / remap — DONE (unlink)
 
-Only whole-institution **Disconnect** exists (`DeletePlaidConnectionUseCase`
-drops the connection + all links). A user can't stop syncing one account, remap
-one, or unlink one without nuking the institution and re-Linking (which spawns
-fresh accounts unless they manually "link to existing"). The spec's "Manage"
-sheet was never built.
+Only whole-institution **Disconnect** existed (`DeletePlaidConnectionUseCase`
+drops the connection + all links). A user couldn't stop syncing one account
+without nuking the institution and re-Linking.
 
-**Approach (next):** `UnlinkPlaidAccountUseCase` (delete one
-`plaid_account_link`, with keep/delete-Cedar-account choice) + a per-account
-"Manage" row in the Bank Sync connection card.
+**Shipped.** `UnlinkPlaidAccountUseCase` deletes a single `plaid_account_link`;
+the mapped Cedar account and its already-imported history are preserved and
+become manual (mirrors Disconnect's keep-transactions rule). Surfaced as a
+"Manage Accounts" disclosure on each Bank Sync connection card — expands to a
+list of linked accounts (Plaid name → Cedar account) each with an **Unlink**
+button + confirmation alert.
+
+**Still deferred:** *remap* (point a link at a different Cedar account). Skipped
+because already-imported transactions stay on the old account, which would
+confuse more than it helps; unlink + re-Link-to-existing covers the need.
 
 ## 4. 🟡 Inter-account transfers double-count spending — DEFERRED
 

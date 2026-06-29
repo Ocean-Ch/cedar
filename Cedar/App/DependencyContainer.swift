@@ -134,6 +134,7 @@ class DependencyContainer {
         accounts: accountRepo,
         links: plaidAccountLinkRepo
     )
+    lazy var unlinkPlaidAccount = UnlinkPlaidAccountUseCase(links: plaidAccountLinkRepo)
 
     // MARK: - Report Use Cases
 
