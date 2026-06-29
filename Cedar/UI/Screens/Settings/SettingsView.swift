@@ -433,42 +433,34 @@ private extension SettingsView {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
             HStack(spacing: AppSpacing.sm) {
-                Button("Sync Now") {
+                PillButton(icon: nil, label: "Sync Now", style: .secondary) {
                     viewModel.bankSync.syncNow(connection: connection)
                 }
-                .buttonStyle(.plain)
-                .appLabelStyle()
-                .foregroundStyle(Color.appPrimary)
                 .disabled(isSyncing(connection))
 
-                Button("Reconcile Balances") {
+                PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
                     viewModel.bankSync.reconcileBalances(connection: connection)
                 }
-                .buttonStyle(.plain)
-                .appLabelStyle()
-                .foregroundStyle(Color.appPrimary)
                 .disabled(isSyncing(connection))
 
                 if let count = viewModel.bankSync.linkedAccountsByConnection[connection.id]?.count, count > 0 {
-                    Button(action: { toggleExpanded(connection.id) }) {
-                        HStack(spacing: AppSpacing.xs) {
-                            Text("Manage Accounts")
-                            Image(systemName: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down")
-                                .imageScale(.small)
-                        }
+                    PillButton(
+                        icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
+                        label: "Manage Accounts",
+                        style: .secondary
+                    ) {
+                        toggleExpanded(connection.id)
                     }
-                    .buttonStyle(.plain)
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appPrimary)
                 }
 
-                Button("Disconnect") {
+                // Destructive action sits apart from the safe ones.
+                Spacer(minLength: AppSpacing.md)
+
+                PillButton(icon: nil, label: "Disconnect", style: .destructive) {
                     viewModel.bankSync.requestDisconnect(connection)
                 }
-                .buttonStyle(.plain)
-                .appLabelStyle()
-                .foregroundStyle(Color.appError)
             }
+            .padding(.top, AppSpacing.xs)
 
             if expandedConnections.contains(connection.id),
                let rows = viewModel.bankSync.linkedAccountsByConnection[connection.id],
@@ -480,9 +472,9 @@ private extension SettingsView {
     }
 
     func linkedAccountsList(_ rows: [BankSyncCoordinator.LinkedAccountRow]) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+        VStack(spacing: 0) {
             ForEach(rows) { row in
-                HStack(spacing: AppSpacing.sm) {
+                HStack(spacing: AppSpacing.md) {
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text(row.plaidAccountName)
                             .font(.appBody)
@@ -491,15 +483,17 @@ private extension SettingsView {
                             .appLabelStyle()
                             .foregroundStyle(Color.appOnSurfaceVariant)
                     }
-                    Spacer()
-                    Button("Unlink") {
+                    Spacer(minLength: AppSpacing.md)
+                    PillButton(icon: nil, label: "Unlink", style: .destructive) {
                         viewModel.bankSync.requestUnlink(row)
                     }
-                    .buttonStyle(.plain)
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appError)
+                    .fixedSize()
                 }
-                .padding(.vertical, AppSpacing.xs)
+                .padding(.vertical, AppSpacing.sm)
+
+                if row.id != rows.last?.id {
+                    Divider().overlay(Color.appOutlineVariant.opacity(0.25))
+                }
             }
         }
         .padding(.leading, AppSpacing.md)
