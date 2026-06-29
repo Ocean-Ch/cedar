@@ -12,48 +12,27 @@ Living notes for the Plaid BYOK integration. Shipped items are one-liners
 - **Two-sided transfer pairing** — both legs share a `transferPairId` → leave spending. ✓ unit-tested (sandbox emits one-sided only)
 - Bank Sync **action pills** + cleaner Manage Accounts list (dividers, anchored Unlink). ✓
 - Debug read-only localhost API for agent verification (see `AGENTS.md`).
+- **Shared bank-sync flow host** — `BankSyncCoordinator` is container-owned;
+  its credentials/Link/mapping sheets + disconnect/unlink alerts live in a
+  reusable `.bankSyncFlow` modifier so Settings *and* Accounts drive the same
+  instance.
+- **Connect entry on Accounts (split)** — "Connect Bank" pill in the ledger
+  controls + a "Connect your bank" onboarding card (until the first
+  institution links), plus a per-account **"synced · {institution}" badge**
+  that taps open a popover to unlink inline. Settings' Bank Sync card is
+  unchanged. ✓ verified live (badges on 11 linked accounts; unlinked card has none)
+- **Relink via Manage Accounts** — Linked/Available split; "Check for new
+  accounts" calls `api.getAccounts`, diffs against `plaid_account_link`, lists
+  the unmapped ones; each → Link reuses the mapping sheet (one row,
+  `deletesConnectionOnCancel: false`). Link-to-existing reconnects history.
+  ✓ verified live (relinked Plaid Credit Card → existing account kept its 18 txns, balance −410)
 
 _(The original five "gaps" write-ups were removed — all closed. See `git log`.)_
 
-## Next — decided, not yet built
+## Next — nothing queued
 
-### A. Relink / link accounts via explicit refresh
-
-Decided: **on-demand fetch** (no auto network call on open).
-
-- Manage Accounts splits into **Linked** (today's list + Unlink) and
-  **Available** (institution accounts with no current link).
-- A **"Check for new accounts"** button calls `/accounts/get`
-  (`api.getAccounts(accessToken:)`), diffs the result against existing
-  `plaid_account_link` rows, and lists the unlinked ones under Available.
-- Each Available row → **Link** → reuse the mapping flow (create-new default /
-  link-to-existing). Re-linking an account you'd unlinked re-attaches to its
-  existing Cedar account, so history reconnects.
-- New use case `LinkPlaidAccountUseCase` (single Plaid account → one
-  `plaid_account_link`, optionally creating the Cedar account) — or a 1-item
-  call into `SavePlaidAccountMappingUseCase`. Coordinator holds the fetched
-  Available list per connection; clears it on link / unlink / refresh.
-
-### B. Connect entry point on Accounts (split)
-
-Decided: **split** — visible entry on Accounts, plumbing stays in Settings.
-
-- **Accounts screen** — "Connect a bank" entry (drives
-  `BankSyncCoordinator.startFirstTimeSetup()` / `startConnectAnother()`), plus a
-  per-account "synced · {institution}" badge resolved via link → connection.
-- **Settings** — unchanged: BYOK credentials, institution rows (Sync / Reconcile
-  / Manage Accounts / Disconnect), sync diagnostics.
-
-**Prerequisite.** `BankSyncCoordinator` is currently owned by
-`SettingsViewModel`. To let Accounts drive the same flow without a second
-instance, promote it to a **container-owned shared** instance that both
-`SettingsViewModel` and `AccountsViewModel` read. The Link/credentials/mapping
-sheets it presents must then be hostable from the Accounts screen too (or a
-shared host).
-
-### Suggested build order
-
-1. Promote `BankSyncCoordinator` to a shared container-owned instance (refactor;
-   no behaviour change). 
-2. Accounts: "Connect a bank" entry + per-account "synced · {bank}" badge (B).
-3. Manage Accounts: Linked/Available split + "Check for new accounts" + Link (A).
+The Accounts/Settings split and on-demand relink are shipped. Open ideas if
+they come up later: surface a "link this account" affordance for *manual*
+(never-linked) accounts directly on the Accounts cards, and clear a
+connection's Available cache on disconnect (currently harmless — the UI only
+renders Available for live connections).
