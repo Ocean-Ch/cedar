@@ -89,7 +89,7 @@ final class DashboardViewModel {
     private let topCategoriesLimit = 5
 
     var netWorthFormatted: String {
-        let value = NSDecimalNumber(decimal: abs(netWorth)).doubleValue
+        let value = NSDecimalNumber(decimal: netWorth).doubleValue
         return value.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
