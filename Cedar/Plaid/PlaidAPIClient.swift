@@ -41,13 +41,37 @@ struct PlaidAPIClient {
             "language": "en",
             "user": ["client_user_id": clientUserID],
             "products": ["transactions"],
-            // Required for bank OAuth flows (e.g. Chase). After the bank
-            // authenticates the user it redirects here; the WebView intercepts
-            // that navigation and reinitialises Link with receivedRedirectUri.
-            // Must be whitelisted in the Plaid dashboard — see PlaidOAuth.
+            // Hosted Link: Plaid hosts the whole flow in the user's browser.
+            // The response carries a hosted_link_url we open in Safari. This
+            // replaces the deprecated webview integration, which OAuth banks
+            // (Chase) can no longer complete.
+            "hosted_link": [String: String](),
+            // Still required so OAuth banks (e.g. Chase) can redirect back.
+            // Must be whitelisted in the Plaid dashboard — see PlaidOAuth and
+            // the in-app setup guide.
             "redirect_uri": PlaidOAuth.redirectURI,
         ]
         return try await post("/link/token/create", body: body)
+    }
+
+    /// Polls the result of a Hosted Link session. Returns a non-nil
+    /// `publicToken` once the user has finished connecting in the browser;
+    /// nil while the session is still in progress. Results stay available for
+    /// six hours after completion.
+    func getLinkTokenResult(linkToken: String) async throws -> HostedLinkResult {
+        let creds = try credentials()
+        let body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "link_token": linkToken,
+        ]
+        let response: GetLinkTokenResponse = try await post("/link/token/get", body: body)
+        let item = response.results?.item_add_results?.first
+        return HostedLinkResult(
+            publicToken: item?.public_token,
+            institutionId: item?.institution_id,
+            institutionName: item?.institution_name
+        )
     }
 
     func exchangePublicToken(_ publicToken: String) async throws -> ExchangePublicTokenResponse {
@@ -174,6 +198,32 @@ struct PlaidAPIClient {
 struct CreateLinkTokenResponse: Decodable {
     let link_token: String
     let expiration: String?
+    /// Present when the token was created with `hosted_link`. The URL the user
+    /// opens in their browser to run the Plaid-hosted Link flow.
+    let hosted_link_url: String?
+}
+
+/// Flattened result of polling `/link/token/get` for a Hosted Link session.
+struct HostedLinkResult {
+    let publicToken: String?
+    let institutionId: String?
+    let institutionName: String?
+}
+
+struct GetLinkTokenResponse: Decodable {
+    let results: LinkTokenResults?
+}
+
+struct LinkTokenResults: Decodable {
+    /// One entry per Item added in the session (Multi-Item Link yields more
+    /// than one; Cedar adds a single Item per session and reads the first).
+    let item_add_results: [ItemAddResult]?
+}
+
+struct ItemAddResult: Decodable {
+    let public_token: String?
+    let institution_id: String?
+    let institution_name: String?
 }
 
 struct ExchangePublicTokenResponse: Decodable {
@@ -304,6 +354,18 @@ enum PlaidAPIError: Error, LocalizedError {
 
     var isRateLimited: Bool {
         if case .api(let status, _, _, _) = self { return status == 429 }
+        return false
+    }
+
+    /// True when a request was rejected because the OAuth redirect URI isn't
+    /// whitelisted in the Plaid dashboard. With Hosted Link this surfaces at
+    /// /link/token/create. Plaid's exact code varies, so also match the
+    /// message as a fallback. Drives the in-app OAuth setup guide.
+    var isInvalidRedirectURI: Bool {
+        if case .api(_, let code, _, let message) = self {
+            return code == "INVALID_REDIRECT_URI"
+                || message.range(of: "redirect", options: .caseInsensitive) != nil
+        }
         return false
     }
 }

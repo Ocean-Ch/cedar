@@ -24,13 +24,7 @@ struct BankSyncFlowModifier: ViewModifier {
                 PlaidCredentialsSheet(coordinator: coordinator)
             }
             .sheet(isPresented: linkBinding) {
-                if case .presentingLink(let token) = coordinator.phase {
-                    PlaidLinkSheet(
-                        linkToken: token,
-                        onSuccess: { coordinator.handleLinkSuccess($0) },
-                        onExit: { coordinator.handleLinkExit($0) }
-                    )
-                }
+                HostedLinkWaitingSheet(coordinator: coordinator)
             }
             .sheet(isPresented: mappingBinding) {
                 if case .mappingAccounts(let payload) = coordinator.phase {
@@ -76,12 +70,12 @@ struct BankSyncFlowModifier: ViewModifier {
     private var linkBinding: Binding<Bool> {
         Binding(
             get: {
-                if case .presentingLink = coordinator.phase { return true }
+                if case .awaitingHostedCompletion = coordinator.phase { return true }
                 return false
             },
             set: { newValue in
-                if !newValue, case .presentingLink = coordinator.phase {
-                    coordinator.cancelLink()
+                if !newValue, case .awaitingHostedCompletion = coordinator.phase {
+                    coordinator.cancelHostedLink()
                 }
             }
         )

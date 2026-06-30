@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // MARK: - BankSyncCoordinator
 // Drives the Settings → Bank Sync user flow as a small state machine. The
@@ -12,8 +13,11 @@ import SwiftUI
 //   • Connect another     — "Connect Another"     → Link → mapping
 //   • Reauth / fix item   — Settings "Fix" button → update-mode Link → mapping (no-op)
 //
-// All three converge on the same `presentLink` step; only the credentials
-// step is gated on whether the user has saved Plaid keys.
+// All three converge on the same Link step; only the credentials step is
+// gated on whether the user has saved Plaid keys. Link itself runs through
+// Hosted Link: Cedar opens the Plaid-hosted flow in the user's browser and
+// polls /link/token/get for the result (the webview integration is
+// deprecated and OAuth banks can no longer complete inside one).
 
 @Observable
 @MainActor
@@ -25,7 +29,7 @@ final class BankSyncCoordinator {
         case idle
         case enteringCredentials                    // showing credentials sheet
         case requestingLinkToken                    // hitting /link/token/create
-        case presentingLink(linkToken: String)      // showing PlaidLinkWebView
+        case awaitingHostedCompletion(linkToken: String)  // browser open, polling /link/token/get
         case exchangingPublicToken                  // hitting /item/public_token/exchange
         case fetchingAccounts(connectionId: UUID)   // hitting /accounts/get
         case mappingAccounts(MappingPayload)        // showing PlaidAccountMappingView
@@ -105,6 +109,9 @@ final class BankSyncCoordinator {
     /// opened from the error state or proactively from the empty state without
     /// disturbing an in-flight connect flow.
     var isShowingOAuthSetup = false
+    /// True while a /link/token/get poll is in flight, so the waiting sheet can
+    /// show a spinner on "Check Now".
+    var isCheckingHostedCompletion = false
     var hasCredentials: Bool { keychain.hasCredentials }
 
     // Credentials sheet bindings
@@ -304,7 +311,16 @@ final class BankSyncCoordinator {
             do {
                 let response = try await api.createLinkToken(clientUserID: userID)
                 await MainActor.run {
-                    self.phase = .presentingLink(linkToken: response.link_token)
+                    guard let urlString = response.hosted_link_url,
+                          let url = URL(string: urlString) else {
+                        self.errorMessage = "Plaid did not return a hosted Link URL."
+                        self.phase = .idle
+                        return
+                    }
+                    // Hand off to the user's browser; the waiting sheet polls
+                    // /link/token/get for the result when they return.
+                    NSWorkspace.shared.open(url)
+                    self.phase = .awaitingHostedCompletion(linkToken: response.link_token)
                 }
             } catch let apiErr as PlaidAPIError {
                 await MainActor.run {
@@ -313,9 +329,17 @@ final class BankSyncCoordinator {
                     // mode, drop back to the credentials sheet pre-filled
                     // so the user can fix the keys without re-typing.
                     let isCredFail = apiErr.isInvalidCredentials
-                    self.errorMessage = isCredFail
-                        ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
-                        : (apiErr.errorDescription ?? "Could not start Plaid Link.")
+                    // An unregistered redirect URI is rejected here, at token
+                    // creation. Flag it so the error surface offers the OAuth
+                    // setup guide rather than a raw Plaid message.
+                    self.errorIsRedirectURI = apiErr.isInvalidRedirectURI
+                    if self.errorIsRedirectURI {
+                        self.errorMessage = "Add the OAuth redirect URI to your Plaid dashboard before connecting OAuth banks like Chase."
+                    } else {
+                        self.errorMessage = isCredFail
+                            ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
+                            : (apiErr.errorDescription ?? "Could not start Plaid Link.")
+                    }
                     if isCredFail {
                         // Don't pre-fill the inputs — reading from
                         // Keychain would re-prompt ACL. The placeholder
@@ -337,17 +361,44 @@ final class BankSyncCoordinator {
         }
     }
 
-    func cancelLink() {
+    func cancelHostedLink() {
         phase = .idle
+        isCheckingHostedCompletion = false
     }
 
-    /// Called by `PlaidLinkWebView`'s success bridge.
-    func handleLinkSuccess(_ result: PlaidLinkResult) {
+    /// Polls the Hosted Link session for a result. Called when the waiting
+    /// sheet appears, when Cedar regains focus (the user returning from the
+    /// browser), on a periodic tick, and from the manual "Check Now" button.
+    /// A no-op unless we're actually waiting; silent on transient errors so a
+    /// blip doesn't kick the user out of the flow.
+    func pollHostedCompletion() {
+        guard case .awaitingHostedCompletion(let linkToken) = phase else { return }
+        guard !isCheckingHostedCompletion else { return }
+        isCheckingHostedCompletion = true
+        Task { [weak self] in
+            guard let self else { return }
+            let result = try? await api.getLinkTokenResult(linkToken: linkToken)
+            await MainActor.run {
+                self.isCheckingHostedCompletion = false
+                // Guard again — the user may have cancelled mid-poll.
+                guard case .awaitingHostedCompletion = self.phase else { return }
+                guard let result, let publicToken = result.publicToken else { return }
+                self.handleLinkSuccess(
+                    publicToken: publicToken,
+                    institutionId: result.institutionId,
+                    institutionName: result.institutionName
+                )
+            }
+        }
+    }
+
+    /// Called once a Hosted Link session yields a public token.
+    func handleLinkSuccess(publicToken: String, institutionId: String?, institutionName: String?) {
         phase = .exchangingPublicToken
         Task { [weak self] in
             guard let self else { return }
             do {
-                let exchange = try await api.exchangePublicToken(result.publicToken)
+                let exchange = try await api.exchangePublicToken(publicToken)
                 // Persist access token in Keychain, then create the
                 // plaid_connection row so the rest of the app can see it.
                 let connectionId = UUID()
@@ -357,8 +408,8 @@ final class BankSyncCoordinator {
                 let connection = try createConnection.execute(
                     .init(
                         id: connectionId,
-                        institutionId: result.institutionId ?? exchange.item_id,
-                        institutionName: result.institutionName ?? "Bank",
+                        institutionId: institutionId ?? exchange.item_id,
+                        institutionName: institutionName ?? "Bank",
                         keychainTag: tag
                     )
                 )
@@ -373,7 +424,7 @@ final class BankSyncCoordinator {
                     self.phase = .mappingAccounts(
                         MappingPayload(
                             connectionId: connection.id,
-                            institutionName: result.institutionName ?? "Bank",
+                            institutionName: institutionName ?? "Bank",
                             plaidAccounts: accountsResponse.accounts
                         )
                     )
@@ -392,19 +443,6 @@ final class BankSyncCoordinator {
                 }
             }
         }
-    }
-
-    func handleLinkExit(_ info: PlaidLinkExitInfo) {
-        if info.didError {
-            if info.errorCode == "INVALID_REDIRECT_URI" {
-                errorMessage = "Chase and other OAuth banks need a one-time redirect URI added to your Plaid dashboard before they can connect."
-                errorIsRedirectURI = true
-            } else {
-                errorMessage = info.errorMessage ?? "Plaid Link exited with an error."
-                errorIsRedirectURI = false
-            }
-        }
-        phase = .idle
     }
 
     /// Opens the standalone OAuth setup guide (copyable redirect URI + steps).
