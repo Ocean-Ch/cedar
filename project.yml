@@ -54,6 +54,10 @@ schemes:
         Cedar: all
     run:
       config: Debug
+      environmentVariables:
+        - variable: CEDAR_DEBUG_API
+          value: "1"
+          isEnabled: true
     test:
       config: Debug
       targets:
