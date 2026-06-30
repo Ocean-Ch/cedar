@@ -26,13 +26,29 @@ Living notes for the Plaid BYOK integration. Shipped items are one-liners
   the unmapped ones; each → Link reuses the mapping sheet (one row,
   `deletesConnectionOnCancel: false`). Link-to-existing reconnects history.
   ✓ verified live (relinked Plaid Credit Card → existing account kept its 18 txns, balance −410)
+- **Recover a previous connection** — when a `plaid_connection` row is lost but
+  its Keychain access token (the Plaid Item / slot) survives, Settings → Bank
+  Sync offers Restore (rebuild the row on the existing token, auto-link by name
+  to existing accounts, sync + reconcile — no new Link, no new slot) and Forget
+  (best-effort `/item/remove`, then drop the token). Access tokens are now
+  **env-namespaced** (`…<id>` prod / `…<id>.sandbox`) so detection never mixes
+  environments, and `make reset-sandbox-db` purges sandbox tokens (the main
+  source of orphan accumulation). ✓ verified live (sandbox: rebuilt connection
+  + 12 links by name, 48 txns preserved via sync dedup, no new slot)
 
 _(The original five "gaps" write-ups were removed — all closed. See `git log`.)_
 
-## Next — nothing queued
+## Next — open items
 
-The Accounts/Settings split and on-demand relink are shipped. Open ideas if
-they come up later: surface a "link this account" affordance for *manual*
-(never-linked) accounts directly on the Accounts cards, and clear a
-connection's Available cache on disconnect (currently harmless — the UI only
-renders Available for live connections).
+- **Root-cause connection loss (deferred).** A production TD connection was
+  found with its `plaid_connection` row, links, and transactions gone but the
+  4 accounts surviving — and its access token absent from the Keychain too, so
+  Recover can't help (it needs the token). Most likely an old **Disconnect**
+  (deletes token + connection, keeps accounts; TD had no synced txns to keep).
+  Recover protects against *DB-row* loss only; if the token is also lost, a
+  fresh Link is required. Worth confirming nothing silently nukes tokens.
+
+Smaller ideas: a "link this account" affordance for *manual* (never-linked)
+accounts on the Accounts cards; clear a connection's Available cache on
+disconnect (currently harmless — the UI only renders Available for live
+connections).
