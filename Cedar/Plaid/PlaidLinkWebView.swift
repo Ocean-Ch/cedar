@@ -1,49 +1,44 @@
 import SwiftUI
 import WebKit
 
-/// SwiftUI wrapper around a `WKWebView` hosting Plaid Link. Loads
-/// `PlaidLink.html` from the bundle with the JS placeholder substituted at
-/// load time so the short-lived link token never lives on disk.
+/// SwiftUI wrapper around a `WKWebView` hosting Plaid Link using Plaid's
+/// **official webview integration** (not the JS web SDK).
 ///
-/// Plaid Link calls back into the app through two WebKit message handlers,
-/// `plaidSuccess` and `plaidExit`. Both deliver their payload to the
-/// supplied closures on the main actor.
+/// We load Plaid's hosted `link.html` directly with `isWebview=true` so Link
+/// drives OAuth banks (Chase, …) through the *same-window redirect* flow
+/// instead of a popup the embedded SDK can't complete. Link talks back to the
+/// app via `plaidlink://` URL redirects — `connected`, `exit`, `event` — which
+/// the navigation delegate intercepts and cancels. OAuth banks bounce the user
+/// to the bank and back to the registered redirect URI; that return navigation
+/// is intercepted and the page reloaded with `receivedRedirectUri` so Link can
+/// resume and finish.
 ///
-/// OAuth banks (e.g. Chase) redirect to the configured `redirect_uri` after
-/// authenticating. The `WKNavigationDelegate` intercepts that navigation,
-/// cancels it, and reloads PlaidLink.html with `receivedRedirectUri` so Plaid
-/// Link can complete the handoff without leaving the WebView.
+/// See https://plaid.com/docs/link/webview/ and the OAuth guide.
 struct PlaidLinkWebView: NSViewRepresentable {
 
     let linkToken: String
     let onSuccess: (PlaidLinkResult) -> Void
     let onExit: (PlaidLinkExitInfo) -> Void
 
-    private static let oauthRedirectBase = PlaidOAuth.redirectURI
-
     func makeCoordinator() -> Coordinator {
         Coordinator(linkToken: linkToken, onSuccess: onSuccess, onExit: onExit)
     }
 
     func makeNSView(context: Context) -> WKWebView {
-        let userContentController = WKUserContentController()
-        userContentController.add(context.coordinator, name: "plaidSuccess")
-        userContentController.add(context.coordinator, name: "plaidExit")
-
         let configuration = WKWebViewConfiguration()
-        configuration.userContentController = userContentController
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
         // Chase (and some other banks) reject the bare WKWebView UA because it
-        // lacks "Version/x.x Safari/…". Spoofing a standard Safari UA passes
-        // their system-requirements check and lets sign-in proceed.
+        // lacks "Version/x.x Safari/…". A standard Safari UA passes their
+        // system-requirements check; the redirect (vs popup) OAuth flow is
+        // forced by isWebview=true on the URL, independent of the UA.
         webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         webView.allowsBackForwardNavigationGestures = false
 
-        context.coordinator.load(into: webView)
+        webView.load(URLRequest(url: context.coordinator.initializationURL()))
         return webView
     }
 
@@ -54,7 +49,7 @@ struct PlaidLinkWebView: NSViewRepresentable {
 
     // MARK: - Coordinator
 
-    final class Coordinator: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         private let linkToken: String
         let onSuccess: (PlaidLinkResult) -> Void
         let onExit: (PlaidLinkExitInfo) -> Void
@@ -69,75 +64,107 @@ struct PlaidLinkWebView: NSViewRepresentable {
             self.onExit = onExit
         }
 
-        func load(into webView: WKWebView, receivedRedirectUri: String = "") {
-            guard let url = Bundle.main.url(forResource: "PlaidLink", withExtension: "html"),
-                  let template = try? String(contentsOf: url, encoding: .utf8)
-            else { return }
-            let safeToken = linkToken.replacingOccurrences(of: "\"", with: "")
-            let html = template
-                .replacingOccurrences(of: "__PLAID_LINK_TOKEN__", with: safeToken)
-                .replacingOccurrences(of: "__RECEIVED_REDIRECT_URI__", with: receivedRedirectUri)
-            // baseURL https://cdn.plaid.com so the CDN script is treated as
-            // same-origin enough for the inline script to talk to it.
-            webView.loadHTMLString(html, baseURL: URL(string: "https://cdn.plaid.com"))
-        }
-
-        func userContentController(
-            _ userContentController: WKUserContentController,
-            didReceive message: WKScriptMessage
-        ) {
-            guard let dict = message.body as? [String: Any] else { return }
-            switch message.name {
-            case "plaidSuccess":
-                let publicToken = dict["public_token"] as? String ?? ""
-                let inst = dict["institution"] as? [String: Any]
-                let institutionID = inst?["institution_id"] as? String
-                let institutionName = inst?["name"] as? String
-                let plaidAccounts = (dict["accounts"] as? [[String: Any]]) ?? []
-                let accountIDs = plaidAccounts.compactMap { $0["id"] as? String }
-                let result = PlaidLinkResult(
-                    publicToken: publicToken,
-                    institutionId: institutionID,
-                    institutionName: institutionName,
-                    accountIds: accountIDs
-                )
-                Task { @MainActor in self.onSuccess(result) }
-            case "plaidExit":
-                let errDict = dict["error"] as? [String: Any]
-                let info = PlaidLinkExitInfo(
-                    errorCode: errDict?["error_code"] as? String,
-                    errorMessage: errDict?["display_message"] as? String
-                        ?? errDict?["error_message"] as? String
-                )
-                Task { @MainActor in self.onExit(info) }
-            default:
-                break
+        /// Plaid's hosted Link page. `isWebview`/`isMobile` put Link in the
+        /// webview redirect mode; `receivedRedirectUri` is appended only when
+        /// resuming after an OAuth bounce. URLComponents percent-encodes the
+        /// redirect value, which Plaid requires.
+        func initializationURL(receivedRedirectUri: String? = nil) -> URL {
+            var components = URLComponents()
+            components.scheme = "https"
+            components.host = "cdn.plaid.com"
+            components.path = "/link/v2/stable/link.html"
+            var items = [
+                URLQueryItem(name: "token", value: linkToken),
+                URLQueryItem(name: "isWebview", value: "true"),
+                URLQueryItem(name: "isMobile", value: "true"),
+            ]
+            if let receivedRedirectUri {
+                items.append(URLQueryItem(name: "receivedRedirectUri", value: receivedRedirectUri))
             }
+            components.queryItems = items
+            return components.url!
         }
 
-        // Intercept the OAuth return redirect. Chase (and other OAuth banks)
-        // redirect back to https://cdn.plaid.com/link/v2/stable/link.html with
-        // an oauth_state_id query param. We cancel that navigation and reload
-        // PlaidLink.html with receivedRedirectUri so Plaid Link can finish.
+        // MARK: Navigation interception
+
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
             decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
         ) {
-            guard let url = navigationAction.request.url,
-                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  url.absoluteString.hasPrefix(PlaidLinkWebView.oauthRedirectBase),
-                  components.queryItems?.contains(where: { $0.name == "oauth_state_id" }) == true
-            else {
+            guard let url = navigationAction.request.url else {
                 decisionHandler(.allow)
                 return
             }
-            decisionHandler(.cancel)
-            load(into: webView, receivedRedirectUri: url.absoluteString)
+
+            // Link → app messages arrive as plaidlink:// redirects.
+            if url.scheme == "plaidlink" {
+                handlePlaidLinkMessage(url)
+                decisionHandler(.cancel)
+                return
+            }
+
+            // OAuth return: the bank redirects to our registered redirect URI
+            // with an oauth_state_id. Reload Link with receivedRedirectUri so it
+            // resumes the session and completes.
+            if isOAuthReturn(url) {
+                decisionHandler(.cancel)
+                webView.load(URLRequest(url: initializationURL(receivedRedirectUri: url.absoluteString)))
+                return
+            }
+
+            // Everything else — the hosted Link page and the bank's own OAuth
+            // pages — must navigate in this same web view.
+            decisionHandler(.allow)
         }
 
-        // Plaid sometimes opens auxiliary windows for OAuth; route them into
-        // the same web view so the user sees the full flow.
+        /// True only for the bank's post-auth redirect back to our registered
+        /// URI. The initial/resume loads of link.html share that host+path but
+        /// never carry a top-level oauth_state_id, so they're left alone.
+        private func isOAuthReturn(_ url: URL) -> Bool {
+            guard url.absoluteString.hasPrefix(PlaidOAuth.redirectURI),
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            else { return false }
+            return components.queryItems?.contains(where: { $0.name == "oauth_state_id" }) == true
+        }
+
+        /// plaidlink://connected | exit | event — the host is the action and
+        /// the query carries the payload.
+        private func handlePlaidLinkMessage(_ url: URL) {
+            let params = queryItems(of: url)
+            switch url.host {
+            case "connected":
+                let result = PlaidLinkResult(
+                    publicToken: params["public_token"] ?? "",
+                    // Older hosted builds key the id as institution_type.
+                    institutionId: params["institution_id"] ?? params["institution_type"],
+                    institutionName: params["institution_name"],
+                    // Accounts are re-fetched from /accounts/get downstream, so
+                    // the redirect payload doesn't need to carry them.
+                    accountIds: []
+                )
+                Task { @MainActor in self.onSuccess(result) }
+            case "exit":
+                let info = PlaidLinkExitInfo(
+                    errorCode: params["error_code"],
+                    errorMessage: params["error_message"]
+                )
+                Task { @MainActor in self.onExit(info) }
+            default:
+                break   // "event" and anything else: telemetry only.
+            }
+        }
+
+        private func queryItems(of url: URL) -> [String: String] {
+            guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            else { return [:] }
+            return items.reduce(into: [:]) { dict, item in
+                if let value = item.value { dict[item.name] = value }
+            }
+        }
+
+        // Plaid's webview flow shouldn't open popups, but guard anyway: route
+        // any auxiliary-window request into this web view so nothing is lost.
         func webView(
             _ webView: WKWebView,
             createWebViewWith configuration: WKWebViewConfiguration,
