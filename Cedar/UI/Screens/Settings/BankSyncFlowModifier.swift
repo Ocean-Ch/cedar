@@ -37,6 +37,9 @@ struct BankSyncFlowModifier: ViewModifier {
                     PlaidAccountMappingHost(coordinator: coordinator, payload: payload)
                 }
             }
+            .sheet(isPresented: oauthSetupBinding) {
+                PlaidOAuthSetupSheet()
+            }
             .alert(
                 "Disconnect \(coordinator.pendingDisconnect?.institutionName ?? "")?",
                 isPresented: disconnectBinding
@@ -95,6 +98,13 @@ struct BankSyncFlowModifier: ViewModifier {
                     coordinator.handleMappingCancelled()
                 }
             }
+        )
+    }
+
+    private var oauthSetupBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.isShowingOAuthSetup },
+            set: { newValue in if !newValue { coordinator.dismissOAuthSetup() } }
         )
     }
 

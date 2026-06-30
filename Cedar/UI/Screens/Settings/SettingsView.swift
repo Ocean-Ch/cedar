@@ -245,6 +245,8 @@ private extension SettingsView {
                     .padding(.top, AppSpacing.sm)
                 }
 
+                oauthSetupHint
+
                 if !viewModel.bankSync.orphanedTokenTags.isEmpty {
                     recoverableConnectionsSection
                 }
@@ -253,17 +255,45 @@ private extension SettingsView {
                    !error.isEmpty,
                    viewModel.bankSync.phase == .idle
                 {
-                    HStack(spacing: AppSpacing.xs) {
+                    HStack(alignment: .top, spacing: AppSpacing.xs) {
                         Image(systemName: "exclamationmark.circle.fill")
                             .imageScale(.small)
                             .foregroundStyle(Color.appError)
-                        Text(error)
-                            .font(.appBody)
-                            .foregroundStyle(Color.appError)
+                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                            Text(error)
+                                .font(.appBody)
+                                .foregroundStyle(Color.appError)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if viewModel.bankSync.errorIsRedirectURI {
+                                PillButton(
+                                    icon: "wrench.and.screwdriver",
+                                    label: "How to Fix This",
+                                    style: .secondary,
+                                    action: { viewModel.bankSync.showOAuthSetup() }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// Quiet, always-present pointer to the OAuth setup guide so users connecting
+    /// Chase (or any browser-login bank) find the one-time redirect-URI step
+    /// before it surfaces as a connect error.
+    var oauthSetupHint: some View {
+        Button(action: { viewModel.bankSync.showOAuthSetup() }) {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: "info.circle")
+                    .imageScale(.small)
+                Text("Connecting Chase or another OAuth bank? See setup")
+                    .font(.appBody)
+            }
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     var bankSyncEmptyState: some View {
