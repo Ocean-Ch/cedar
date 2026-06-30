@@ -41,6 +41,11 @@ struct PlaidAPIClient {
             "language": "en",
             "user": ["client_user_id": clientUserID],
             "products": ["transactions"],
+            // Required for bank OAuth flows (e.g. Chase). After the bank
+            // authenticates the user it redirects here; the WebView intercepts
+            // that navigation and reinitialises Link with receivedRedirectUri.
+            // Must be whitelisted in the Plaid dashboard — see PlaidOAuth.
+            "redirect_uri": PlaidOAuth.redirectURI,
         ]
         return try await post("/link/token/create", body: body)
     }

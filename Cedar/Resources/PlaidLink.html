@@ -40,7 +40,8 @@
       postBridge("plaidExit", { error: { display_message: "Plaid Link script failed to load" } });
       return;
     }
-    const handler = Plaid.create({
+    const receivedRedirectUri = "__RECEIVED_REDIRECT_URI__";
+    const config = {
       token: linkToken,
       onSuccess: function (public_token, metadata) {
         postBridge("plaidSuccess", {
@@ -55,10 +56,10 @@
           metadata: metadata || null
         });
       },
-      onEvent: function (eventName, metadata) {
-        // Optional: surface fine-grained events for future telemetry.
-      }
-    });
+      onEvent: function (eventName, metadata) {}
+    };
+    if (receivedRedirectUri) { config.receivedRedirectUri = receivedRedirectUri; }
+    const handler = Plaid.create(config);
     handler.open();
   })();
 </script>
