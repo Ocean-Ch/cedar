@@ -1,5 +1,5 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 
 // MARK: - PlaidSetupSheet
 // One-time onboarding guide for connecting Cedar to Plaid. Cedar uses a
@@ -67,10 +67,12 @@ struct PlaidSetupSheet: View {
     // MARK: Intro
 
     private var intro: some View {
-        Text("Cedar connects to your banks through Plaid, using your own free Plaid account. It's a one-time setup — after this, adding a bank takes seconds.")
-            .font(.appBody)
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .fixedSize(horizontal: false, vertical: true)
+        Text(
+            "Cedar connects to your banks through Plaid, using your own free Plaid account. It's a one-time setup — after this, adding a bank takes seconds."
+        )
+        .font(.appBody)
+        .foregroundStyle(Color.appOnSurfaceVariant)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Steps
@@ -81,10 +83,20 @@ struct PlaidSetupSheet: View {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            numberedStep(1, "Create a free account at the [Plaid dashboard](https://dashboard.plaid.com/signup).")
-            numberedStep(2, "Request **Production** access from the dashboard — real banks only work in Production, and the free tier covers a handful of live connections.")
-            numberedStep(3, "Open [API Keys](https://dashboard.plaid.com/developers/keys) and copy your **client ID** and **Production secret**.")
-            numberedStep(4, "Back in Cedar, choose **Set Up Bank Sync** and paste them in. That's it.")
+            numberedStep(
+                1,
+                "Create a free account at the [Plaid dashboard](https://dashboard.plaid.com/signup) — when asked how you'll use Plaid, choose **Personal use**."
+            )
+            numberedStep(
+                2,
+                "Complete the quick [**Trial plan** application](https://dashboard.plaid.com/trial-plan). It's auto-approved for most people and connects to real banks — Chase included — for up to **10 live connections**, with no full Production review."
+            )
+            numberedStep(
+                3,
+                "Open [API Keys](https://dashboard.plaid.com/developers/keys) and copy your **client ID** and **Production secret** — the Trial runs on Production, so don't grab the Sandbox key."
+            )
+            numberedStep(
+                4, "Back in Cedar, choose **Set Up Bank Sync** and paste them in. That's it.")
         }
     }
 
@@ -113,22 +125,26 @@ struct PlaidSetupSheet: View {
                 .imageScale(.medium)
                 .foregroundStyle(Color.appPrimary)
                 .frame(width: 22)
-            Text("Banks like Chase or Capital One sign you in on their own website in a secure browser window — nothing extra to set up. Chase can take Plaid a little while to enable on a brand-new account.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(
+                "Banks like Chase or Capital One sign you in on their own website in a secure browser window — nothing extra to set up. Chase can take Plaid a little while to enable on a brand-new account."
+            )
+            .font(.appBody)
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     // MARK: Footnote
 
     private var footnote: some View {
-        Text("Sandbox keys are for testing with fake data only — use your Production keys for real accounts.")
-            .appLabelStyle()
-            .foregroundStyle(Color.appOnSurfaceVariant)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, AppSpacing.xs)
+        Text(
+            "Sandbox keys are for testing with fake data only — use your Production keys for real accounts."
+        )
+        .appLabelStyle()
+        .foregroundStyle(Color.appOnSurfaceVariant)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.top, AppSpacing.xs)
     }
 
     // MARK: Footer

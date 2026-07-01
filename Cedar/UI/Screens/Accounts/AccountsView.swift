@@ -269,10 +269,11 @@ private extension AccountsView {
 // MARK: - Grouped account sections
 
 private extension AccountsView {
-    /// One section per occupied group: a serif heading paired with a
-    /// three-column row of period-aware cards. The trailing slot in the last
-    /// section holds a dashed "+" placeholder so newcomers see an in-grid
-    /// hook alongside the header button.
+    /// One section per occupied group: a serif heading over a wrapping
+    /// three-column grid of period-aware cards. Groups with more than three
+    /// accounts spill onto additional rows rather than being clipped; the
+    /// fixed columns keep every card the same width, including a short final
+    /// row.
     func accountGroupSection(group: AccountGroup, accounts: [Account]) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             // When a group filter is active, the pill itself announces what's
@@ -283,8 +284,13 @@ private extension AccountsView {
                     .foregroundStyle(Color.appPrimary)
             }
 
-            HStack(spacing: AppSpacing.md) {
-                ForEach(accounts.prefix(3)) { account in
+            let columns = [
+                GridItem(.flexible(), spacing: AppSpacing.md),
+                GridItem(.flexible(), spacing: AppSpacing.md),
+                GridItem(.flexible(), spacing: AppSpacing.md),
+            ]
+            LazyVGrid(columns: columns, spacing: AppSpacing.md) {
+                ForEach(accounts) { account in
                     let stats = viewModel.display(for: account)
                     let synced = viewModel.syncedInfo(for: account.id)
                     AccountCard(
@@ -302,14 +308,6 @@ private extension AccountsView {
                     )
                     .frame(maxWidth: .infinity)
                     .onTapGesture { editingAccount = account }
-                }
-                // Pad to three columns so card widths stay constant across
-                // groups. The Add Account affordance lives in the ledger
-                // controls row, not as an in-grid tile.
-                if accounts.count < 3 {
-                    ForEach(0 ..< (3 - accounts.count), id: \.self) { _ in
-                        Color.clear.frame(maxWidth: .infinity)
-                    }
                 }
             }
         }
