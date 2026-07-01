@@ -29,7 +29,8 @@ final class BankSyncCoordinator {
         case idle
         case enteringCredentials                    // showing credentials sheet
         case requestingLinkToken                    // hitting /link/token/create
-        case awaitingHostedCompletion(linkToken: String)  // browser open, polling /link/token/get
+        case authenticating(linkToken: String)      // ASWebAuthenticationSession up
+        case awaitingHostedCompletion(linkToken: String)  // fallback poll sheet
         case exchangingPublicToken                  // hitting /item/public_token/exchange
         case fetchingAccounts(connectionId: UUID)   // hitting /accounts/get
         case mappingAccounts(MappingPayload)        // showing PlaidAccountMappingView
@@ -132,6 +133,10 @@ final class BankSyncCoordinator {
     // connection. Setting this flag in handleMappingSaved means the next
     // cancel call is treated as the post-save auto-dismiss and ignored.
     private var suppressNextMappingCancel: Bool = false
+
+    // Retains the in-flight Hosted Link auth session (ASWebAuthenticationSession
+    // wrapper) so it isn't deallocated mid-flow. Cleared when the flow finishes.
+    private var hostedLinkAuthSession: HostedLinkAuthSession?
 
     // MARK: - Dependencies
 
@@ -317,10 +322,7 @@ final class BankSyncCoordinator {
                         self.phase = .idle
                         return
                     }
-                    // Hand off to the user's browser; the waiting sheet polls
-                    // /link/token/get for the result when they return.
-                    NSWorkspace.shared.open(url)
-                    self.phase = .awaitingHostedCompletion(linkToken: response.link_token)
+                    self.startHostedLinkAuth(url: url, linkToken: response.link_token)
                 }
             } catch let apiErr as PlaidAPIError {
                 await MainActor.run {
@@ -361,7 +363,73 @@ final class BankSyncCoordinator {
         }
     }
 
+    /// Presents the Hosted Link URL in ASWebAuthenticationSession — real Safari,
+    /// one continuous browser context (so the Chase → oauth.html bounce resumes
+    /// and shows accounts), returning to the app via the `cedar://` completion
+    /// callback. Falls back to opening the URL in the default browser + the
+    /// polling waiting sheet if the auth session can't be presented.
+    private func startHostedLinkAuth(url: URL, linkToken: String) {
+        let authSession = HostedLinkAuthSession()
+        let started = authSession.start(
+            url: url,
+            callbackScheme: PlaidOAuth.callbackScheme
+        ) { [weak self] callbackURL in
+            self?.handleAuthSessionFinished(callbackURL: callbackURL, linkToken: linkToken)
+        }
+        if started {
+            hostedLinkAuthSession = authSession
+            phase = .authenticating(linkToken: linkToken)
+        } else {
+            // Couldn't present the secure session — degrade to the previous
+            // behaviour: open in the default browser and poll for the result.
+            NSWorkspace.shared.open(url)
+            phase = .awaitingHostedCompletion(linkToken: linkToken)
+        }
+    }
+
+    /// Called when the auth session finishes — the `cedar://` callback fired
+    /// (`callbackURL` non-nil) or the user dismissed it (nil). Poll once for the
+    /// public token: a callback means it's ready, and even a manual dismiss can
+    /// follow a completed Link. If nothing's ready yet, a fired callback hands
+    /// off to the fallback waiting sheet (Plaid can lag a beat recording the
+    /// Item); a plain dismiss returns to idle.
+    private func handleAuthSessionFinished(callbackURL: URL?, linkToken: String) {
+        hostedLinkAuthSession = nil
+        guard case .authenticating = phase else { return }
+        isCheckingHostedCompletion = true
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = try? await self.api.getLinkTokenResult(linkToken: linkToken)
+            await MainActor.run {
+                self.isCheckingHostedCompletion = false
+                guard case .authenticating = self.phase else { return }
+                switch outcome {
+                case .success(let publicToken, let institutionId, let institutionName):
+                    self.handleLinkSuccess(
+                        publicToken: publicToken,
+                        institutionId: institutionId,
+                        institutionName: institutionName
+                    )
+                case .failed(let message):
+                    if let message { self.errorMessage = message }
+                    self.phase = .idle
+                case .pending, .none:
+                    if callbackURL != nil {
+                        // Completed but not yet recorded — let the waiting sheet
+                        // keep polling until Plaid catches up.
+                        self.phase = .awaitingHostedCompletion(linkToken: linkToken)
+                    } else {
+                        // Dismissed without completing.
+                        self.phase = .idle
+                    }
+                }
+            }
+        }
+    }
+
     func cancelHostedLink() {
+        hostedLinkAuthSession?.cancel()
+        hostedLinkAuthSession = nil
         phase = .idle
         isCheckingHostedCompletion = false
     }
@@ -369,25 +437,38 @@ final class BankSyncCoordinator {
     /// Polls the Hosted Link session for a result. Called when the waiting
     /// sheet appears, when Cedar regains focus (the user returning from the
     /// browser), on a periodic tick, and from the manual "Check Now" button.
-    /// A no-op unless we're actually waiting; silent on transient errors so a
-    /// blip doesn't kick the user out of the flow.
+    /// A no-op unless we're actually waiting. On success it advances the flow;
+    /// on a recorded exit it stops and surfaces the reason; on a still-running
+    /// session or a transient poll error it stays put so a blip doesn't kick
+    /// the user out of the flow.
     func pollHostedCompletion() {
         guard case .awaitingHostedCompletion(let linkToken) = phase else { return }
         guard !isCheckingHostedCompletion else { return }
         isCheckingHostedCompletion = true
         Task { [weak self] in
             guard let self else { return }
-            let result = try? await api.getLinkTokenResult(linkToken: linkToken)
+            let outcome = try? await api.getLinkTokenResult(linkToken: linkToken)
             await MainActor.run {
                 self.isCheckingHostedCompletion = false
                 // Guard again — the user may have cancelled mid-poll.
                 guard case .awaitingHostedCompletion = self.phase else { return }
-                guard let result, let publicToken = result.publicToken else { return }
-                self.handleLinkSuccess(
-                    publicToken: publicToken,
-                    institutionId: result.institutionId,
-                    institutionName: result.institutionName
-                )
+                switch outcome {
+                case .success(let publicToken, let institutionId, let institutionName):
+                    self.handleLinkSuccess(
+                        publicToken: publicToken,
+                        institutionId: institutionId,
+                        institutionName: institutionName
+                    )
+                case .failed(let message):
+                    // The browser session ended without linking. Stop the poll
+                    // and drop back to idle; surface a reason if Plaid gave one
+                    // (a plain user cancel carries none).
+                    if let message { self.errorMessage = message }
+                    self.phase = .idle
+                case .pending, .none:
+                    // Still running, or a transient poll error — keep waiting.
+                    return
+                }
             }
         }
     }

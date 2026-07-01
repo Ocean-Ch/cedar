@@ -45,20 +45,35 @@ struct PlaidAPIClient {
             // The response carries a hosted_link_url we open in Safari. This
             // replaces the deprecated webview integration, which OAuth banks
             // (Chase) can no longer complete.
-            "hosted_link": [String: String](),
-            // Still required so OAuth banks (e.g. Chase) can redirect back.
-            // Must be whitelisted in the Plaid dashboard — see PlaidOAuth and
-            // the in-app setup guide.
-            "redirect_uri": PlaidOAuth.redirectURI,
+            //
+            // No redirect_uri: on desktop, OAuth runs web-to-web and Plaid's
+            // own hosted domain owns the redirect that's registered with the
+            // bank. redirect_uri is for mobile app-to-app hand-back only;
+            // sending one here makes the bank's authorize page reject the
+            // mismatched URI ("this part of our site isn't working").
+            //
+            // completion_redirect_uri: a custom-scheme URL the hosted flow
+            // redirects to when it finishes. We present the flow inside
+            // ASWebAuthenticationSession, which catches this callback and hands
+            // control back to the app — no dashboard registration needed.
+            "hosted_link": [
+                "completion_redirect_uri": PlaidOAuth.completionRedirectURI,
+            ],
         ]
         return try await post("/link/token/create", body: body)
     }
 
-    /// Polls the result of a Hosted Link session. Returns a non-nil
-    /// `publicToken` once the user has finished connecting in the browser;
-    /// nil while the session is still in progress. Results stay available for
-    /// six hours after completion.
-    func getLinkTokenResult(linkToken: String) async throws -> HostedLinkResult {
+    /// Polls the result of a Hosted Link session. The user runs the whole flow
+    /// in their browser, so Cedar can only learn the outcome by reading the
+    /// session record here. Returns `.success` once an Item was added,
+    /// `.failed` if the session ended in an exit/institution error, and
+    /// `.pending` while the browser flow is still going. Results stay available
+    /// for six hours after completion.
+    ///
+    /// Note the public token lives at `link_sessions[].results.item_add_results`
+    /// — there is no top-level `results` object, so an earlier top-level decode
+    /// would never see a success and polled forever.
+    func getLinkTokenResult(linkToken: String) async throws -> HostedLinkOutcome {
         let creds = try credentials()
         let body: [String: Any] = [
             "client_id": creds.clientID,
@@ -66,12 +81,52 @@ struct PlaidAPIClient {
             "link_token": linkToken,
         ]
         let response: GetLinkTokenResponse = try await post("/link/token/get", body: body)
-        let item = response.results?.item_add_results?.first
-        return HostedLinkResult(
-            publicToken: item?.public_token,
-            institutionId: item?.institution_id,
-            institutionName: item?.institution_name
-        )
+        let sessions = response.link_sessions ?? []
+
+        #if DEBUG
+        let exitCodes = sessions.compactMap { $0.exit?.error?.error_code }
+        let itemCounts = sessions.map { $0.results?.item_add_results?.count ?? 0 }
+        let onSuccess = sessions.contains { $0.on_success?.public_token != nil }
+        print("[HostedLink] /link/token/get → \(sessions.count) session(s), "
+            + "items=\(itemCounts), on_success=\(onSuccess), exits=\(exitCodes)")
+        #endif
+
+        // A success anywhere wins — the user may have retried after an exit.
+        // Prefer the modern results.item_add_results; fall back to the
+        // deprecated on_success, which Hosted Link still populates today.
+        for session in sessions {
+            if let item = session.results?.item_add_results?.first,
+               let publicToken = item.public_token {
+                return .success(
+                    publicToken: publicToken,
+                    institutionId: item.institution?.institution_id,
+                    institutionName: item.institution?.name
+                )
+            }
+            if let publicToken = session.on_success?.public_token {
+                let institution = session.on_success?.metadata?.institution
+                return .success(
+                    publicToken: publicToken,
+                    institutionId: institution?.institution_id,
+                    institutionName: institution?.name
+                )
+            }
+        }
+
+        // No Item added. If the latest session recorded an exit *with* an error,
+        // stop and surface it rather than polling forever. An exit with no error
+        // is a plain user cancel (message nil → end quietly). A session the user
+        // abandoned mid-OAuth on the bank's own page has no exit recorded yet,
+        // so it correctly reads as `.pending`.
+        if let exit = sessions.compactMap(\.exit).last {
+            guard let error = exit.error else { return .failed(message: nil) }
+            return .failed(message:
+                error.display_message
+                ?? error.error_message
+                ?? "Your bank couldn't finish the connection. Please try again.")
+        }
+
+        return .pending
     }
 
     func exchangePublicToken(_ publicToken: String) async throws -> ExchangePublicTokenResponse {
@@ -203,27 +258,71 @@ struct CreateLinkTokenResponse: Decodable {
     let hosted_link_url: String?
 }
 
-/// Flattened result of polling `/link/token/get` for a Hosted Link session.
-struct HostedLinkResult {
-    let publicToken: String?
-    let institutionId: String?
-    let institutionName: String?
+/// Outcome of polling `/link/token/get` for a Hosted Link session.
+enum HostedLinkOutcome {
+    /// The browser flow is still running — keep polling.
+    case pending
+    /// The user finished; carries the public token + institution metadata.
+    case success(publicToken: String, institutionId: String?, institutionName: String?)
+    /// The session ended without adding an Item. `message` is a user-facing
+    /// reason when Plaid recorded one, or nil for a plain user cancel.
+    case failed(message: String?)
 }
 
 struct GetLinkTokenResponse: Decodable {
-    let results: LinkTokenResults?
+    /// One entry per Link attempt on this token. Cedar opens a single session,
+    /// but the user can retry in the browser, so more than one may appear.
+    let link_sessions: [LinkSession]?
 }
 
-struct LinkTokenResults: Decodable {
+struct LinkSession: Decodable {
+    let link_session_id: String?
+    let finished_at: String?
+    let results: LinkSessionResults?
+    /// Deprecated in favour of `results.item_add_results`, but Hosted Link
+    /// still populates it — read as a fallback so a completed session is never
+    /// missed.
+    let on_success: LinkSessionOnSuccess?
+    /// Present when the session ended without a linked Item (exit or error).
+    let exit: LinkSessionExit?
+}
+
+struct LinkSessionResults: Decodable {
     /// One entry per Item added in the session (Multi-Item Link yields more
     /// than one; Cedar adds a single Item per session and reads the first).
     let item_add_results: [ItemAddResult]?
 }
 
+struct LinkSessionOnSuccess: Decodable {
+    let public_token: String?
+    let metadata: LinkSessionMetadata?
+}
+
+struct LinkSessionMetadata: Decodable {
+    let institution: PlaidLinkInstitution?
+}
+
+struct LinkSessionExit: Decodable {
+    let error: LinkSessionExitError?
+    let exit_status: String?
+}
+
+struct LinkSessionExitError: Decodable {
+    let error_type: String?
+    let error_code: String?
+    let error_message: String?
+    let display_message: String?
+}
+
 struct ItemAddResult: Decodable {
     let public_token: String?
+    /// Nested object — NOT flat `institution_id` / `institution_name` fields.
+    let institution: PlaidLinkInstitution?
+}
+
+struct PlaidLinkInstitution: Decodable {
     let institution_id: String?
-    let institution_name: String?
+    let name: String?
 }
 
 struct ExchangePublicTokenResponse: Decodable {
