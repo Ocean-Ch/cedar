@@ -103,13 +103,10 @@ final class BankSyncCoordinator {
     /// Tags with an in-flight recover/forget — drives per-row spinner state.
     var recoveringTokenTags: Set<String> = []
     var errorMessage: String?
-    /// True when the most recent error was a missing OAuth redirect URI, so the
-    /// error surface can offer the one-tap setup guide instead of a raw string.
-    var errorIsRedirectURI = false
-    /// Drives the standalone OAuth setup guide. Auxiliary to `phase` — it can be
-    /// opened from the error state or proactively from the empty state without
-    /// disturbing an in-flight connect flow.
-    var isShowingOAuthSetup = false
+    /// Drives the standalone Plaid setup guide. Auxiliary to `phase` — it can be
+    /// opened proactively from the empty state without disturbing an in-flight
+    /// connect flow.
+    var isShowingPlaidSetup = false
     /// True while a /link/token/get poll is in flight, so the waiting sheet can
     /// show a spinner on "Check Now".
     var isCheckingHostedCompletion = false
@@ -242,7 +239,6 @@ final class BankSyncCoordinator {
     /// the Keychain.
     func startFirstTimeSetup() {
         errorMessage = nil
-        errorIsRedirectURI = false
         clientIDInput = ""
         secretInput = ""
         phase = .enteringCredentials
@@ -252,7 +248,6 @@ final class BankSyncCoordinator {
     /// by definition, so straight to Link.
     func startConnectAnother() {
         errorMessage = nil
-        errorIsRedirectURI = false
         if hasCredentials {
             requestLinkToken()
         } else {
@@ -268,7 +263,6 @@ final class BankSyncCoordinator {
     ///     ask the user to complete the form.
     func saveCredentialsAndContinue() {
         errorMessage = nil
-        errorIsRedirectURI = false
         let id = clientIDInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let secret = secretInput.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -331,17 +325,9 @@ final class BankSyncCoordinator {
                     // mode, drop back to the credentials sheet pre-filled
                     // so the user can fix the keys without re-typing.
                     let isCredFail = apiErr.isInvalidCredentials
-                    // An unregistered redirect URI is rejected here, at token
-                    // creation. Flag it so the error surface offers the OAuth
-                    // setup guide rather than a raw Plaid message.
-                    self.errorIsRedirectURI = apiErr.isInvalidRedirectURI
-                    if self.errorIsRedirectURI {
-                        self.errorMessage = "Add the OAuth redirect URI to your Plaid dashboard before connecting OAuth banks like Chase."
-                    } else {
-                        self.errorMessage = isCredFail
-                            ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
-                            : (apiErr.errorDescription ?? "Could not start Plaid Link.")
-                    }
+                    self.errorMessage = isCredFail
+                        ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
+                        : (apiErr.errorDescription ?? "Could not start Plaid Link.")
                     if isCredFail {
                         // Don't pre-fill the inputs — reading from
                         // Keychain would re-prompt ACL. The placeholder
@@ -526,15 +512,15 @@ final class BankSyncCoordinator {
         }
     }
 
-    /// Opens the standalone OAuth setup guide (copyable redirect URI + steps).
-    /// Reachable from the redirect-URI error or proactively from the empty
-    /// state, so users hit the instructions before the error rather than after.
-    func showOAuthSetup() {
-        isShowingOAuthSetup = true
+    /// Opens the standalone Plaid setup guide (create account → keys → paste).
+    /// Reachable proactively from the empty state so users hit the instructions
+    /// before running into a connect error.
+    func showPlaidSetup() {
+        isShowingPlaidSetup = true
     }
 
-    func dismissOAuthSetup() {
-        isShowingOAuthSetup = false
+    func dismissPlaidSetup() {
+        isShowingPlaidSetup = false
     }
 
     // MARK: - Mapping
@@ -769,7 +755,6 @@ final class BankSyncCoordinator {
         let target = connection
         pendingDisconnect = nil
         errorMessage = nil
-        errorIsRedirectURI = false
         Task { [weak self] in
             guard let self else { return }
             // Best-effort: tell Plaid to remove the Item so it stops
@@ -821,7 +806,6 @@ final class BankSyncCoordinator {
         guard let row = pendingUnlink else { return }
         pendingUnlink = nil
         errorMessage = nil
-        errorIsRedirectURI = false
         do {
             try unlinkAccount.execute(.init(linkId: row.id))
         } catch {
@@ -846,7 +830,6 @@ final class BankSyncCoordinator {
         guard !checkingForNewAccounts.contains(connection.id) else { return }
         checkingForNewAccounts.insert(connection.id)
         errorMessage = nil
-        errorIsRedirectURI = false
         Task { [weak self] in
             await self?.performCheckForNewAccounts(connection: connection)
         }
@@ -877,7 +860,6 @@ final class BankSyncCoordinator {
     /// its history.
     func linkAvailableAccount(connection: PlaidConnection, plaidAccount: PlaidAccount) {
         errorMessage = nil
-        errorIsRedirectURI = false
         phase = .mappingAccounts(
             MappingPayload(
                 connectionId: connection.id,
@@ -908,7 +890,6 @@ final class BankSyncCoordinator {
         }
         recoveringTokenTags.insert(keychainTag)
         errorMessage = nil
-        errorIsRedirectURI = false
         Task { [weak self] in
             await self?.performRecovery(connectionId: connectionId, keychainTag: keychainTag, token: token)
         }
@@ -981,7 +962,6 @@ final class BankSyncCoordinator {
         guard !recoveringTokenTags.contains(keychainTag) else { return }
         recoveringTokenTags.insert(keychainTag)
         errorMessage = nil
-        errorIsRedirectURI = false
         Task { [weak self] in
             guard let self else { return }
             if let token = self.keychain.getAccessToken(keychainTag: keychainTag) {

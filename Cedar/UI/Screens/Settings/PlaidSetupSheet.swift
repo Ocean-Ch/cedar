@@ -1,21 +1,21 @@
 import SwiftUI
 import AppKit
 
-// MARK: - PlaidOAuthSetupSheet
-// One-time onboarding guide for OAuth banks. Credential banks (e.g. TD) work
-// out of the box because the user types their login straight into Plaid Link.
-// OAuth banks (Chase, Capital One, …) bounce the user to the bank's own site
-// and redirect back to a Plaid-hosted URI — which Plaid only honours once the
-// developer has whitelisted it in their dashboard.
-//
-// This sheet explains that distinction, hands over the exact URI to copy, and
-// links straight to the dashboard page where it gets registered. It is
-// auxiliary to the linear connect flow — surfaced from the Bank Sync error
-// state or proactively from the empty state.
+// MARK: - PlaidSetupSheet
+// One-time onboarding guide for connecting Cedar to Plaid. Cedar uses a
+// bring-your-own-keys model: the user brings their own free Plaid account and
+// pastes its API keys into Cedar (PlaidCredentialsSheet). This sheet walks
+// through that at a high level — create an account, get Production keys, paste
+// them in — and links to the relevant dashboard pages. It's auxiliary to the
+// connect flow, surfaced proactively from the Bank Sync empty state.
 
-struct PlaidOAuthSetupSheet: View {
+struct PlaidSetupSheet: View {
 
     @Environment(\.dismiss) private var dismiss
+
+    // Dashboard destinations. Kept local (not in PlaidOAuth) since the copy and
+    // its links are this sheet's concern only.
+    private let signupURL = "https://dashboard.plaid.com/signup"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,11 +23,8 @@ struct PlaidOAuthSetupSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     intro
-                    CopyableCodeBlock(
-                        value: PlaidOAuth.redirectURI,
-                        label: "Redirect URI"
-                    )
                     steps
+                    oauthNote
                     footnote
                 }
                 .padding(.horizontal, AppSpacing.xl)
@@ -45,7 +42,7 @@ struct PlaidOAuthSetupSheet: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            Text("Connect OAuth Banks")
+            Text("Set Up Plaid")
                 .font(.appHeadline)
                 .foregroundStyle(Color.appOnSurface)
             Spacer()
@@ -70,34 +67,28 @@ struct PlaidOAuthSetupSheet: View {
     // MARK: Intro
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Some banks — like Chase — sign you in on their own website instead of inside Cedar. For these, Plaid needs one extra setup step the first time.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Add the redirect URI below to your Plaid dashboard. You only do this once — it then works for every OAuth bank.")
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        Text("Cedar connects to your banks through Plaid, using your own free Plaid account. It's a one-time setup — after this, adding a bank takes seconds.")
+            .font(.appBody)
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Steps
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Register it in Plaid")
+            Text("Four steps")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            numberedStep(1, "Open your Plaid dashboard and go to Team Settings → API.")
-            numberedStep(2, "Find the Allowed redirect URIs section.")
-            numberedStep(3, "Click Add URI and paste the redirect URI above.")
-            numberedStep(4, "Save changes, then return to Cedar and connect your bank again.")
+            numberedStep(1, "Create a free account at the [Plaid dashboard](https://dashboard.plaid.com/signup).")
+            numberedStep(2, "Request **Production** access from the dashboard — real banks only work in Production, and the free tier covers a handful of live connections.")
+            numberedStep(3, "Open [API Keys](https://dashboard.plaid.com/developers/keys) and copy your **client ID** and **Production secret**.")
+            numberedStep(4, "Back in Cedar, choose **Set Up Bank Sync** and paste them in. That's it.")
         }
     }
 
-    private func numberedStep(_ number: Int, _ text: String) -> some View {
+    private func numberedStep(_ number: Int, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: AppSpacing.md) {
             Text("\(number)")
                 .font(.appLabel)
@@ -105,6 +96,7 @@ struct PlaidOAuthSetupSheet: View {
                 .frame(width: 22, height: 22)
                 .background(Circle().fill(Color.appPrimary))
 
+            // LocalizedStringKey renders the inline markdown links + bold.
             Text(text)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
@@ -113,10 +105,26 @@ struct PlaidOAuthSetupSheet: View {
         }
     }
 
+    // MARK: OAuth note
+
+    private var oauthNote: some View {
+        HStack(alignment: .top, spacing: AppSpacing.md) {
+            Image(systemName: "lock.shield")
+                .imageScale(.medium)
+                .foregroundStyle(Color.appPrimary)
+                .frame(width: 22)
+            Text("Banks like Chase or Capital One sign you in on their own website in a secure browser window — nothing extra to set up. Chase can take Plaid a little while to enable on a brand-new account.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     // MARK: Footnote
 
     private var footnote: some View {
-        Text("No code changes are needed — this lives entirely in your Plaid account, so it takes effect the moment you save.")
+        Text("Sandbox keys are for testing with fake data only — use your Production keys for real accounts.")
             .appLabelStyle()
             .foregroundStyle(Color.appOnSurfaceVariant)
             .fixedSize(horizontal: false, vertical: true)
@@ -136,7 +144,7 @@ struct PlaidOAuthSetupSheet: View {
             .buttonStyle(.plain)
 
             AppButton(label: "Open Plaid Dashboard", variant: .primary) {
-                if let url = URL(string: PlaidOAuth.dashboardURL) {
+                if let url = URL(string: signupURL) {
                     NSWorkspace.shared.open(url)
                 }
             }
@@ -154,6 +162,6 @@ struct PlaidOAuthSetupSheet: View {
 
 // MARK: - Preview
 
-#Preview("PlaidOAuthSetupSheet") {
-    PlaidOAuthSetupSheet()
+#Preview("PlaidSetupSheet") {
+    PlaidSetupSheet()
 }

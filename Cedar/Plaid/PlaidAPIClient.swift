@@ -455,16 +455,4 @@ enum PlaidAPIError: Error, LocalizedError {
         if case .api(let status, _, _, _) = self { return status == 429 }
         return false
     }
-
-    /// True when a request was rejected because the OAuth redirect URI isn't
-    /// whitelisted in the Plaid dashboard. With Hosted Link this surfaces at
-    /// /link/token/create. Plaid's exact code varies, so also match the
-    /// message as a fallback. Drives the in-app OAuth setup guide.
-    var isInvalidRedirectURI: Bool {
-        if case .api(_, let code, _, let message) = self {
-            return code == "INVALID_REDIRECT_URI"
-                || message.range(of: "redirect", options: .caseInsensitive) != nil
-        }
-        return false
-    }
 }

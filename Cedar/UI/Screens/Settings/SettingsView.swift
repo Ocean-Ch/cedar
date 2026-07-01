@@ -264,14 +264,6 @@ private extension SettingsView {
                                 .font(.appBody)
                                 .foregroundStyle(Color.appError)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if viewModel.bankSync.errorIsRedirectURI {
-                                PillButton(
-                                    icon: "wrench.and.screwdriver",
-                                    label: "How to Fix This",
-                                    style: .secondary,
-                                    action: { viewModel.bankSync.showOAuthSetup() }
-                                )
-                            }
                         }
                     }
                 }
@@ -279,15 +271,14 @@ private extension SettingsView {
         }
     }
 
-    /// Quiet, always-present pointer to the OAuth setup guide so users connecting
-    /// Chase (or any browser-login bank) find the one-time redirect-URI step
-    /// before it surfaces as a connect error.
+    /// Quiet, always-present pointer to the Plaid setup guide so first-time users
+    /// find the account + API-key steps before they hit a connect error.
     var oauthSetupHint: some View {
-        Button(action: { viewModel.bankSync.showOAuthSetup() }) {
+        Button(action: { viewModel.bankSync.showPlaidSetup() }) {
             HStack(spacing: AppSpacing.xs) {
                 Image(systemName: "info.circle")
                     .imageScale(.small)
-                Text("Connecting Chase or another OAuth bank? See setup")
+                Text("New to Plaid? See setup guide")
                     .font(.appBody)
             }
             .foregroundStyle(Color.appOnSurfaceVariant)
