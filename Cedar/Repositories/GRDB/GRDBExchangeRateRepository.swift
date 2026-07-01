@@ -29,7 +29,12 @@ extension ExchangeRate: FetchableRecord, PersistableRecord {
 }
 
 /// GRDB-backed implementation of ExchangeRateRepositoryProtocol.
-class GRDBExchangeRateRepository: ExchangeRateRepositoryProtocol {
+///
+/// `@unchecked Sendable`: the only stored state is `db`, whose GRDB
+/// `DatabaseQueue` is itself thread-safe (serializes all access), so this
+/// handle is safe to share across isolation domains — required now that the
+/// launch-time refresh runs off the main actor.
+final class GRDBExchangeRateRepository: ExchangeRateRepositoryProtocol, @unchecked Sendable {
     private let db: AppDatabase
 
     init(db: AppDatabase) {

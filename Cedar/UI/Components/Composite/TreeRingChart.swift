@@ -146,7 +146,11 @@ struct TreeRingChart: View {
 // MARK: - Default ring color cycle
 
 extension TreeRingChart {
-    static func defaultColors(for count: Int) -> [Color] {
+    // `nonisolated` because this is a pure palette helper — it only reads the
+    // nonisolated `Theme.current` tokens. Without this it inherits `View`'s
+    // `@MainActor` isolation and can't be called from nonisolated contexts
+    // (e.g. CategoriesViewModel's synchronous helpers) under Swift 6.
+    nonisolated static func defaultColors(for count: Int) -> [Color] {
         let palette: [Color] = [
             .appPrimary,
             .appSecondary,

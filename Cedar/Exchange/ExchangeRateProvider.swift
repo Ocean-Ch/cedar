@@ -2,7 +2,7 @@ import Foundation
 
 /// Fetches current exchange rates from an external source. Abstracted so the
 /// rate source is swappable (and mockable in tests) without touching callers.
-protocol ExchangeRateProvider {
+protocol ExchangeRateProvider: Sendable {
     /// Latest rates quoted per 1 `base`. Pass an empty `symbols` to fetch every
     /// currency the source supports.
     func fetchLatest(base: String, symbols: [String]) async throws -> [ExchangeRate]
