@@ -122,6 +122,12 @@ final class AccountsViewModel {
     private let updateAccountUseCase: UpdateAccountUseCase
     private let deleteAccountUseCase: DeleteAccountUseCase
 
+    /// Bank Sync shared coordinator. Optional only so the in-memory
+    /// previews can omit it — at runtime the container always supplies
+    /// one. View reads `bankSync?.connections` / `bankSync?.phase` to
+    /// drive the Sync Banks button visibility + spinner.
+    let bankSync: BankSyncCoordinator?
+
     /// Soft cap on sparkline samples so a 5-year window doesn't render 1,800
     /// micro-points. The card's sparkline frame is ~150pt wide; ~60 samples
     /// keep the silhouette smooth without over-detailing.
@@ -129,12 +135,117 @@ final class AccountsViewModel {
 
     // MARK: - Init
 
+    @MainActor
     init(container: DependencyContainer) {
         self.getAccountsUseCase = container.getAccounts
         self.getAccountBalanceUseCase = container.getAccountBalance
         self.getTransactionsUseCase = container.getTransactions
         self.updateAccountUseCase = container.updateAccount
         self.deleteAccountUseCase = container.deleteAccount
+        self.bankSync = container.bankSyncCoordinator
+    }
+
+    /// Used by the preview / empty fixtures that don't need a Plaid
+    /// coordinator. Production code path always uses `init(container:)`.
+    private init(
+        getAccountsUseCase: GetAccountsUseCase,
+        getAccountBalanceUseCase: GetAccountBalanceUseCase,
+        getTransactionsUseCase: GetTransactionsUseCase,
+        updateAccountUseCase: UpdateAccountUseCase,
+        deleteAccountUseCase: DeleteAccountUseCase
+    ) {
+        self.getAccountsUseCase = getAccountsUseCase
+        self.getAccountBalanceUseCase = getAccountBalanceUseCase
+        self.getTransactionsUseCase = getTransactionsUseCase
+        self.updateAccountUseCase = updateAccountUseCase
+        self.deleteAccountUseCase = deleteAccountUseCase
+        self.bankSync = nil
+    }
+
+    // MARK: - Bank Sync
+
+    /// True when at least one Plaid institution is connected — drives
+    /// whether the "Sync Banks" button surfaces on the Accounts page at
+    /// all. No connections, no button.
+    @MainActor
+    var hasBankConnections: Bool { (bankSync?.connections.isEmpty ?? true) == false }
+
+    /// True while any per-connection sync is running (either spawned from
+    /// here or from Settings — both write to the same `syncStatus`).
+    @MainActor
+    var isSyncingBanks: Bool {
+        guard let bankSync else { return false }
+        return bankSync.connections.contains { $0.syncStatus == .syncing }
+    }
+
+    /// True while no bank is connected yet — drives the "Connect your bank"
+    /// onboarding card. Hidden once the first institution is linked (and
+    /// always hidden in previews, which carry no coordinator).
+    @MainActor
+    var showBankOnboarding: Bool {
+        guard let bankSync else { return false }
+        return bankSync.connections.isEmpty
+    }
+
+    /// "Connect Bank" entry — first institution runs the credentials → Link →
+    /// mapping flow; subsequent ones skip straight to Link. The shared
+    /// coordinator drives the sheets, hosted via `.bankSyncFlow` on the view.
+    @MainActor
+    func connectBank() {
+        guard let bankSync else { return }
+        if bankSync.connections.isEmpty {
+            bankSync.startFirstTimeSetup()
+        } else {
+            bankSync.startConnectAnother()
+        }
+    }
+
+    /// Sync descriptor for an account's "synced · {institution}" badge, or
+    /// nil when the account isn't backed by a Plaid link.
+    @MainActor
+    func syncedInfo(for accountId: UUID) -> BankSyncCoordinator.SyncedAccountInfo? {
+        bankSync?.syncedAccountInfoByCedarId[accountId]
+    }
+
+    /// Begin unlinking a synced account from its bank (badge → confirm alert).
+    @MainActor
+    func requestUnlinkSynced(accountId: UUID) {
+        bankSync?.requestUnlinkForAccount(cedarAccountId: accountId)
+    }
+
+    /// True while a connect/credentials/Link/mapping/sync flow is running.
+    /// The view reloads when this falls back to false so freshly-linked
+    /// accounts and badges appear without a manual refresh.
+    @MainActor
+    var isBankFlowActive: Bool {
+        guard let phase = bankSync?.phase else { return false }
+        return phase != .idle
+    }
+
+    /// Trigger a "Sync Now" across every connection, then reload the
+    /// Accounts view so balances and transaction counts reflect the new
+    /// transactions. The coordinator handles the actual Plaid calls.
+    @MainActor
+    func syncBankAccounts() {
+        guard let bankSync else { return }
+        bankSync.syncAllOnLaunch()
+        // Reload after a short grace period so the freshly-imported
+        // transactions are in the ledger by the time we recompute. The
+        // coordinator's sync runs concurrently; if it's still going when
+        // load() fires, the user can tap again or wait for the next
+        // launch — additive syncs are safe to repeat.
+        Task { [weak self] in
+            // Poll until isSyncingBanks goes false, capped at ~30s so a
+            // hung sync doesn't leave the view stale forever.
+            for _ in 0..<60 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self else { return }
+                if !self.isSyncingBanks { break }
+            }
+            await MainActor.run { [weak self] in
+                self?.load()
+            }
+        }
     }
 
     // MARK: - Edit / Delete
@@ -390,6 +501,7 @@ final class AccountsViewModel {
 // MARK: - Preview support
 
 extension AccountsViewModel {
+    @MainActor
     static var preview: AccountsViewModel {
         let db = try! AppDatabase.makeInMemory()
         let container = DependencyContainer(db: db)
@@ -444,6 +556,7 @@ extension AccountsViewModel {
         return vm
     }
 
+    @MainActor
     static var emptyPreview: AccountsViewModel {
         let db = try! AppDatabase.makeInMemory()
         let container = DependencyContainer(db: db)

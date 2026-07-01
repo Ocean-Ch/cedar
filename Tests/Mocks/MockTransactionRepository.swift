@@ -60,4 +60,8 @@ class MockTransactionRepository: TransactionRepositoryProtocol {
     func fetchTransfer(pairId: UUID) throws -> [Transaction] {
         saved.filter { $0.transferPairId == pairId }
     }
+
+    func fetch(plaidTransactionId: String) throws -> Transaction? {
+        saved.first { $0.plaidTransactionId == plaidTransactionId }
+    }
 }

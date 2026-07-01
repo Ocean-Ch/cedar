@@ -73,6 +73,13 @@ extension Font {
     static var appLabel: Font {
         Font.custom(FontName.interMedium, size: 11)
     }
+
+    /// 13pt · System monospaced — copyable config values shown verbatim
+    /// (e.g. the Plaid OAuth redirect URI). Monospace signals "copy this
+    /// exactly" and keeps long technical strings legible.
+    static var appCode: Font {
+        Font.system(size: 13, design: .monospaced)
+    }
 }
 
 // MARK: - Label style modifier

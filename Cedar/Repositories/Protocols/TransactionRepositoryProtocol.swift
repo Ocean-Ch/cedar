@@ -12,4 +12,7 @@ protocol TransactionRepositoryProtocol {
     func deleteAll(accountId: UUID) throws
     func sumSpending(categoryId: UUID, interval: DateInterval) throws -> Decimal
     func fetchTransfer(pairId: UUID) throws -> [Transaction]
+    /// Looks up a transaction by its Plaid identifier. Used by sync to
+    /// dedupe added rows and to find the row for modified/removed entries.
+    func fetch(plaidTransactionId: String) throws -> Transaction?
 }

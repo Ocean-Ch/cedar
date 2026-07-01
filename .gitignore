@@ -11,6 +11,9 @@ DerivedData/
 .build/
 build/
 
+# Code coverage artifacts
+*.profraw
+
 # macOS
 .DS_Store
 

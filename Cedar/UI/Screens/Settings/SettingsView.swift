@@ -19,6 +19,7 @@ struct SettingsView: View {
 
     @State private var showResetConfirm = false
     @State private var showRestartNotice = false
+    @State private var expandedConnections: Set<UUID> = []
 
     init(viewModel: SettingsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -32,6 +33,7 @@ struct SettingsView: View {
                 headerSection
                 appearanceSection
                 displaySection
+                bankSyncSection
                 dataSection
                 versionFooter
             }
@@ -60,6 +62,9 @@ struct SettingsView: View {
         } message: {
             Text("Your data has been cleared. Cedar will quit so the next launch starts from a clean ledger.")
         }
+        // Credentials/Link/mapping sheets + disconnect/unlink alerts, hosted
+        // by the shared modifier so Accounts can drive the same coordinator.
+        .bankSyncFlow(coordinator: viewModel.bankSync)
     }
 }
 
@@ -210,6 +215,350 @@ private extension SettingsView {
             id: \.self,
             display: { $0 }
         )
+    }
+}
+
+// MARK: - Bank Sync
+
+private extension SettingsView {
+    var bankSyncSection: some View {
+        sectionCard(title: "Bank Sync") {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                if viewModel.bankSync.connections.isEmpty {
+                    bankSyncEmptyState
+                } else {
+                    ForEach(viewModel.bankSync.connections) { connection in
+                        bankSyncRow(connection)
+                            .padding(.vertical, AppSpacing.xs)
+                        if connection.id != viewModel.bankSync.connections.last?.id {
+                            Divider().overlay(Color.appOutlineVariant.opacity(0.3))
+                        }
+                    }
+                    HStack {
+                        Spacer()
+                        PillButton(
+                            label: "Connect Another Institution",
+                            style: .secondary,
+                            action: { viewModel.bankSync.startConnectAnother() }
+                        )
+                    }
+                    .padding(.top, AppSpacing.sm)
+                }
+
+                oauthSetupHint
+
+                if !viewModel.bankSync.orphanedTokenTags.isEmpty {
+                    recoverableConnectionsSection
+                }
+
+                if let error = viewModel.bankSync.errorMessage,
+                   !error.isEmpty,
+                   viewModel.bankSync.phase == .idle
+                {
+                    HStack(alignment: .top, spacing: AppSpacing.xs) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .imageScale(.small)
+                            .foregroundStyle(Color.appError)
+                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                            Text(error)
+                                .font(.appBody)
+                                .foregroundStyle(Color.appError)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Quiet, always-present pointer to the Plaid setup guide so first-time users
+    /// find the account + API-key steps before they hit a connect error.
+    var oauthSetupHint: some View {
+        Button(action: { viewModel.bankSync.showPlaidSetup() }) {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: "info.circle")
+                    .imageScale(.small)
+                Text("New to Plaid? See setup guide")
+                    .font(.appBody)
+            }
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    var bankSyncEmptyState: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text("Set up automatic transaction import using your own Plaid developer account. No subscription required.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                PillButton(
+                    icon: nil,
+                    label: "Set Up Bank Sync",
+                    style: .secondary,
+                    size: .large,
+                    action: { viewModel.bankSync.startFirstTimeSetup() }
+                )
+                Spacer()
+                if viewModel.bankSync.phase == .requestingLinkToken {
+                    ProgressView().controlSize(.small)
+                }
+            }
+        }
+    }
+
+    /// Surfaces Keychain access tokens that lost their `plaid_connection` row.
+    /// Restore rebuilds the row from the surviving token (no new Plaid Link,
+    /// no extra slot); Forget removes a dead / wrong-environment token.
+    var recoverableConnectionsSection: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Divider().overlay(Color.appOutlineVariant.opacity(0.3))
+            Text("Recover a previous connection")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+            Text("These banks still have a saved access token but lost their sync record. Restore reuses the existing Plaid connection — no new login, no extra Plaid slot.")
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(viewModel.bankSync.orphanedTokenTags, id: \.self) { tag in
+                HStack(spacing: AppSpacing.sm) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .imageScale(.small)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                    Text("Previous connection \(shortConnectionLabel(tag))")
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                    Spacer(minLength: AppSpacing.md)
+                    if viewModel.bankSync.recoveringTokenTags.contains(tag) {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        PillButton(icon: "arrow.clockwise", label: "Restore", style: .secondary) {
+                            viewModel.bankSync.recoverConnection(keychainTag: tag)
+                        }
+                        PillButton(icon: nil, label: "Forget", style: .destructive) {
+                            viewModel.bankSync.forgetOrphanedToken(keychainTag: tag)
+                        }
+                        .fixedSize()
+                    }
+                }
+                .padding(.vertical, AppSpacing.xs)
+            }
+        }
+        .padding(.top, AppSpacing.sm)
+    }
+
+    func shortConnectionLabel(_ tag: String) -> String {
+        guard let id = PlaidKeychainService.connectionID(fromTag: tag) else { return "" }
+        return "••\(id.uuidString.prefix(4))"
+    }
+
+    func bankSyncRow(_ connection: PlaidConnection) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            HStack(spacing: AppSpacing.sm) {
+                statusDot(for: connection.syncStatus)
+                Text(connection.institutionName)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                Spacer()
+                if isSyncing(connection) {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            Text(secondaryLine(for: connection))
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            HStack(spacing: AppSpacing.sm) {
+                PillButton(icon: nil, label: "Sync Now", style: .secondary) {
+                    viewModel.bankSync.syncNow(connection: connection)
+                }
+                .disabled(isSyncing(connection))
+
+                PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
+                    viewModel.bankSync.reconcileBalances(connection: connection)
+                }
+                .disabled(isSyncing(connection))
+
+                // Always available — even a connection whose accounts are all
+                // unlinked needs a way in to "Check for new accounts" and relink.
+                PillButton(
+                    icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
+                    label: "Manage Accounts",
+                    style: .secondary
+                ) {
+                    toggleExpanded(connection.id)
+                }
+
+                // Destructive action sits apart from the safe ones.
+                Spacer(minLength: AppSpacing.md)
+
+                PillButton(icon: nil, label: "Disconnect", style: .destructive) {
+                    viewModel.bankSync.requestDisconnect(connection)
+                }
+            }
+            .padding(.top, AppSpacing.xs)
+
+            if expandedConnections.contains(connection.id) {
+                manageAccountsSection(connection)
+            }
+        }
+    }
+
+    /// Manage Accounts disclosure: Linked accounts (Unlink) above, Available
+    /// accounts (Link) below, with an on-demand "Check for new accounts"
+    /// fetch in between. Available rows are institution accounts with no
+    /// current link — newly opened, or previously unlinked.
+    func manageAccountsSection(_ connection: PlaidConnection) -> some View {
+        let linked = viewModel.bankSync.linkedAccountsByConnection[connection.id] ?? []
+        let available = viewModel.bankSync.availableAccountsByConnection[connection.id]
+        let isChecking = viewModel.bankSync.checkingForNewAccounts.contains(connection.id)
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            if !linked.isEmpty {
+                manageSubheading("Linked")
+                linkedAccountsList(linked)
+            }
+
+            manageSubheading("Available")
+            if let available, !available.isEmpty {
+                availableAccountsList(connection, available)
+            } else {
+                Text(availablePlaceholder(checked: available != nil, isChecking: isChecking))
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .padding(.leading, AppSpacing.md)
+            }
+
+            HStack(spacing: AppSpacing.sm) {
+                PillButton(icon: "arrow.triangle.2.circlepath", label: "Check for new accounts", style: .secondary) {
+                    viewModel.bankSync.checkForNewAccounts(connection: connection)
+                }
+                .disabled(isChecking)
+                if isChecking { ProgressView().controlSize(.small) }
+                Spacer()
+            }
+            .padding(.leading, AppSpacing.md)
+            .padding(.top, AppSpacing.xs)
+        }
+        .padding(.top, AppSpacing.xs)
+    }
+
+    func manageSubheading(_ text: String) -> some View {
+        Text(text)
+            .appLabelStyle()
+            .foregroundStyle(Color.appPrimary.opacity(0.8))
+            .padding(.leading, AppSpacing.md)
+            .padding(.top, AppSpacing.xs)
+    }
+
+    func availablePlaceholder(checked: Bool, isChecking: Bool) -> String {
+        if isChecking { return "Checking…" }
+        if checked { return "No unlinked accounts at this institution." }
+        return "Tap below to look for accounts not yet linked to Cedar."
+    }
+
+    func availableAccountsList(_ connection: PlaidConnection, _ accounts: [PlaidAccount]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(accounts, id: \.account_id) { acct in
+                HStack(spacing: AppSpacing.md) {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text(acct.name)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                        Text(availableDetail(acct))
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                    }
+                    Spacer(minLength: AppSpacing.md)
+                    PillButton(icon: "link", label: "Link", style: .secondary) {
+                        viewModel.bankSync.linkAvailableAccount(connection: connection, plaidAccount: acct)
+                    }
+                    .fixedSize()
+                }
+                .padding(.vertical, AppSpacing.sm)
+
+                if acct.account_id != accounts.last?.account_id {
+                    Divider().overlay(Color.appOutlineVariant.opacity(0.25))
+                }
+            }
+        }
+        .padding(.leading, AppSpacing.md)
+    }
+
+    func availableDetail(_ acct: PlaidAccount) -> String {
+        let subtype = (acct.subtype ?? acct.type).replacingOccurrences(of: "_", with: " ")
+        let pieces = [subtype.isEmpty ? nil : subtype.capitalized,
+                      acct.mask.map { "•••• \($0)" }]
+            .compactMap { $0 }
+        return pieces.joined(separator: " · ")
+    }
+
+    func linkedAccountsList(_ rows: [BankSyncCoordinator.LinkedAccountRow]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(rows) { row in
+                HStack(spacing: AppSpacing.md) {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text(row.plaidAccountName)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                        Text("\(row.detail) → \(row.cedarAccountName)")
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                    }
+                    Spacer(minLength: AppSpacing.md)
+                    PillButton(icon: nil, label: "Unlink", style: .destructive) {
+                        viewModel.bankSync.requestUnlink(row)
+                    }
+                    .fixedSize()
+                }
+                .padding(.vertical, AppSpacing.sm)
+
+                if row.id != rows.last?.id {
+                    Divider().overlay(Color.appOutlineVariant.opacity(0.25))
+                }
+            }
+        }
+        .padding(.leading, AppSpacing.md)
+        .padding(.top, AppSpacing.xs)
+    }
+
+    func toggleExpanded(_ id: UUID) {
+        if expandedConnections.contains(id) {
+            expandedConnections.remove(id)
+        } else {
+            expandedConnections.insert(id)
+        }
+    }
+
+    func statusDot(for status: PlaidSyncStatus) -> some View {
+        let color: Color = {
+            switch status {
+            case .idle: return Color.appPrimary
+            case .syncing: return Color.appPrimary.opacity(0.6)
+            case .error: return Color.appError
+            }
+        }()
+        return Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+    }
+
+    func isSyncing(_ connection: PlaidConnection) -> Bool {
+        if connection.syncStatus == .syncing { return true }
+        if case .syncing(let id) = viewModel.bankSync.phase, id == connection.id { return true }
+        return false
+    }
+
+    func secondaryLine(for connection: PlaidConnection) -> String {
+        if connection.syncStatus == .error, let message = connection.lastErrorMessage {
+            return message
+        }
+        if let last = connection.lastSyncedAt {
+            let formatter = RelativeDateTimeFormatter()
+            formatter.unitsStyle = .full
+            return "Last synced \(formatter.localizedString(for: last, relativeTo: Date()))"
+        }
+        return "Not synced yet"
     }
 }
 

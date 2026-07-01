@@ -19,23 +19,51 @@ extension Transaction: FetchableRecord, PersistableRecord {
         static let recurrenceRule = Column("recurrenceRule")
         static let transferPairId = Column("transferPairId")
         static let isPending = Column("isPending")
+        static let plaidTransactionId = Column("plaidTransactionId")
+        static let importSource = Column("importSource")
+        static let needsReview = Column("needsReview")
+        static let plaidCategory = Column("plaidCategory")
     }
 
     init(row: Row) throws {
-        id = UUID(uuidString: row["id"])!
-        createdAt = row["createdAt"]
-        accountId = UUID(uuidString: row["accountId"])!
+        let id = UUID(uuidString: row["id"])!
+        let createdAt: Date = row["createdAt"]
+        let accountId = UUID(uuidString: row["accountId"])!
         let amountString: String = row["amount"]
-        amount = Decimal(string: amountString) ?? 0
-        date = row["date"]
-        merchant = row["merchant"]
-        note = row["note"]
-        categoryId = (row["categoryId"] as String?).flatMap(UUID.init(uuidString:))
-        receiptImagePath = row["receiptImagePath"]
-        isRecurring = row["isRecurring"]
-        recurrenceRule = row["recurrenceRule"]
-        transferPairId = (row["transferPairId"] as String?).flatMap(UUID.init(uuidString:))
-        isPending = row["isPending"]
+        let amount = Decimal(string: amountString) ?? 0
+        let date: Date = row["date"]
+        let merchant: String = row["merchant"]
+        let note: String? = row["note"]
+        let categoryId = (row["categoryId"] as String?).flatMap(UUID.init(uuidString:))
+        let receiptImagePath: String? = row["receiptImagePath"]
+        let isRecurring: Bool = row["isRecurring"]
+        let recurrenceRule: String? = row["recurrenceRule"]
+        let transferPairId = (row["transferPairId"] as String?).flatMap(UUID.init(uuidString:))
+        let isPending: Bool = row["isPending"]
+        let plaidTransactionId: String? = row["plaidTransactionId"]
+        let importSource: String? = row["importSource"]
+        let needsReview: Bool = row["needsReview"]
+        let plaidCategory: String? = row["plaidCategory"]
+
+        self.init(
+            id: id,
+            createdAt: createdAt,
+            accountId: accountId,
+            amount: amount,
+            date: date,
+            merchant: merchant,
+            note: note,
+            categoryId: categoryId,
+            receiptImagePath: receiptImagePath,
+            isRecurring: isRecurring,
+            recurrenceRule: recurrenceRule,
+            transferPairId: transferPairId,
+            isPending: isPending,
+            plaidTransactionId: plaidTransactionId,
+            importSource: importSource,
+            needsReview: needsReview,
+            plaidCategory: plaidCategory
+        )
     }
 
     func encode(to container: inout PersistenceContainer) throws {
@@ -52,6 +80,10 @@ extension Transaction: FetchableRecord, PersistableRecord {
         container["recurrenceRule"] = recurrenceRule
         container["transferPairId"] = transferPairId?.uuidString
         container["isPending"] = isPending
+        container["plaidTransactionId"] = plaidTransactionId
+        container["importSource"] = importSource
+        container["needsReview"] = needsReview
+        container["plaidCategory"] = plaidCategory
     }
 }
 
@@ -78,6 +110,9 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
                 }
                 if let isRecurring = filter.isRecurring {
                     request = request.filter(Transaction.Columns.isRecurring == isRecurring)
+                }
+                if let needsReview = filter.needsReview {
+                    request = request.filter(Transaction.Columns.needsReview == needsReview)
                 }
                 if let interval = filter.interval {
                     request = request
@@ -179,6 +214,18 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
         do {
             return try db.queue.read { dbConn in
                 try Transaction.filter(Transaction.Columns.transferPairId == pairId.uuidString).fetchAll(dbConn)
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func fetch(plaidTransactionId: String) throws -> Transaction? {
+        do {
+            return try db.queue.read { dbConn in
+                try Transaction
+                    .filter(Transaction.Columns.plaidTransactionId == plaidTransactionId)
+                    .fetchOne(dbConn)
             }
         } catch {
             throw AppError.databaseError(error)

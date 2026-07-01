@@ -77,7 +77,6 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
                 Divider().overlay(Color.appOutlineVariant.opacity(0.5))
             }
             resultsList
-                .fixedSize(horizontal: false, vertical: true)
         }
         .background(Color.appSurfaceContainerLowest)
         .overlay {
@@ -162,7 +161,11 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
             }
             .padding(AppSpacing.xs)
         }
-        .frame(maxHeight: 240)
+        // Explicit height (not max) because SwiftUI ScrollView's
+        // .frame(maxHeight:) is unreliable when wrapped in a VStack whose
+        // parent proposes a larger height — the ScrollView happily fills
+        // the proposed space. Fixed height = predictable panel.
+        .frame(height: 240)
     }
 
     // MARK: Actions

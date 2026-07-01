@@ -26,6 +26,10 @@ final class SettingsViewModel {
     var pendingReset: Bool = false
     var resetCompleted: Bool = false
 
+    // Bank Sync coordinator — owns the credentials/Link/mapping flow and
+    // the per-connection sync state surfaced in the Bank Sync section.
+    let bankSync: BankSyncCoordinator
+
     // Use cases
     private let exportTransactionsUseCase: ExportTransactionsUseCase
     private let importTransactionsUseCase: ImportTransactionsUseCase
@@ -39,6 +43,7 @@ final class SettingsViewModel {
         self.importTransactionsUseCase = container.importTransactions
         self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
         self.getAccountsUseCase = container.getAccounts
+        self.bankSync = container.bankSyncCoordinator
     }
 
     // MARK: - Theme
@@ -136,7 +141,7 @@ final class SettingsViewModel {
     func resetAllData() {
         let dbURL = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first?.appendingPathComponent("cedar.sqlite")
+            .first?.appendingPathComponent(PlaidEnvironment.current.databaseFileName)
         guard let dbURL else {
             dataActionMessage = .failure("Could not locate the Cedar database.")
             return

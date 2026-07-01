@@ -30,6 +30,9 @@ struct AccountsView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 titleSection
                 compositionSection
+                if viewModel.showBankOnboarding {
+                    bankOnboardingCard
+                }
                 if viewModel.hasAccounts {
                     ledgerControlsRow
                     ForEach(viewModel.groupedAccounts, id: \.group.id) { entry in
@@ -47,6 +50,15 @@ struct AccountsView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        // Host the shared Bank Sync flow (credentials/Link/mapping sheets +
+        // unlink/disconnect alerts) so the "Connect Bank" entry and the
+        // per-card synced badge can drive the same container-owned coordinator.
+        .bankSyncFlowIfAvailable(viewModel.bankSync)
+        // Reload once a connect/Link/sync flow settles so freshly-linked
+        // accounts and their badges appear without leaving the screen.
+        .onChange(of: viewModel.isBankFlowActive) { _, active in
+            if !active { viewModel.load() }
+        }
         .sheet(item: $editingAccount, onDismiss: { viewModel.load() }) { account in
             EditAccountView(viewModel: viewModel.makeEditViewModel(for: account))
         }
@@ -102,8 +114,66 @@ private extension AccountsView {
             PillButton(label: "Add Account", style: .secondary) {
                 onAddAccount?()
             }
+            // Connect a (first or additional) institution. Always available
+            // once a coordinator exists — Plaid is a core affordance, not a
+            // Settings-only one. Previews carry no coordinator, so it hides.
+            if viewModel.bankSync != nil {
+                PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary) {
+                    viewModel.connectBank()
+                }
+            }
+            // Only surfaces when at least one Plaid institution is
+            // connected. Calls Sync Now across every connection; the
+            // existing per-connection spinner state drives the disabled
+            // look here too.
+            if viewModel.hasBankConnections {
+                syncBanksButton
+            }
             Spacer()
             groupFilterPills
+        }
+    }
+
+    /// Shown until the first institution is connected. A prominent callout —
+    /// Plaid is a core feature, so a fresh ledger surfaces it up top rather
+    /// than burying it in Settings.
+    var bankOnboardingCard: some View {
+        HStack(alignment: .center, spacing: AppSpacing.lg) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Connect your bank")
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appPrimary)
+                Text("Import transactions automatically with your own Plaid account. No subscription required.")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: AppSpacing.md)
+            PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary, size: .large) {
+                viewModel.connectBank()
+            }
+        }
+        .padding(AppSpacing.lg)
+        .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
+    }
+
+    @ViewBuilder
+    var syncBanksButton: some View {
+        if viewModel.isSyncingBanks {
+            HStack(spacing: AppSpacing.xs) {
+                ProgressView().controlSize(.small)
+                Text("Syncing…")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+        } else {
+            PillButton(
+                icon: "arrow.triangle.2.circlepath",
+                label: "Sync Banks",
+                style: .secondary
+            ) {
+                viewModel.syncBankAccounts()
+            }
         }
     }
 
@@ -199,10 +269,11 @@ private extension AccountsView {
 // MARK: - Grouped account sections
 
 private extension AccountsView {
-    /// One section per occupied group: a serif heading paired with a
-    /// three-column row of period-aware cards. The trailing slot in the last
-    /// section holds a dashed "+" placeholder so newcomers see an in-grid
-    /// hook alongside the header button.
+    /// One section per occupied group: a serif heading over a wrapping
+    /// three-column grid of period-aware cards. Groups with more than three
+    /// accounts spill onto additional rows rather than being clipped; the
+    /// fixed columns keep every card the same width, including a short final
+    /// row.
     func accountGroupSection(group: AccountGroup, accounts: [Account]) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             // When a group filter is active, the pill itself announces what's
@@ -213,9 +284,15 @@ private extension AccountsView {
                     .foregroundStyle(Color.appPrimary)
             }
 
-            HStack(spacing: AppSpacing.md) {
-                ForEach(accounts.prefix(3)) { account in
+            let columns = [
+                GridItem(.flexible(), spacing: AppSpacing.md),
+                GridItem(.flexible(), spacing: AppSpacing.md),
+                GridItem(.flexible(), spacing: AppSpacing.md),
+            ]
+            LazyVGrid(columns: columns, spacing: AppSpacing.md) {
+                ForEach(accounts) { account in
                     let stats = viewModel.display(for: account)
+                    let synced = viewModel.syncedInfo(for: account.id)
                     AccountCard(
                         account: account,
                         liveBalance: viewModel.balanceMap[account.id],
@@ -225,18 +302,12 @@ private extension AccountsView {
                         inflowFormatted: stats.inflow,
                         outflowFormatted: stats.outflow,
                         onEdit: { editingAccount = account },
-                        onDelete: { pendingDelete = account }
+                        onDelete: { pendingDelete = account },
+                        syncBadgeInstitution: synced?.institutionName,
+                        onUnlinkSynced: synced == nil ? nil : { viewModel.requestUnlinkSynced(accountId: account.id) }
                     )
                     .frame(maxWidth: .infinity)
                     .onTapGesture { editingAccount = account }
-                }
-                // Pad to three columns so card widths stay constant across
-                // groups. The Add Account affordance lives in the ledger
-                // controls row, not as an in-grid tile.
-                if accounts.count < 3 {
-                    ForEach(0 ..< (3 - accounts.count), id: \.self) { _ in
-                        Color.clear.frame(maxWidth: .infinity)
-                    }
                 }
             }
         }

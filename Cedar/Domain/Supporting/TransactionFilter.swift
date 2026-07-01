@@ -7,6 +7,7 @@ struct TransactionFilter {
     var interval: DateInterval?
     var isPending: Bool?
     var isRecurring: Bool?
+    var needsReview: Bool?
 
     init(
         accountId: UUID? = nil,
@@ -14,7 +15,8 @@ struct TransactionFilter {
         tagId: UUID? = nil,
         interval: DateInterval? = nil,
         isPending: Bool? = nil,
-        isRecurring: Bool? = nil
+        isRecurring: Bool? = nil,
+        needsReview: Bool? = nil
     ) {
         self.accountId = accountId
         self.categoryId = categoryId
@@ -22,5 +24,6 @@ struct TransactionFilter {
         self.interval = interval
         self.isPending = isPending
         self.isRecurring = isRecurring
+        self.needsReview = needsReview
     }
 }
