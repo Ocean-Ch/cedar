@@ -167,7 +167,7 @@ private extension SettingsView {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 settingsRow(
                     label: "Display currency",
-                    caption: "Used for dashboard aggregates and totals."
+                    caption: "Accounts in other currencies are converted to this for totals."
                 ) {
                     currencyMenu
                 }
@@ -195,6 +195,21 @@ private extension SettingsView {
                         selection: Binding(
                             get: { preferences.defaultBudgetPeriod == .custom ? .monthly : preferences.defaultBudgetPeriod },
                             set: { viewModel.setDefaultBudgetPeriod($0) }
+                        )
+                    )
+                }
+                settingsRow(
+                    label: "Internal transfers",
+                    caption: "Count transfers between your own accounts in inflow and outflow totals."
+                ) {
+                    SegmentedPillPicker<Bool>(
+                        segments: [
+                            .init(label: "Exclude", value: false),
+                            .init(label: "Include", value: true),
+                        ],
+                        selection: Binding(
+                            get: { preferences.includeTransfersInFlows },
+                            set: { viewModel.setIncludeTransfersInFlows($0) }
                         )
                     )
                 }

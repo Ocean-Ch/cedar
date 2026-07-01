@@ -196,8 +196,12 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
     func sumSpending(categoryId: UUID, interval: DateInterval) throws -> Decimal {
         do {
             return try db.queue.read { dbConn in
+                // Exclude matched internal transfers so a categorized transfer
+                // leg never counts as budget spending — matches
+                // GetSpendingByCategoryUseCase, which also filters them out.
                 let rows = try Transaction
                     .filter(Transaction.Columns.categoryId == categoryId.uuidString)
+                    .filter(Transaction.Columns.transferPairId == nil)
                     .filter(Transaction.Columns.date >= interval.start)
                     .filter(Transaction.Columns.date <= interval.end)
                     .fetchAll(dbConn)

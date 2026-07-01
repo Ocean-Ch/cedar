@@ -27,6 +27,9 @@ struct SavePlaidAccountMappingUseCase {
 
     struct Input {
         var connectionId: UUID
+        /// The connection's institution (e.g. "Chase"). Used to disambiguate a
+        /// new account whose name collides with one that already exists.
+        var institutionName: String
         var items: [Item]
     }
 
@@ -54,6 +57,11 @@ struct SavePlaidAccountMappingUseCase {
         var savedLinks: [PlaidAccountLink] = []
         var createdAccounts: [Account] = []
 
+        // Names already taken — existing accounts plus any created earlier in
+        // this same batch — so a newly created account never collides. On a
+        // clash we disambiguate with the institution, e.g. "Checking (Chase)".
+        var usedNames = Set(try accounts.fetchAll().map { Self.normalize($0.name) })
+
         for item in input.items {
             let cedarAccountId: UUID
             switch item.target {
@@ -63,10 +71,15 @@ struct SavePlaidAccountMappingUseCase {
                 guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
                     throw AppError.validationFailed("New account name cannot be empty")
                 }
+                let resolvedName = Self.disambiguate(
+                    name: name,
+                    institution: input.institutionName,
+                    against: &usedNames
+                )
                 let account = Account(
                     id: UUID(),
                     createdAt: Date(),
-                    name: name,
+                    name: resolvedName,
                     type: type,
                     currency: currency.uppercased(),
                     openingBalance: openingBalance
@@ -91,5 +104,43 @@ struct SavePlaidAccountMappingUseCase {
         }
 
         return Output(savedLinks: savedLinks, createdAccounts: createdAccounts)
+    }
+
+    // MARK: - Name disambiguation
+
+    /// Case-insensitive, whitespace-trimmed key for name-collision checks.
+    private static func normalize(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespaces).lowercased()
+    }
+
+    /// Returns a name unique against `used`, reserving it as a side effect.
+    /// Tries the bare name, then "name (institution)", then numeric suffixes.
+    /// Only disambiguates on an actual collision — non-colliding names pass
+    /// through untouched.
+    private static func disambiguate(
+        name: String,
+        institution: String,
+        against used: inout Set<String>
+    ) -> String {
+        let base = name.trimmingCharacters(in: .whitespaces)
+        func reserve(_ candidate: String) -> String {
+            used.insert(normalize(candidate))
+            return candidate
+        }
+
+        if !used.contains(normalize(base)) { return reserve(base) }
+
+        let inst = institution.trimmingCharacters(in: .whitespaces)
+        if !inst.isEmpty {
+            let withInst = "\(base) (\(inst))"
+            if !used.contains(normalize(withInst)) { return reserve(withInst) }
+        }
+
+        var n = 2
+        while true {
+            let numbered = inst.isEmpty ? "\(base) \(n)" : "\(base) (\(inst) \(n))"
+            if !used.contains(normalize(numbered)) { return reserve(numbered) }
+            n += 1
+        }
     }
 }

@@ -71,6 +71,10 @@ final class SettingsViewModel {
         preferences.grainIntensity = value
     }
 
+    func setIncludeTransfersInFlows(_ value: Bool) {
+        preferences.includeTransfersInFlows = value
+    }
+
     // MARK: - Data ops
 
     /// Export all transactions to a CSV file at a user-chosen path.

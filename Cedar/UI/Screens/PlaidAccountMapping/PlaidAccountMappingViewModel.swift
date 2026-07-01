@@ -175,7 +175,7 @@ final class PlaidAccountMappingViewModel {
 
         do {
             output = try saveMapping.execute(
-                .init(connectionId: connectionId, items: items)
+                .init(connectionId: connectionId, institutionName: institutionName, items: items)
             )
             didSave = true
         } catch let AppError.validationFailed(message) {

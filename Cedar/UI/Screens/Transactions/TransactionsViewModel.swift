@@ -40,9 +40,14 @@ final class TransactionsViewModel {
 
     // MARK: - Summary stats (derived from full unfiltered set)
 
+    // Matched internal transfers sum across all accounts here, so counting both
+    // legs inflates both totals (e.g. a credit-card payment shows as an outflow
+    // on chequing and a deposit on the card). Excluded unless the user opts in
+    // via Settings (`transfersIncludedInFlows`). External transfers stay
+    // unpaired and always count.
     var netOutflow: String {
         let total = allTransactions
-            .filter { $0.amount < 0 }
+            .filter { $0.amount < 0 && (AppPreferences.transfersIncludedInFlows || $0.transferPairId == nil) }
             .reduce(Decimal(0)) { $0 + $1.amount }
         return NSDecimalNumber(decimal: abs(total)).doubleValue
             .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
@@ -50,7 +55,7 @@ final class TransactionsViewModel {
 
     var totalDeposits: String {
         let total = allTransactions
-            .filter { $0.amount > 0 }
+            .filter { $0.amount > 0 && (AppPreferences.transfersIncludedInFlows || $0.transferPairId == nil) }
             .reduce(Decimal(0)) { $0 + $1.amount }
         return NSDecimalNumber(decimal: total).doubleValue
             .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))

@@ -88,6 +88,11 @@ final class DashboardViewModel {
 
     private let topCategoriesLimit = 5
 
+    /// Net worth contribution from assets and liabilities (assets − liabilities).
+    /// Held constant across the net-worth history because these are point-in-time
+    /// values with no recorded per-day history. Set by `loadNetWorth`.
+    private var nonAccountNetWorth: Decimal = 0
+
     var netWorthFormatted: String {
         let value = NSDecimalNumber(decimal: netWorth).doubleValue
         return value.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
@@ -163,6 +168,7 @@ final class DashboardViewModel {
     private func loadNetWorth() throws {
         let output = try getNetWorthUseCase.execute()
         netWorth = output.netWorth
+        nonAccountNetWorth = output.assetsTotal - output.liabilitiesTotal
     }
 
     /// MTD = (net worth today − net worth at end of prior month) ÷ prior baseline.
@@ -304,7 +310,10 @@ final class DashboardViewModel {
     }
 
     /// Builds a truthful daily net-worth series by walking transactions forward
-    /// from the pre-transaction balance (`currentNetWorth − Σ tx.amount`).
+    /// from the pre-transaction account balance. Only the account portion of net
+    /// worth moves with the ledger; assets and liabilities have no per-day history,
+    /// so their net contribution (`nonAccountNetWorth`) is held constant across
+    /// every point rather than being folded into the transaction rewind.
     ///
     /// History begins at the earliest of any account's `createdAt` or the first
     /// transaction date — never before. There is no synthesized "pre-history"
@@ -329,11 +338,30 @@ final class DashboardViewModel {
         let startDay = calendar.startOfDay(for: earliestRaw)
         let endDay = calendar.startOfDay(for: now)
 
-        let currentWorth = NSDecimalNumber(decimal: netWorth).doubleValue
-        let totalChange = sortedTransactions.reduce(0.0) {
-            $0 + NSDecimalNumber(decimal: $1.amount).doubleValue
+        // Split net worth into its account portion (which moves with the ledger)
+        // and the constant assets−liabilities offset. Rewinding only the account
+        // portion keeps the chart honest when the ledger contains assets or
+        // liabilities — otherwise their value leaks into the transaction rewind
+        // and every historical point is wrong by (assets − liabilities).
+        // Convert each transaction into the display currency by its own
+        // account's currency, so the rewound series matches the converted
+        // net-worth headline (which sums account balances in display currency).
+        let display = AppPreferences.displayCurrencyCode
+        let converter = CurrencyConverter.shared
+        let currencyByAccount = Dictionary(
+            allAccounts.map { ($0.id, $0.currency) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        func convertedAmount(_ tx: Transaction) -> Double {
+            let value = converter.convert(tx.amount, from: currencyByAccount[tx.accountId] ?? display, to: display)
+            return NSDecimalNumber(decimal: value).doubleValue
         }
-        var runningBalance = currentWorth - totalChange
+
+        let offset = NSDecimalNumber(decimal: nonAccountNetWorth).doubleValue
+        let currentWorth = NSDecimalNumber(decimal: netWorth).doubleValue
+        let accountsNow = currentWorth - offset
+        let totalChange = sortedTransactions.reduce(0.0) { $0 + convertedAmount($1) }
+        var runningAccounts = accountsNow - totalChange
 
         var points: [NetWorthDataPoint] = []
         var txIndex = 0
@@ -341,10 +369,10 @@ final class DashboardViewModel {
         while day <= endDay {
             let nextDay = calendar.date(byAdding: .day, value: 1, to: day) ?? day
             while txIndex < sortedTransactions.count, sortedTransactions[txIndex].date < nextDay {
-                runningBalance += NSDecimalNumber(decimal: sortedTransactions[txIndex].amount).doubleValue
+                runningAccounts += convertedAmount(sortedTransactions[txIndex])
                 txIndex += 1
             }
-            points.append(NetWorthDataPoint(date: day, amount: runningBalance))
+            points.append(NetWorthDataPoint(date: day, amount: runningAccounts + offset))
             if nextDay == day { break }
             day = nextDay
         }

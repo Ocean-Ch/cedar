@@ -926,7 +926,7 @@ final class BankSyncCoordinator {
                 }
             }
             if !items.isEmpty {
-                _ = try saveMapping.execute(.init(connectionId: connection.id, items: items))
+                _ = try saveMapping.execute(.init(connectionId: connection.id, institutionName: name, items: items))
             }
             availableAccountsByConnection[connection.id] = unmatched
 

@@ -21,6 +21,7 @@ final class AppPreferences {
         static let weekStartsOn         = "cedar.preferences.weekStartsOn"
         static let defaultBudgetPeriod  = "cedar.preferences.defaultBudgetPeriod"
         static let grainIntensity       = "cedar.preferences.grainIntensity"
+        static let includeTransfersInFlows = "cedar.preferences.includeTransfersInFlows"
     }
 
     // MARK: Stored values
@@ -70,6 +71,24 @@ final class AppPreferences {
         }
     }
 
+    /// Whether internal transfers between the user's own accounts count toward
+    /// inflow / outflow totals. Off by default: a transfer moves money you
+    /// already have, so counting it inflates both sides. Only *matched*
+    /// transfers (`transferPairId != nil`) are excluded — external transfers
+    /// stay unpaired and always count.
+    var includeTransfersInFlows: Bool {
+        didSet {
+            guard oldValue != includeTransfersInFlows else { return }
+            UserDefaults.standard.set(includeTransfersInFlows, forKey: Key.includeTransfersInFlows)
+            AppPreferences.transfersIncludedInFlows = includeTransfersInFlows
+        }
+    }
+
+    /// Process-wide mirror of `includeTransfersInFlows` so plain aggregate
+    /// helpers and view models can read it without an injected reference.
+    /// Same pattern as `displayCurrencyCode`.
+    nonisolated(unsafe) static var transfersIncludedInFlows: Bool = false
+
     /// How strongly the canvas grain overlay is rendered, as an opacity
     /// multiplier in `[GrainIntensity.min, GrainIntensity.max]`. A value of
     /// `0` skips the overlay entirely.
@@ -93,12 +112,15 @@ final class AppPreferences {
         let period = (defaults.string(forKey: Key.defaultBudgetPeriod).flatMap(BudgetPeriod.init(rawValue:))) ?? .monthly
         let storedGrain = defaults.object(forKey: Key.grainIntensity) as? Double
         let grain = GrainIntensity.clamp(storedGrain ?? GrainIntensity.default)
+        let includeTransfers = defaults.bool(forKey: Key.includeTransfersInFlows)
         self.displayCurrency = currency
         self.weekStartsOn = week
         self.defaultBudgetPeriod = period
         self.grainIntensity = grain
+        self.includeTransfersInFlows = includeTransfers
         AppPreferences.displayCurrencyCode = currency
         AppPreferences.weekStartFirstWeekday = week.calendarFirstWeekday
+        AppPreferences.transfersIncludedInFlows = includeTransfers
     }
 
     // MARK: Derived
