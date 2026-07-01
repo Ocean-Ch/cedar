@@ -314,8 +314,15 @@ final class AccountsViewModel {
     private func recomputeComposition() {
         var assetsByGroup: [AccountGroup: Decimal] = [:]
         var liabilitiesByGroup: [AccountGroup: Decimal] = [:]
+        // Composition totals span every account, so convert each balance into
+        // the display currency before bucketing — otherwise a CAD and a USD
+        // account would be added as if they were the same unit. Conversion
+        // preserves sign, so the asset/liability split is unaffected.
+        let display = AppPreferences.displayCurrencyCode
+        let converter = CurrencyConverter.shared
         for account in accounts {
-            let balance = balanceMap[account.id] ?? account.openingBalance
+            let rawBalance = balanceMap[account.id] ?? account.openingBalance
+            let balance = converter.convert(rawBalance, from: account.currency, to: display)
             let group = AccountGroup.group(for: account.type)
             if balance > 0 {
                 assetsByGroup[group, default: 0] += balance
@@ -333,12 +340,9 @@ final class AccountsViewModel {
         }
         assetsTotal = self.assetsByGroup.reduce(0) { $0 + $1.amount }
         liabilitiesTotal = self.liabilitiesByGroup.reduce(0) { $0 + $1.amount }
-        primaryCurrency = mostCommonCurrency()
-    }
-
-    private func mostCommonCurrency() -> String {
-        let counts = accounts.reduce(into: [String: Int]()) { $0[$1.currency, default: 0] += 1 }
-        return counts.max(by: { $0.value < $1.value })?.key ?? "USD"
+        // Totals are now expressed in the display currency (balances converted
+        // above), so the composition strip formats against that.
+        primaryCurrency = display
     }
 
     /// Rebuild every per-account stat block from the cached transaction
@@ -388,10 +392,14 @@ final class AccountsViewModel {
         let inWindow = transactions.filter { $0.date >= windowStart && $0.date <= referenceDate }
 
         // Inflow / outflow over the window. Signed: deposits are positive
-        // amounts; expenses are absolute value of negatives.
+        // amounts; expenses are absolute value of negatives. Matched internal
+        // transfers are skipped unless the user opts in via Settings — a
+        // transfer moves money between the user's own accounts, not real
+        // inflow/outflow for the household.
         var inflow = Decimal.zero
         var outflow = Decimal.zero
         for tx in inWindow {
+            if !AppPreferences.transfersIncludedInFlows, tx.transferPairId != nil { continue }
             if tx.amount > 0 { inflow += tx.amount }
             else if tx.amount < 0 { outflow += -tx.amount }
         }

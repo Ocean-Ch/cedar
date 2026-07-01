@@ -52,6 +52,10 @@ struct ContentView: View {
     private let themeManager: ThemeManager
     @Bindable private var preferences: AppPreferences
 
+    /// Held for launch-time work that isn't owned by a single screen VM
+    /// (e.g. refreshing exchange rates).
+    private let container: DependencyContainer
+
     @State private var dashboardViewModel: DashboardViewModel
     @State private var accountsViewModel: AccountsViewModel
     @State private var transactionsViewModel: TransactionsViewModel
@@ -64,6 +68,7 @@ struct ContentView: View {
     @State private var settingsViewModel: SettingsViewModel
 
     init(container: DependencyContainer) {
+        self.container         = container
         self.themeManager      = container.themeManager
         self.preferences       = container.preferences
         _dashboardViewModel    = State(initialValue: DashboardViewModel(container: container))
@@ -159,6 +164,23 @@ struct ContentView: View {
         // fires and forgets.
         .task {
             settingsViewModel.bankSync.syncAllOnLaunch()
+        }
+        // Refresh FX rates once per launch, then reload the money-facing
+        // screens so converted aggregates reflect today's rates. Fire-and-
+        // forget: on failure the cached snapshot (loaded at init) still drives
+        // conversion, so this never blocks or errors in the user's face.
+        .task {
+            do {
+                try await container.refreshExchangeRates.execute()
+                // Reload the money-facing screens so converted aggregates
+                // reflect today's rates.
+                dashboardViewModel.load()
+                accountsViewModel.load()
+                transactionsViewModel.load()
+            } catch {
+                // Cached rates (loaded at init) still drive conversion — a
+                // failed refresh is a silent no-op, not a user-facing error.
+            }
         }
     }
 

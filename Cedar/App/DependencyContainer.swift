@@ -27,6 +27,7 @@ class DependencyContainer {
     lazy var liabilityRepo: LiabilityRepositoryProtocol = GRDBLiabilityRepository(db: db)
     lazy var plaidConnectionRepo: PlaidConnectionRepositoryProtocol = GRDBPlaidConnectionRepository(db: db)
     lazy var plaidAccountLinkRepo: PlaidAccountLinkRepositoryProtocol = GRDBPlaidAccountLinkRepository(db: db)
+    lazy var exchangeRateRepo: ExchangeRateRepositoryProtocol = GRDBExchangeRateRepository(db: db)
 
     // MARK: - Plaid services
     lazy var plaidKeychain: PlaidKeychainService = PlaidKeychainService()
@@ -140,10 +141,22 @@ class DependencyContainer {
 
     lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, transactions: transactionRepo, assets: assetRepo, liabilities: liabilityRepo)
     lazy var getSpendingByCategory = GetSpendingByCategoryUseCase(transactions: transactionRepo, categories: categoryRepo)
+
+    // MARK: - Exchange rates (multi-currency)
+
+    lazy var exchangeRateProvider: ExchangeRateProvider = FrankfurterExchangeRateProvider()
+    lazy var refreshExchangeRates = RefreshExchangeRatesUseCase(
+        provider: exchangeRateProvider,
+        repo: exchangeRateRepo
+    )
     lazy var getSpendingOverTime = GetSpendingOverTimeUseCase(transactions: transactionRepo)
     lazy var getBudgetVsActual = GetBudgetVsActualUseCase(budgets: budgetRepo, transactions: transactionRepo, categories: categoryRepo)
 
     init(db: AppDatabase) {
         self.db = db
+        // Seed the shared currency converter from the last cached snapshot so
+        // the very first render already converts. A network refresh runs on
+        // launch (see ContentView) to bring it up to date.
+        refreshExchangeRates.loadFromCache()
     }
 }
