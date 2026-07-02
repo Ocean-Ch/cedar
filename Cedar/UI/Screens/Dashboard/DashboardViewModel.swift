@@ -52,6 +52,9 @@ final class DashboardViewModel {
     // MARK: - State
 
     var netWorth: Decimal = 0
+    /// Net worth composed per currency, for the per-currency inline breakdown.
+    /// `netWorth` stays the convert-mode single figure; this drives display.
+    var netWorthBreakdown = MoneyBreakdown()
     var netWorthDelta: String = ""
     var isDeltaPositive: Bool = true
     var recentTransactions: [Transaction] = []
@@ -60,6 +63,9 @@ final class DashboardViewModel {
     /// on the view model in case future surfaces need it; the dashboard's own
     /// Budget Health card now uses `budgetUtilizationSlices` instead.
     var categorySlices: [TreeRingSlice] = []
+    /// Per-currency composition of this month's total spend, for the
+    /// per-currency inline breakdown on the total-spent figure.
+    var spendingTotalBreakdown = MoneyBreakdown()
     /// Per-category utilization (spent / budgeted) for the dashboard "Budget
     /// Health" ring. Empty when the user hasn't created any budgets.
     var budgetUtilizationSlices: [TreeRingSlice] = []
@@ -94,13 +100,11 @@ final class DashboardViewModel {
     private var nonAccountNetWorth: Decimal = 0
 
     var netWorthFormatted: String {
-        let value = NSDecimalNumber(decimal: netWorth).doubleValue
-        return value.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
+        MoneyFormat.aggregate(netWorthBreakdown)
     }
 
     var totalSpendFormatted: String {
-        let total = categorySlices.reduce(0) { $0 + $1.value }
-        return total.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
+        MoneyFormat.aggregate(spendingTotalBreakdown)
     }
 
     // MARK: - Use Cases
@@ -168,6 +172,7 @@ final class DashboardViewModel {
     private func loadNetWorth() throws {
         let output = try getNetWorthUseCase.execute()
         netWorth = output.netWorth
+        netWorthBreakdown = output.netWorthBreakdown
         nonAccountNetWorth = output.assetsTotal - output.liabilitiesTotal
     }
 
@@ -219,6 +224,7 @@ final class DashboardViewModel {
             .init(interval: interval, includeSubcategories: false)
         )
         categorySlices = TreeRingChart.makeSlices(from: spending)
+        spendingTotalBreakdown = spending.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
         // Map needs *every* category so the Recent Activity rows can resolve
         // their icon — income categories and zero-spend expense categories
         // wouldn't appear in `spending`, which is filtered to the current

@@ -42,9 +42,14 @@ struct SettingsView: View {
             .padding(.vertical, AppSpacing.lg)
         }
         .background(Color.appSurface)
-        // Host must sit above the ScrollView (which clips its content) so the
-        // floating dropdown panel can render over the scrollable section
-        // cards without being chopped at the card edge.
+        // The floating-picker host must wrap the ScrollView as a *fixed-frame
+        // ancestor*, not sit on the ScrollView itself. Hosted on the ScrollView
+        // directly, a trigger's `.bounds` anchor resolves in the scrolling
+        // *content* space, so the panel lands at the content-Y and detaches
+        // vertically by the scroll offset (the currency-dropdown bug). Reading
+        // the anchor from a pane-filling ancestor resolves it in viewport space
+        // — the same structure FormSheet uses for its modal pickers.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .floatingPickerOverlayHost()
         .alert("Reset all data?", isPresented: $showResetConfirm) {
             Button("Delete Everything", role: .destructive) {
@@ -167,9 +172,21 @@ private extension SettingsView {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 settingsRow(
                     label: "Display currency",
-                    caption: "Accounts in other currencies are converted to this for totals."
+                    caption: "The currency other currencies are converted into for rollups."
                 ) {
                     currencyMenu
+                }
+                settingsRow(
+                    label: "Currency totals",
+                    caption: "Convert mixed-currency totals into one figure, or break them out per currency."
+                ) {
+                    SegmentedPillPicker<CurrencyAggregationMode>(
+                        segments: CurrencyAggregationMode.allCases.map { .init(label: $0.label, value: $0) },
+                        selection: Binding(
+                            get: { preferences.currencyAggregationMode },
+                            set: { viewModel.setCurrencyAggregationMode($0) }
+                        )
+                    )
                 }
                 settingsRow(
                     label: "Week starts on",

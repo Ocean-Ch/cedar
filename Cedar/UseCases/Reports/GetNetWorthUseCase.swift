@@ -20,6 +20,11 @@ struct GetNetWorthUseCase {
         var liabilitiesTotal: Decimal
         var netWorth: Decimal
         var breakdown: [NetWorthLineItem]
+        /// Net worth composed per currency (each account in its own currency;
+        /// assets − liabilities in the display currency, since those carry no
+        /// currency of their own). Drives the per-currency inline breakdown;
+        /// `netWorth` remains the convert-mode single figure.
+        var netWorthBreakdown: MoneyBreakdown
     }
 
     private let accounts: AccountRepositoryProtocol
@@ -71,12 +76,19 @@ struct GetNetWorthUseCase {
         breakdown += allAssets.map { NetWorthLineItem(name: $0.name, value: $0.currentValue, type: .asset) }
         breakdown += allLiabilities.map { NetWorthLineItem(name: $0.name, value: -$0.currentBalance, type: .liability) }
 
+        // Per-currency composition: each account contributes in its own
+        // currency; assets and liabilities net into the display currency.
+        var netWorthBreakdown = MoneyBreakdown()
+        for line in liveBalances { netWorthBreakdown.add(line.balance, line.account.currency) }
+        netWorthBreakdown.add(assetsTotal - liabilitiesTotal, display)
+
         return Output(
             accountsTotal: accountsTotal,
             assetsTotal: assetsTotal,
             liabilitiesTotal: liabilitiesTotal,
             netWorth: netWorth,
-            breakdown: breakdown
+            breakdown: breakdown,
+            netWorthBreakdown: netWorthBreakdown
         )
     }
 }
