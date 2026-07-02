@@ -1,17 +1,23 @@
 import Foundation
 
 /// Resolves the Plaid runtime environment from the `CEDAR_PLAID_ENV` scheme
-/// variable. Sandbox is a developer-only mode (per spec) that stays fully
-/// isolated from real data: it targets Plaid's sandbox host AND a separate
-/// on-disk database + Keychain namespace, so a developer can connect test
-/// banks without touching production connections, transactions, or keys.
+/// variable. Sandbox and mock are developer-only modes (per spec) that stay
+/// fully isolated from real data: each targets its own on-disk database +
+/// Keychain namespace, so a developer can connect test banks (sandbox) or load
+/// synthetic demo data (mock) without touching production connections,
+/// transactions, or keys.
 ///
-/// Anything other than `sandbox` — including the variable being unset —
-/// resolves to `.production`, which keeps the original database filename and
-/// Keychain accounts so existing installs are found unchanged.
+/// • `sandbox` → Plaid's sandbox host + `cedar-sandbox.sqlite`.
+/// • `mock`    → synthetic multi-currency demo data seeded into
+///   `cedar-mock.sqlite` (see `MockDataSeeder`). No live Plaid data.
+///
+/// Anything else — including the variable being unset — resolves to
+/// `.production`, which keeps the original database filename and Keychain
+/// accounts so existing installs are found unchanged.
 enum PlaidEnvironment {
     case production
     case sandbox
+    case mock
 
     /// Read once at first use. Process-wide and immutable for the run, which
     /// is what makes it safe to bake into values persisted per environment
@@ -20,36 +26,52 @@ enum PlaidEnvironment {
         let raw = ProcessInfo.processInfo.environment["CEDAR_PLAID_ENV"]?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
-        return raw == "sandbox" ? .sandbox : .production
+        switch raw {
+        case "sandbox": return .sandbox
+        case "mock":    return .mock
+        default:        return .production
+        }
     }()
 
-    /// Plaid REST API host.
-    var apiHost: String {
+    /// Short lowercase label for diagnostics (e.g. the DebugServer `/health`).
+    var name: String {
         switch self {
-        case .production: return "production.plaid.com"
-        case .sandbox: return "sandbox.plaid.com"
+        case .production: return "production"
+        case .sandbox:    return "sandbox"
+        case .mock:       return "mock"
         }
     }
 
-    /// On-disk SQLite filename. Sandbox uses a separate file so test data
-    /// never lands in the production ledger; production keeps the original
-    /// name so an existing database is opened unchanged.
+    /// Plaid REST API host. Mock never talks to Plaid, but if a stray call is
+    /// ever made it points at the sandbox host so production data is untouched.
+    var apiHost: String {
+        switch self {
+        case .production:      return "production.plaid.com"
+        case .sandbox, .mock:  return "sandbox.plaid.com"
+        }
+    }
+
+    /// On-disk SQLite filename. Sandbox and mock each use a separate file so
+    /// their data never lands in the production ledger; production keeps the
+    /// original name so an existing database is opened unchanged.
     var databaseFileName: String {
         switch self {
         case .production: return "cedar.sqlite"
-        case .sandbox: return "cedar-sandbox.sqlite"
+        case .sandbox:    return "cedar-sandbox.sqlite"
+        case .mock:       return "cedar-mock.sqlite"
         }
     }
 
     /// Suffix appended to the *fixed-name* Keychain accounts (the shared
-    /// credentials blob and its existence flag) so sandbox keys never
+    /// credentials blob and its existence flag) so non-production keys never
     /// overwrite production keys. Empty for production keeps existing items
     /// addressable. Per-connection access tokens are already UUID-unique and
     /// live in env-specific databases, so they need no suffix.
     var keychainSuffix: String {
         switch self {
         case .production: return ""
-        case .sandbox: return ".sandbox"
+        case .sandbox:    return ".sandbox"
+        case .mock:       return ".mock"
         }
     }
 }

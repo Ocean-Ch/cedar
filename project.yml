@@ -44,9 +44,12 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
 
 # Schemes are declared here (not hand-edited in the gitignored .xcodeproj) so
-# they survive `xcodegen generate` and stay in version control. The Sandbox
-# scheme sets CEDAR_PLAID_ENV=sandbox, which routes Plaid to the sandbox host
-# AND isolates a separate database + Keychain namespace — see PlaidEnvironment.
+# they survive `xcodegen generate` and stay in version control.
+#   • Cedar-Sandbox sets CEDAR_PLAID_ENV=sandbox → Plaid sandbox host + isolated
+#     cedar-sandbox.sqlite + Keychain namespace.
+#   • Cedar-Mock sets CEDAR_PLAID_ENV=mock → isolated cedar-mock.sqlite seeded
+#     with synthetic multi-currency demo data on first launch (MockDataSeeder).
+# Both isolate their database from the real `Cedar` scheme — see PlaidEnvironment.
 schemes:
   Cedar:
     build:
@@ -81,6 +84,34 @@ schemes:
           isEnabled: true
         # Starts the read-only DebugServer introspection API on
         # http://127.0.0.1:8722 (DEBUG builds only) for agent verification.
+        - variable: CEDAR_DEBUG_API
+          value: "1"
+          isEnabled: true
+    test:
+      config: Debug
+      targets:
+        - CedarTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
+  # Developer demo mode: runs against the isolated cedar-mock.sqlite and seeds
+  # synthetic multi-currency (CAD + USD) data on first launch via MockDataSeeder
+  # (no-op if that DB already has data). Never touches the real cedar.sqlite.
+  Cedar-Mock:
+    build:
+      targets:
+        Cedar: all
+    run:
+      config: Debug
+      environmentVariables:
+        - variable: CEDAR_PLAID_ENV
+          value: mock
+          isEnabled: true
+        # Also expose the read-only DebugServer so seeded data can be verified.
         - variable: CEDAR_DEBUG_API
           value: "1"
           isEnabled: true

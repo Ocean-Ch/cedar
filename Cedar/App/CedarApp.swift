@@ -18,8 +18,15 @@ struct CedarApp: App {
         _ = container.preferences
         registerBundleFonts()
         #if DEBUG
+        // Seed synthetic multi-currency demo data into the isolated
+        // cedar-mock.sqlite when running the Cedar-Mock scheme
+        // (CEDAR_PLAID_ENV=mock). No-op on a non-empty database, and never
+        // reached for the real `Cedar` scheme.
+        if PlaidEnvironment.current == .mock {
+            MockDataSeeder(container: container).seedIfEmpty()
+        }
         // Read-only introspection API for automated screen verification.
-        // No-op unless CEDAR_DEBUG_API is set (the Cedar-Sandbox scheme).
+        // No-op unless CEDAR_DEBUG_API is set (the Cedar-Sandbox / Cedar-Mock schemes).
         container.debugServer.startIfEnabled()
         #endif
     }

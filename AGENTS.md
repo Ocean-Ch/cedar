@@ -17,6 +17,15 @@ Two things are gated behind the **`Cedar-Sandbox`** Xcode scheme (declared in
 
 Running the plain **`Cedar`** scheme uses real data and starts **no** server.
 
+There is also a **`Cedar-Mock`** scheme for a populated demo without Plaid:
+
+| Env var | Effect |
+|---|---|
+| `CEDAR_PLAID_ENV=mock` | Isolated DB `cedar-mock.sqlite` + Keychain namespace. On first launch, `MockDataSeeder` fills it with synthetic **multi-currency (CAD + USD)** data — accounts, transactions, transfers, assets, liabilities, budgets, and a cached FX snapshot. No-op if that DB already has data. |
+
+`make mock` builds + launches it (seeding on first run); `make reset-mock-db`
+wipes it to reseed. See "Mock demo data" below.
+
 ### Start it
 
 Run the `Cedar-Sandbox` scheme from Xcode (or launch the built binary with both
@@ -60,6 +69,27 @@ curl -s $B/screens/accounts                           # balances rolled up corre
 
 ```bash
 make reset-sandbox-db   # removes cedar-sandbox.sqlite; leaves real cedar.sqlite untouched
+```
+
+## Mock demo data
+
+Populate an isolated database with synthetic multi-currency data (no Plaid, no
+network) and open the app on it:
+
+```bash
+make mock               # regen project → build Cedar-Mock → launch (seeds cedar-mock.sqlite if empty)
+make reset-mock-db      # wipe cedar-mock.sqlite to reseed; leaves real cedar.sqlite untouched
+```
+
+The seed (`Cedar/Debug/MockDataSeeder.swift`, `#if DEBUG`) runs only under the
+`Cedar-Mock` scheme and only on an empty DB. It writes through the app's real
+repositories, so every row is schema-correct. Verify via the debug API (also
+enabled by the scheme):
+
+```bash
+curl -s http://127.0.0.1:8722/health           # "environment": "mock", "databaseFile": "cedar-mock.sqlite"
+curl -s http://127.0.0.1:8722/screens/accounts # mix of CAD + USD accounts
+curl -s http://127.0.0.1:8722/reports/networth # CAD balances converted into the display currency
 ```
 
 ## Notes

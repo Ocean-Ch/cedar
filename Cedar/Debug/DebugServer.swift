@@ -70,8 +70,7 @@ final class DebugServer: @unchecked Sendable {
         thread.stackSize = 1 << 20
         thread.start()
 
-        let env = PlaidEnvironment.current == .sandbox ? "sandbox" : "production"
-        NSLog("[DebugServer] read-only API on http://127.0.0.1:\(port)  (env=\(env), db=\(PlaidEnvironment.current.databaseFileName))")
+        NSLog("[DebugServer] read-only API on http://127.0.0.1:\(port)  (env=\(PlaidEnvironment.current.name), db=\(PlaidEnvironment.current.databaseFileName))")
     }
 
     // MARK: - Socket plumbing (background thread)
@@ -168,7 +167,7 @@ final class DebugServer: @unchecked Sendable {
     private func healthDTO() -> HealthDTO {
         HealthDTO(
             ok: true,
-            environment: PlaidEnvironment.current == .sandbox ? "sandbox" : "production",
+            environment: PlaidEnvironment.current.name,
             databaseFile: PlaidEnvironment.current.databaseFileName,
             time: Date(),
             routes: Self.routeList
