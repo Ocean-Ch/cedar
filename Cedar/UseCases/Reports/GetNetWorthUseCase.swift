@@ -52,7 +52,9 @@ struct GetNetWorthUseCase {
 
         let txByAccount = Dictionary(grouping: allTransactions, by: { $0.accountId })
         let liveBalances: [(account: Account, balance: Decimal)] = allAccounts.map { account in
-            let sum = (txByAccount[account.id] ?? []).reduce(Decimal.zero) { $0 + $1.amount }
+            // Pending rows are excluded so net worth tracks the bank's posted
+            // balance (see `Sequence.posted`).
+            let sum = (txByAccount[account.id] ?? []).posted.reduce(Decimal.zero) { $0 + $1.amount }
             return (account, account.openingBalance + sum)
         }
 

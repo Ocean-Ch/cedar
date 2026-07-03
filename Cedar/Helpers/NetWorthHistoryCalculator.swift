@@ -46,7 +46,10 @@ enum NetWorthHistoryCalculator {
         calendar: Calendar = .current,
         now: Date = Date()
     ) -> [NetWorthHistoryPoint] {
-        let sortedTransactions = transactions.sorted { $0.date < $1.date }
+        // Pending rows are excluded so the curve rewinds from the same posted
+        // balance the net-worth headline uses (see `Sequence.posted`); a pending
+        // charge must not carve a dip the balance doesn't reflect.
+        let sortedTransactions = transactions.posted.sorted { $0.date < $1.date }
 
         let earliestAccount = accounts.map(\.createdAt).min()
         let earliestTransaction = sortedTransactions.first?.date

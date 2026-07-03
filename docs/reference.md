@@ -7,7 +7,7 @@
 ## Domain entities
 
 ### Account
-A financial account the user owns. Every transaction belongs to one. Types span everyday banking and brokerage: chequing, savings, credit, investment, cash. Each account carries an opening balance recorded at creation; the **live balance is always derived** (`openingBalance + Σ transactions`) — never edited directly. Each account holds a single currency.
+A financial account the user owns. Every transaction belongs to one. Types span everyday banking and brokerage: chequing, savings, credit, investment, cash. Each account carries an opening balance recorded at creation; the **live balance is always derived** (`openingBalance + Σ posted transactions`) — never edited directly. Pending transactions stay visible in lists but are excluded from balances and net worth (see `Sequence.posted`), so the total tracks the bank's posted balance and doesn't drift when a pending charge later posts. Each account holds a single currency.
 
 ### Transaction
 A single money event — in, out, or a transfer between accounts. Signed `amount` (negative = expense, positive = income). Has exactly **one category** and zero or more **tags**. Optional note and receipt path. Transfers are represented as two linked transactions joined by a shared `transferPairId`; transfers are excluded from spending reports. Pending vs. posted is tracked for bank imports.
