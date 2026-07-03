@@ -101,6 +101,14 @@ struct TransactionRow: View {
                         }
                         transferBadge
                     }
+                    if transaction.isPending {
+                        if categoryName != nil || accountName != nil || recurrenceLabel != nil || transaction.transferPairId != nil {
+                            Text("·")
+                                .font(.appBody)
+                                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
+                        }
+                        pendingBadge
+                    }
                 }
             }
 
@@ -159,6 +167,26 @@ struct TransactionRow: View {
         .overlay {
             Capsule()
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
+        }
+    }
+
+    /// Flags a charge the bank hasn't posted yet. Pending rows stay visible in
+    /// the list but don't count toward balances (see `Sequence.posted`), so the
+    /// badge explains why a charge you can see isn't reflected in the balance.
+    /// Tinted with the warning token to read as provisional, not neutral.
+    private var pendingBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "clock")
+                .font(.system(size: 9, weight: .regular))
+            Text("Pending")
+                .appLabelStyle()
+        }
+        .foregroundStyle(Color.appWarning)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1)
+        .overlay {
+            Capsule()
+                .stroke(Color.appWarning.opacity(0.5), lineWidth: 1)
         }
     }
 

@@ -35,6 +35,12 @@ struct AccountCard: View {
     /// Pre-formatted "money out" total for the selected period — sums of
     /// absolute values of negative transactions. Nil hides the row.
     var outflowFormatted: String? = nil
+    /// Pre-formatted net internal-transfer total for the period, shown as its
+    /// own ⇄ chip so IN/OUT stay "spending/income" while the balance still
+    /// reconciles. Nil (the default, and whenever net transfers are zero) hides
+    /// the chip. `transfersInbound` picks the "in" vs "out" label.
+    var transfersFormatted: String? = nil
+    var transfersInbound: Bool = true
 
     // Optional row actions. When either is non-nil, hover reveals icon controls.
     var onEdit: (() -> Void)? = nil
@@ -262,6 +268,22 @@ struct AccountCard: View {
                     label: flow.negativeLabel,
                     arrow: flow.negativeArrow,
                     arrowTint: Color.appOnSecondaryContainer.opacity(0.7)
+                )
+            }
+            // Internal transfers as a distinct, neutral chip — money moved
+            // between the user's own accounts, kept out of IN/OUT but shown so
+            // the balance change is explained.
+            if let transfers = transfersFormatted {
+                if flow.positiveAmount != nil || flow.negativeAmount != nil {
+                    Text("·")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.4))
+                }
+                flowItem(
+                    amount: transfers,
+                    label: transfersInbound ? "in" : "out",
+                    arrow: "arrow.left.arrow.right",
+                    arrowTint: Color.appOnSurfaceVariant.opacity(0.6)
                 )
             }
         }

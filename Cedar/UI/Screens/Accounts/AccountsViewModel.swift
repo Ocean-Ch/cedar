@@ -38,6 +38,11 @@ struct AccountPeriodStats {
     var sparkline: [Double]
     var inflow: Decimal
     var outflow: Decimal
+    /// Signed net of internal transfers in the window (money moved between the
+    /// user's own accounts). Shown as its own figure so IN/OUT keep meaning
+    /// real spending/income while the balance still reconciles. Defaults to 0
+    /// so preview fixtures need not supply it.
+    var transfersNet: Decimal = 0
     /// Endpoint-to-endpoint % change across the window — nil when the start
     /// balance is zero (no meaningful denominator).
     var percentChange: Double?
@@ -389,24 +394,22 @@ final class AccountsViewModel {
         windowStart: Date,
         referenceDate: Date
     ) -> AccountPeriodStats {
-        let inWindow = transactions.filter { $0.date >= windowStart && $0.date <= referenceDate }
-
-        // Inflow / outflow over the window. Signed: deposits are positive
-        // amounts; expenses are absolute value of negatives. Matched internal
-        // transfers are skipped unless the user opts in via Settings — a
-        // transfer moves money between the user's own accounts, not real
-        // inflow/outflow for the household.
-        var inflow = Decimal.zero
-        var outflow = Decimal.zero
-        for tx in inWindow {
-            if !AppPreferences.transfersIncludedInFlows, tx.transferPairId != nil { continue }
-            if tx.amount > 0 { inflow += tx.amount }
-            else if tx.amount < 0 { outflow += -tx.amount }
-        }
-
-        // Balance at start of window = live - (sum of transactions in window).
-        let netInWindow = inWindow.reduce(Decimal.zero) { $0 + $1.amount }
-        let startBalance = liveBalance - netInWindow
+        // Inflow / outflow over the window (posted only), the balance the
+        // account already held at the window start, and the net internal
+        // transfers. Transfers are always broken out on the card (hence
+        // `includeTransfersInFlows: false` regardless of the household setting)
+        // so IN/OUT read as real spending/income. Shared with the debug API so
+        // the card and the introspection endpoint never disagree.
+        let flows = AccountFlowsCalculator.flows(
+            liveBalance: liveBalance,
+            transactions: transactions,
+            windowStart: windowStart,
+            referenceDate: referenceDate,
+            includeTransfersInFlows: false
+        )
+        let inflow = flows.inflow
+        let outflow = flows.outflow
+        let startBalance = flows.startBalance
 
         // Percent change endpoint-to-endpoint. Guard against zero-denominator
         // edge cases (brand-new account, exactly-zero opening balance).
@@ -431,6 +434,7 @@ final class AccountsViewModel {
             sparkline: sparkline,
             inflow: inflow,
             outflow: outflow,
+            transfersNet: flows.transfersNet,
             percentChange: percentChange
         )
     }
@@ -448,6 +452,9 @@ final class AccountsViewModel {
         let totalSeconds = end.timeIntervalSince(start)
         guard totalSeconds > 0 else { return [NSDecimalNumber(decimal: liveBalance).doubleValue] }
 
+        // Posted only, so the reversal lands on the same posted balance the card
+        // headline shows (pending would make the latest sample disagree with it).
+        let posted = transactions.posted
         let sampleCount = min(maxSparklineSamples, max(2, Int(totalSeconds / 86_400) + 1))
         let step = totalSeconds / Double(sampleCount - 1)
 
@@ -455,7 +462,7 @@ final class AccountsViewModel {
             let t = start.addingTimeInterval(step * Double(i))
             // Transactions strictly after this sample point are the ones we
             // must subtract from the live balance to get the balance as of t.
-            let afterT = transactions
+            let afterT = posted
                 .filter { $0.date > t }
                 .reduce(Decimal.zero) { $0 + $1.amount }
             return NSDecimalNumber(decimal: liveBalance - afterT).doubleValue
@@ -470,13 +477,22 @@ final class AccountsViewModel {
     func display(for account: Account) -> (
         inflow: String?,
         outflow: String?,
+        transfers: (amount: String, inbound: Bool)?,
         delta: (label: String, isPositive: Bool)?
     ) {
-        guard let stats = periodStatsMap[account.id] else { return (nil, nil, nil) }
+        guard let stats = periodStatsMap[account.id] else { return (nil, nil, nil, nil) }
         // Always return formatted values (even $0) so every card renders the
         // flow row and keeps a consistent height across the grid.
         let inflow = formatCurrency(stats.inflow, code: account.currency)
         let outflow = formatCurrency(stats.outflow, code: account.currency)
+        // Transfers surface only when there's a non-zero net move — an extra
+        // chip on every card would be noise. Signed: inbound when positive.
+        let transfers: (String, Bool)?
+        if stats.transfersNet == 0 {
+            transfers = nil
+        } else {
+            transfers = (formatCurrency(abs(stats.transfersNet), code: account.currency), stats.transfersNet > 0)
+        }
         let delta: (String, Bool)?
         if let pct = stats.percentChange {
             let sign = pct >= 0 ? "+" : ""
@@ -484,7 +500,7 @@ final class AccountsViewModel {
         } else {
             delta = nil
         }
-        return (inflow, outflow, delta)
+        return (inflow, outflow, transfers, delta)
     }
 
     private func formatCurrency(_ value: Decimal, code: String) -> String {
