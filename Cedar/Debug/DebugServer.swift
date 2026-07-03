@@ -129,6 +129,8 @@ final class DebugServer: @unchecked Sendable {
                 return (200, try Self.encodeJSON(plaidDTO()))
             case "/reports/networth":
                 return (200, try Self.encodeJSON(netWorthDTO()))
+            case "/reports/networth-history":
+                return (200, try Self.encodeJSON(netWorthHistoryDTO()))
             case "/reports/spending":
                 return (200, try Self.encodeJSON(spendingDTO(query: query)))
             case "/db/tables":
@@ -156,6 +158,7 @@ final class DebugServer: @unchecked Sendable {
         "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200",
         "/screens/plaid",
         "/reports/networth",
+        "/reports/networth-history",
         "/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense|income",
         "/db/tables",
         "/db/query?sql=SELECT%20...",
@@ -258,6 +261,31 @@ final class DebugServer: @unchecked Sendable {
             breakdown: breakdown)
     }
 
+    /// Daily net-worth series — the exact points the dashboard chart plots and
+    /// hovers. Shares `NetWorthHistoryCalculator` with the dashboard, so this is
+    /// a faithful readout of the curve (each point = one hoverable day). The
+    /// final point equals `/reports/networth`'s `netWorth` (the series snaps to
+    /// the canonical total).
+    @MainActor
+    private func netWorthHistoryDTO() throws -> NetWorthHistoryResponseDTO {
+        let nw = try container.getNetWorth.execute()
+        let accounts = try container.getAccounts.execute()
+        let transactions = try container.getTransactions.execute(filter: TransactionFilter())
+        let points = NetWorthHistoryCalculator.build(
+            accounts: accounts,
+            transactions: transactions,
+            netWorth: nw.netWorth,
+            nonAccountNetWorth: nw.assetsTotal - nw.liabilitiesTotal
+        )
+        return NetWorthHistoryResponseDTO(
+            currency: AppPreferences.displayCurrencyCode,
+            count: points.count,
+            from: points.first?.date,
+            to: points.last?.date,
+            netWorth: Self.money(nw.netWorth),
+            points: points.map { NetWorthHistoryPointDTO(date: $0.date, amount: Self.money($0.amount)) })
+    }
+
     @MainActor
     private func spendingDTO(query: [String: String]) throws -> SpendingResponseDTO {
         let calendar = Calendar.current
@@ -297,6 +325,11 @@ final class DebugServer: @unchecked Sendable {
     /// Money is serialized as an exact decimal *string* so an agent never has
     /// to reason about float rounding or sign ambiguity.
     private static func money(_ d: Decimal) -> String { "\(d)" }
+
+    /// Double overload for chart-geometry values (net-worth history points),
+    /// rounded to cents so float noise never leaks into the JSON. C-locale
+    /// `%f` (no locale arg) always emits a `.` separator — safe for JSON.
+    private static func money(_ d: Double) -> String { String(format: "%.2f", d) }
 
     private static func isTrue(_ s: String?) -> Bool { s == "true" || s == "1" }
 
@@ -461,6 +494,20 @@ private struct NetWorthResponseDTO: Encodable {
     let assetsTotal: String
     let liabilitiesTotal: String
     let breakdown: [NetWorthLineDTO]
+}
+
+private struct NetWorthHistoryPointDTO: Encodable {
+    let date: Date
+    let amount: String
+}
+
+private struct NetWorthHistoryResponseDTO: Encodable {
+    let currency: String
+    let count: Int
+    let from: Date?
+    let to: Date?
+    let netWorth: String
+    let points: [NetWorthHistoryPointDTO]
 }
 
 private struct SpendingRowDTO: Encodable {

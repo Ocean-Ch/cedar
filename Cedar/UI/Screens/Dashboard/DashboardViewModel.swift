@@ -309,82 +309,29 @@ final class DashboardViewModel {
         }
     }
 
-    /// Builds a truthful daily net-worth series by walking transactions forward
-    /// from the pre-transaction account balance. Only the account portion of net
-    /// worth moves with the ledger; assets and liabilities have no per-day history,
-    /// so their net contribution (`nonAccountNetWorth`) is held constant across
-    /// every point rather than being folded into the transaction rewind.
+    /// Rebuilds the daily net-worth series via `NetWorthHistoryCalculator`, then
+    /// maps it into the chart's point type. The heavy lifting — walking the ledger
+    /// forward, holding assets−liabilities constant, converting each entry by its
+    /// account's currency, and snapping the final point to the canonical total —
+    /// lives in the calculator so the read-only debug API can produce the
+    /// identical series. See `NetWorthHistoryCalculator`.
     ///
-    /// History begins at the earliest of any account's `createdAt` or the first
-    /// transaction date — never before. There is no synthesized "pre-history"
-    /// stretch, so the chart can't show phantom $0 years on a 10-day-old ledger.
+    /// `netWorth` and `nonAccountNetWorth` are populated by `loadNetWorth()`,
+    /// which `load()` runs first.
     @MainActor
     private func rebuildNetWorthHistory() throws {
         let allAccounts = try getAccountsUseCase.execute()
         let allTransactions = try getTransactionsUseCase.execute(filter: TransactionFilter())
-        let sortedTransactions = allTransactions.sorted { $0.date < $1.date }
 
-        let earliestAccount = allAccounts.map(\.createdAt).min()
-        let earliestTransaction = sortedTransactions.first?.date
-        let candidates = [earliestAccount, earliestTransaction].compactMap { $0 }
-        guard let earliestRaw = candidates.min() else {
-            netWorthHistory = []
-            dataStartDate = nil
-            return
-        }
-
-        let calendar = Calendar.current
-        let now = Date()
-        let startDay = calendar.startOfDay(for: earliestRaw)
-        let endDay = calendar.startOfDay(for: now)
-
-        // Split net worth into its account portion (which moves with the ledger)
-        // and the constant assets−liabilities offset. Rewinding only the account
-        // portion keeps the chart honest when the ledger contains assets or
-        // liabilities — otherwise their value leaks into the transaction rewind
-        // and every historical point is wrong by (assets − liabilities).
-        // Convert each transaction into the display currency by its own
-        // account's currency, so the rewound series matches the converted
-        // net-worth headline (which sums account balances in display currency).
-        let display = AppPreferences.displayCurrencyCode
-        let converter = CurrencyConverter.shared
-        let currencyByAccount = Dictionary(
-            allAccounts.map { ($0.id, $0.currency) },
-            uniquingKeysWith: { first, _ in first }
+        let points = NetWorthHistoryCalculator.build(
+            accounts: allAccounts,
+            transactions: allTransactions,
+            netWorth: netWorth,
+            nonAccountNetWorth: nonAccountNetWorth
         )
-        func convertedAmount(_ tx: Transaction) -> Double {
-            let value = converter.convert(tx.amount, from: currencyByAccount[tx.accountId] ?? display, to: display)
-            return NSDecimalNumber(decimal: value).doubleValue
-        }
 
-        let offset = NSDecimalNumber(decimal: nonAccountNetWorth).doubleValue
-        let currentWorth = NSDecimalNumber(decimal: netWorth).doubleValue
-        let accountsNow = currentWorth - offset
-        let totalChange = sortedTransactions.reduce(0.0) { $0 + convertedAmount($1) }
-        var runningAccounts = accountsNow - totalChange
-
-        var points: [NetWorthDataPoint] = []
-        var txIndex = 0
-        var day = startDay
-        while day <= endDay {
-            let nextDay = calendar.date(byAdding: .day, value: 1, to: day) ?? day
-            while txIndex < sortedTransactions.count, sortedTransactions[txIndex].date < nextDay {
-                runningAccounts += convertedAmount(sortedTransactions[txIndex])
-                txIndex += 1
-            }
-            points.append(NetWorthDataPoint(date: day, amount: runningAccounts + offset))
-            if nextDay == day { break }
-            day = nextDay
-        }
-
-        // Snap the final point to the canonical current net worth — protects
-        // against floating-point drift across many transactions.
-        if let last = points.last, last.date == endDay {
-            points[points.count - 1] = NetWorthDataPoint(date: last.date, amount: currentWorth)
-        }
-
-        netWorthHistory = points
-        dataStartDate = points.first?.date
+        netWorthHistory = points.map { NetWorthDataPoint(date: $0.date, amount: $0.amount) }
+        dataStartDate = netWorthHistory.first?.date
     }
 
 }

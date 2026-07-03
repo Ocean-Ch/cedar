@@ -48,6 +48,7 @@ Override the port with `CEDAR_DEBUG_API=9000` (values ≥1024 are treated as a p
 | `/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount`, `transferPairId`, `plaidCategory`. `transfers=true` → only paired transfers |
 | `/screens/plaid` | connections, `syncStatus`, `lastErrorMessage`, account links |
 | `/reports/networth` | net worth + line-item breakdown |
+| `/reports/networth-history` | daily net-worth series — the exact points the dashboard chart plots/hovers (`date` + display-currency `amount`). Final point equals `/reports/networth`'s `netWorth`. |
 | `/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense\|income` | category spend totals |
 | `/db/tables` | user table names |
 | `/db/query?sql=SELECT...` | raw read-only SQL (SELECT/WITH/EXPLAIN only; writes → HTTP 400) |

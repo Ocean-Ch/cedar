@@ -73,8 +73,12 @@ class DependencyContainer {
     lazy var getTransaction = GetTransactionUseCase(transactions: transactionRepo)
     lazy var getTransactions = GetTransactionsUseCase(transactions: transactionRepo)
     lazy var createTransfer = CreateTransferUseCase(transactions: transactionRepo)
+    lazy var markTransfer = MarkTransferUseCase(transactions: transactionRepo)
+    lazy var unmarkTransfer = UnmarkTransferUseCase(transactions: transactionRepo)
     lazy var importTransactions = ImportTransactionsUseCase(transactions: transactionRepo, rules: ruleRepo, tags: tagRepo)
     lazy var exportTransactions = ExportTransactionsUseCase(transactions: transactionRepo)
+    lazy var findDuplicateImports = FindDuplicateImportsUseCase(transactions: transactionRepo, accounts: accountRepo)
+    lazy var removeDuplicateImports = RemoveDuplicateImportsUseCase(transactions: transactionRepo)
 
     // MARK: - Category Use Cases
 

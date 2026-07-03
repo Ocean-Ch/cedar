@@ -19,6 +19,7 @@ struct SettingsView: View {
 
     @State private var showResetConfirm = false
     @State private var showRestartNotice = false
+    @State private var showDuplicateReview = false
     @State private var expandedConnections: Set<UUID> = []
 
     init(viewModel: SettingsViewModel) {
@@ -65,6 +66,8 @@ struct SettingsView: View {
         // Credentials/Link/mapping sheets + disconnect/unlink alerts, hosted
         // by the shared modifier so Accounts can drive the same coordinator.
         .bankSyncFlow(coordinator: viewModel.bankSync)
+        .onAppear { viewModel.loadDuplicateImports() }
+        .sheet(isPresented: $showDuplicateReview) { duplicateReviewSheet }
     }
 }
 
@@ -615,6 +618,10 @@ private extension SettingsView {
                     }
                 }
 
+                if !viewModel.duplicateRows.isEmpty {
+                    duplicateImportsRow
+                }
+
                 HStack {
                     Spacer()
                     PillButton(
@@ -627,6 +634,93 @@ private extension SettingsView {
                 .padding(.top, AppSpacing.sm)
             }
         }
+    }
+}
+
+// MARK: - Duplicate imports review
+
+private extension SettingsView {
+    /// Inline notice in the Data section when cross-sync duplicate imports exist.
+    var duplicateImportsRow: some View {
+        HStack(spacing: AppSpacing.sm) {
+            Image(systemName: "doc.on.doc")
+                .imageScale(.small)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(viewModel.duplicateRows.count) duplicate import\(viewModel.duplicateRows.count == 1 ? "" : "s") found")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("Re-syncs re-imported the same bank transactions.")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+            Spacer(minLength: AppSpacing.sm)
+            PillButton(icon: "checklist", label: "Review & Remove", style: .secondary) {
+                showDuplicateReview = true
+            }
+        }
+        .padding(AppSpacing.md)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+    }
+
+    /// Modal listing every duplicate row that will be removed, keeping one copy
+    /// of each. Deletion is destructive and irreversible.
+    var duplicateReviewSheet: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Remove duplicate imports")
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appPrimary)
+                Text("These rows were imported more than once across syncs. Removing them keeps one copy of each and corrects your balances. This can't be undone.")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+
+            ScrollView {
+                VStack(spacing: AppSpacing.xs) {
+                    ForEach(viewModel.duplicateRows) { row in
+                        HStack(spacing: AppSpacing.sm) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.merchant)
+                                    .font(.appBody)
+                                    .foregroundStyle(Color.appOnSurface)
+                                    .lineLimit(1)
+                                Text("\(row.accountName) · \(row.date.formatted(.dateTime.month(.abbreviated).day()))")
+                                    .appLabelStyle()
+                                    .foregroundStyle(Color.appOnSurfaceVariant)
+                            }
+                            Spacer(minLength: AppSpacing.sm)
+                            Text(formattedRowAmount(row))
+                                .font(.appBody)
+                                .monospacedDigit()
+                                .foregroundStyle(Color.appOnSurface)
+                        }
+                        .padding(.vertical, AppSpacing.xs)
+                    }
+                }
+            }
+            .frame(maxHeight: 260)
+
+            HStack(spacing: AppSpacing.sm) {
+                Spacer()
+                PillButton(icon: nil, label: "Cancel", style: .secondary) {
+                    showDuplicateReview = false
+                }
+                PillButton(icon: "trash", label: "Remove \(viewModel.duplicateRows.count)", style: .destructive) {
+                    viewModel.removeDuplicateImports()
+                    showDuplicateReview = false
+                }
+            }
+        }
+        .padding(AppSpacing.xl)
+        .frame(width: 460)
+        .background(Color.appSurface)
+    }
+
+    func formattedRowAmount(_ row: FindDuplicateImportsUseCase.DuplicateRow) -> String {
+        NSDecimalNumber(decimal: row.amount).doubleValue
+            .formatted(.currency(code: row.currency))
     }
 }
 

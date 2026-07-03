@@ -67,6 +67,8 @@ final class TransactionsViewModel {
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAccountsUseCase: GetAccountsUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
+    private let markTransferUseCase: MarkTransferUseCase
+    private let unmarkTransferUseCase: UnmarkTransferUseCase
     private let container: DependencyContainer
 
     // MARK: - Init
@@ -77,6 +79,8 @@ final class TransactionsViewModel {
         self.getCategoriesUseCase = container.getCategories
         self.getAccountsUseCase = container.getAccounts
         self.deleteTransactionUseCase = container.deleteTransaction
+        self.markTransferUseCase = container.markTransfer
+        self.unmarkTransferUseCase = container.unmarkTransfer
     }
 
     // MARK: - Edit / Delete
@@ -89,6 +93,44 @@ final class TransactionsViewModel {
     func deleteTransaction(_ id: UUID) {
         do {
             try deleteTransactionUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Transfer pairing
+
+    /// Candidate counter-legs for pairing `source` as a transfer: opposite sign,
+    /// a different account, not already part of a transfer, and posting within
+    /// two weeks. Nearest by date first, so the likeliest match sits on top.
+    func transferCandidates(for source: Transaction) -> [Transaction] {
+        let window: TimeInterval = 14 * 24 * 60 * 60
+        return allTransactions
+            .filter { candidate in
+                candidate.id != source.id
+                    && candidate.transferPairId == nil
+                    && candidate.accountId != source.accountId
+                    && (candidate.amount < 0) != (source.amount < 0)
+                    && abs(candidate.date.timeIntervalSince(source.date)) <= window
+            }
+            .sorted { abs($0.date.timeIntervalSince(source.date)) < abs($1.date.timeIntervalSince(source.date)) }
+    }
+
+    @MainActor
+    func markTransfer(_ firstId: UUID, _ secondId: UUID) {
+        do {
+            try markTransferUseCase.execute(.init(firstId: firstId, secondId: secondId))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    func unmarkTransfer(_ id: UUID) {
+        do {
+            try unmarkTransferUseCase.execute(.init(id: id))
             load()
         } catch {
             errorMessage = error.localizedDescription

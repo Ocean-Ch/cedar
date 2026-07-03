@@ -22,6 +22,10 @@ final class SettingsViewModel {
     // Transient feedback shown inline in the Data section
     var dataActionMessage: DataActionMessage?
 
+    /// Cross-sync duplicate Plaid imports awaiting review in the Data section.
+    /// Empty when there are none; refreshed by `loadDuplicateImports()`.
+    var duplicateRows: [FindDuplicateImportsUseCase.DuplicateRow] = []
+
     // Reset-all-data flow
     var pendingReset: Bool = false
     var resetCompleted: Bool = false
@@ -35,6 +39,8 @@ final class SettingsViewModel {
     private let importTransactionsUseCase: ImportTransactionsUseCase
     private let restoreSystemCategoriesUseCase: RestoreSystemCategoriesUseCase
     private let getAccountsUseCase: GetAccountsUseCase
+    private let findDuplicateImportsUseCase: FindDuplicateImportsUseCase
+    private let removeDuplicateImportsUseCase: RemoveDuplicateImportsUseCase
 
     init(container: DependencyContainer) {
         self.themeManager = container.themeManager
@@ -43,6 +49,8 @@ final class SettingsViewModel {
         self.importTransactionsUseCase = container.importTransactions
         self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
         self.getAccountsUseCase = container.getAccounts
+        self.findDuplicateImportsUseCase = container.findDuplicateImports
+        self.removeDuplicateImportsUseCase = container.removeDuplicateImports
         self.bankSync = container.bankSyncCoordinator
     }
 
@@ -134,6 +142,27 @@ final class SettingsViewModel {
             } else {
                 dataActionMessage = .success("Restored \(output.restored.count) default categor\(output.restored.count == 1 ? "y" : "ies").")
             }
+        } catch {
+            dataActionMessage = .failure(error.localizedDescription)
+        }
+    }
+
+    // MARK: - Duplicate imports
+
+    /// Refreshes the list of cross-sync duplicate imports (surfaced in the Data
+    /// section when non-empty). Cheap and read-only; safe to call on appear.
+    func loadDuplicateImports() {
+        duplicateRows = (try? findDuplicateImportsUseCase.execute()) ?? []
+    }
+
+    /// Removes every duplicate row currently listed, keeping one copy of each.
+    func removeDuplicateImports() {
+        let count = duplicateRows.count
+        guard count > 0 else { return }
+        do {
+            try removeDuplicateImportsUseCase.execute(ids: duplicateRows.map(\.id))
+            duplicateRows = []
+            dataActionMessage = .success("Removed \(count) duplicate import\(count == 1 ? "" : "s").")
         } catch {
             dataActionMessage = .failure(error.localizedDescription)
         }

@@ -382,6 +382,10 @@ struct PlaidTransaction: Decodable {
     let name: String
     let merchant_name: String?
     let pending: Bool
+    /// When a pending transaction posts, Plaid re-issues it under a new
+    /// `transaction_id` and sets this to the pending row's old id. The sync
+    /// engine uses it to reconcile the two into one row (see `applyPage`).
+    let pending_transaction_id: String?
     let category: [String]?
     let personal_finance_category: PlaidPersonalFinanceCategory?
 }

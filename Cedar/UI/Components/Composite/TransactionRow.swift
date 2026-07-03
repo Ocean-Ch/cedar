@@ -93,6 +93,14 @@ struct TransactionRow: View {
                         }
                         recurrenceBadge(label: recurrence)
                     }
+                    if transaction.transferPairId != nil {
+                        if categoryName != nil || accountName != nil || recurrenceLabel != nil {
+                            Text("·")
+                                .font(.appBody)
+                                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
+                        }
+                        transferBadge
+                    }
                 }
             }
 
@@ -125,6 +133,24 @@ struct TransactionRow: View {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .font(.system(size: 9, weight: .regular))
             Text(label)
+                .appLabelStyle()
+        }
+        .foregroundStyle(Color.appOnSurfaceVariant)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1)
+        .overlay {
+            Capsule()
+                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
+        }
+    }
+
+    /// Marks a row whose money moves between the user's own accounts, so a
+    /// paired transfer is visible at a glance (and clearly right-click-unmarkable).
+    private var transferBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "arrow.left.arrow.right")
+                .font(.system(size: 9, weight: .regular))
+            Text("Transfer")
                 .appLabelStyle()
         }
         .foregroundStyle(Color.appOnSurfaceVariant)

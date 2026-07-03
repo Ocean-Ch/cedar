@@ -12,6 +12,7 @@ struct TransactionsView: View {
     @State private var viewModel: TransactionsViewModel
     @State private var editingTransaction: Transaction?
     @State private var pendingDelete: Transaction?
+    @State private var pairingSource: Transaction?
 
     init(viewModel: TransactionsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -47,6 +48,9 @@ struct TransactionsView: View {
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { txn in
             Text("\(txn.merchant) will be permanently removed.")
+        }
+        .sheet(item: $pairingSource) { source in
+            transferPickerSheet(source)
         }
     }
 }
@@ -129,6 +133,21 @@ private extension TransactionsView {
                             onDelete: { pendingDelete = txn }
                         )
                         .padding(.horizontal, AppSpacing.md)
+                        .contextMenu {
+                            if txn.transferPairId == nil {
+                                Button {
+                                    pairingSource = txn
+                                } label: {
+                                    Label("Mark as Transfer…", systemImage: "arrow.left.arrow.right")
+                                }
+                            } else {
+                                Button {
+                                    viewModel.unmarkTransfer(txn.id)
+                                } label: {
+                                    Label("Unmark Transfer", systemImage: "arrow.left.arrow.right")
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(.top, AppSpacing.sm)
@@ -175,6 +194,92 @@ private extension TransactionsView {
                 .fontWeight(.thin)
                 .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
         }
+    }
+}
+
+// MARK: - Transfer pairing
+
+private extension TransactionsView {
+    /// Picker for choosing the counter-leg of a manual transfer. Lists nearby
+    /// opposite-sign transactions in other accounts; tapping one pairs them
+    /// (cross-currency allowed) and dismisses.
+    func transferPickerSheet(_ source: Transaction) -> some View {
+        let candidates = viewModel.transferCandidates(for: source)
+        return VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Mark as transfer")
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appPrimary)
+                Text("Pair “\(source.merchant)” (\(amountString(source))) with its matching leg in another account. Paired transfers are excluded from spending and income.")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+
+            if candidates.isEmpty {
+                Text("No matching transaction found in another account within two weeks. If the money moved to an account Cedar doesn't track, there's no leg to pair here.")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .padding(.vertical, AppSpacing.md)
+            } else {
+                ScrollView {
+                    VStack(spacing: AppSpacing.xs) {
+                        ForEach(candidates) { candidate in
+                            Button {
+                                viewModel.markTransfer(source.id, candidate.id)
+                                pairingSource = nil
+                            } label: {
+                                candidateRow(candidate)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .frame(maxHeight: 300)
+            }
+
+            HStack {
+                Spacer()
+                PillButton(icon: nil, label: "Cancel", style: .secondary) {
+                    pairingSource = nil
+                }
+            }
+        }
+        .padding(AppSpacing.xl)
+        .frame(width: 480)
+        .background(Color.appSurface)
+    }
+
+    func candidateRow(_ txn: Transaction) -> some View {
+        HStack(spacing: AppSpacing.sm) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(txn.merchant)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                    .lineLimit(1)
+                Text("\(viewModel.accountMap[txn.accountId]?.name ?? "—") · \(txn.date.formatted(.dateTime.month(.abbreviated).day()))")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+            Spacer(minLength: AppSpacing.sm)
+            Text(amountString(txn))
+                .font(.appBody)
+                .monospacedDigit()
+                .foregroundStyle(txn.amount > 0 ? Color.appPrimary : Color.appOnSurface)
+        }
+        .padding(.vertical, AppSpacing.sm)
+        .padding(.horizontal, AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+        .contentShape(Rectangle())
+    }
+
+    /// Amount in the transaction's *own* account currency, with an explicit sign.
+    func amountString(_ txn: Transaction) -> String {
+        let currency = viewModel.accountMap[txn.accountId]?.currency ?? AppPreferences.displayCurrencyCode
+        let magnitude = abs(NSDecimalNumber(decimal: txn.amount).doubleValue)
+            .formatted(.currency(code: currency))
+        return (txn.amount < 0 ? "−" : "+") + magnitude
     }
 }
 

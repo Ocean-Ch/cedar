@@ -138,14 +138,16 @@ final class PlaidSyncEngine {
 
     // MARK: - Page application
 
-    private struct PageReport {
+    struct PageReport {
         var added = 0
         var modified = 0
         var removed = 0
         var skipped = 0
     }
 
-    private func applyPage(
+    /// Applies one `/transactions/sync` page. Internal (not private) so the
+    /// dedup / reconciliation paths can be unit-tested against an in-memory DB.
+    func applyPage(
         _ page: SyncTransactionsResponse,
         rules activeRules: [Rule]
     ) throws -> PageReport {
@@ -167,6 +169,23 @@ final class PlaidSyncEngine {
                existing.importSource == "plaid"
             {
                 report.skipped += 1
+                continue
+            }
+
+            // Pending → posted: Plaid re-issues the transaction under a NEW id
+            // and points back at the superseded pending row via
+            // `pending_transaction_id`. Reconcile that row in place — moving it
+            // onto the posted id and refreshing sync-managed fields, while
+            // keeping the user's category / tags / note — instead of inserting a
+            // second copy. Without this, every posting doubled the transaction.
+            if let pendingId = plaidTxn.pending_transaction_id,
+               var superseded = try transactions.fetch(plaidTransactionId: pendingId),
+               superseded.importSource == "plaid"
+            {
+                superseded.plaidTransactionId = plaidTxn.transaction_id
+                applySyncedFields(from: plaidTxn, onto: &superseded)
+                try transactions.save(superseded)
+                report.modified += 1
                 continue
             }
 
@@ -193,16 +212,7 @@ final class PlaidSyncEngine {
                 continue
             }
             if var existing = try transactions.fetch(plaidTransactionId: plaidTxn.transaction_id) {
-                let derivedAmount = signedAmount(from: plaidTxn.amount)
-                let derivedDate = Self.parseDate(plaidTxn.authorized_date ?? plaidTxn.date) ?? existing.date
-                let derivedMerchant = plaidTxn.merchant_name?.nilIfBlank ?? plaidTxn.name
-                existing.amount = derivedAmount
-                existing.date = derivedDate
-                existing.merchant = derivedMerchant
-                existing.isPending = plaidTxn.pending
-                if let category = plaidTxn.personal_finance_category?.detailed {
-                    existing.plaidCategory = category
-                }
+                applySyncedFields(from: plaidTxn, onto: &existing)
                 try transactions.save(existing)
                 report.modified += 1
             } else {
@@ -223,18 +233,15 @@ final class PlaidSyncEngine {
         }
 
         // ---- removed ----
+        // A removed transaction was reversed or never posted, so it must stop
+        // counting toward balances — delete it outright rather than leaving a
+        // noted row that still moves net worth. A pending leg already
+        // reconciled into its posted row (in `added`) won't be found here,
+        // since that row now carries the posted id, so this never
+        // double-handles a pending → posted transition.
         for plaidRemoved in page.removed {
-            if var existing = try transactions.fetch(plaidTransactionId: plaidRemoved.transaction_id) {
-                existing.isPending = false
-                let marker = "[Removed by bank]"
-                if let existingNote = existing.note, !existingNote.isEmpty {
-                    if !existingNote.contains(marker) {
-                        existing.note = existingNote + "\n" + marker
-                    }
-                } else {
-                    existing.note = marker
-                }
-                try transactions.save(existing)
+            if let existing = try transactions.fetch(plaidTransactionId: plaidRemoved.transaction_id) {
+                try transactions.delete(id: existing.id)
                 report.removed += 1
             }
         }
@@ -329,6 +336,20 @@ final class PlaidSyncEngine {
     }
 
     // MARK: - Mapping helpers
+
+    /// Copies Plaid's sync-managed fields (`amount`, `date`, `merchant`,
+    /// `isPending`, `plaidCategory`) onto an existing row, leaving user-owned
+    /// fields — category, tags, note, `needsReview` — untouched. Shared by the
+    /// `modified` path and the pending → posted reconciliation in `added`.
+    private func applySyncedFields(from plaidTxn: PlaidTransaction, onto existing: inout Transaction) {
+        existing.amount = signedAmount(from: plaidTxn.amount)
+        existing.date = Self.parseDate(plaidTxn.authorized_date ?? plaidTxn.date) ?? existing.date
+        existing.merchant = plaidTxn.merchant_name?.nilIfBlank ?? plaidTxn.name
+        existing.isPending = plaidTxn.pending
+        if let category = plaidTxn.personal_finance_category?.detailed {
+            existing.plaidCategory = category
+        }
+    }
 
     /// Translates a `PlaidTransaction` into a Cedar `Transaction`.
     private func makeTransaction(
