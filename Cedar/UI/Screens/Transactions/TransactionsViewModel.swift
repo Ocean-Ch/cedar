@@ -126,6 +126,13 @@ final class TransactionsViewModel {
             .sorted { abs($0.date.timeIntervalSince(source.date)) < abs($1.date.timeIntervalSince(source.date)) }
     }
 
+    /// Resolves the counter-leg(s) of `source`'s transfer for the inspection
+    /// popover. Empty when `source` isn't a transfer or its partner is gone (an
+    /// orphan the reconcile pass clears on next sync).
+    func pairedLegs(for source: Transaction) -> [TransferLegDisplay] {
+        TransferLegDisplay.legs(for: source, among: allTransactions, accountMap: accountMap)
+    }
+
     @MainActor
     func markTransfer(_ firstId: UUID, _ secondId: UUID) {
         do {

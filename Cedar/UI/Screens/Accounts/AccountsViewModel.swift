@@ -126,6 +126,7 @@ final class AccountsViewModel {
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let updateAccountUseCase: UpdateAccountUseCase
     private let deleteAccountUseCase: DeleteAccountUseCase
+    private let unmarkTransferUseCase: UnmarkTransferUseCase
 
     /// Bank Sync shared coordinator. Optional only so the in-memory
     /// previews can omit it — at runtime the container always supplies
@@ -147,6 +148,7 @@ final class AccountsViewModel {
         self.getTransactionsUseCase = container.getTransactions
         self.updateAccountUseCase = container.updateAccount
         self.deleteAccountUseCase = container.deleteAccount
+        self.unmarkTransferUseCase = container.unmarkTransfer
         self.bankSync = container.bankSyncCoordinator
     }
 
@@ -157,13 +159,15 @@ final class AccountsViewModel {
         getAccountBalanceUseCase: GetAccountBalanceUseCase,
         getTransactionsUseCase: GetTransactionsUseCase,
         updateAccountUseCase: UpdateAccountUseCase,
-        deleteAccountUseCase: DeleteAccountUseCase
+        deleteAccountUseCase: DeleteAccountUseCase,
+        unmarkTransferUseCase: UnmarkTransferUseCase
     ) {
         self.getAccountsUseCase = getAccountsUseCase
         self.getAccountBalanceUseCase = getAccountBalanceUseCase
         self.getTransactionsUseCase = getTransactionsUseCase
         self.updateAccountUseCase = updateAccountUseCase
         self.deleteAccountUseCase = deleteAccountUseCase
+        self.unmarkTransferUseCase = unmarkTransferUseCase
         self.bankSync = nil
     }
 
@@ -267,6 +271,27 @@ final class AccountsViewModel {
     func deleteAccount(_ id: UUID) {
         do {
             try deleteAccountUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Transfers
+
+    /// Counter-leg(s) of `source`'s transfer for the badge popover. Both legs of
+    /// any pair already sit in `transfers` (every `transferPairId != nil` row),
+    /// so that set is the candidate pool.
+    func pairedLegs(for source: Transaction) -> [TransferLegDisplay] {
+        TransferLegDisplay.legs(for: source, among: transfers, accountMap: accountMap)
+    }
+
+    /// Splits a transfer back into ordinary spending/income and reloads so the
+    /// Transfers section, cards, and composition all reflect the change.
+    @MainActor
+    func unmarkTransfer(_ id: UUID) {
+        do {
+            try unmarkTransferUseCase.execute(.init(id: id))
             load()
         } catch {
             errorMessage = error.localizedDescription

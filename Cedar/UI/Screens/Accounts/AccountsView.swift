@@ -347,7 +347,9 @@ private extension AccountsView {
                         categoryIcon: nil,
                         categoryColor: nil,
                         accountName: account?.name,
-                        relativeTimestamp: viewModel.relativeTimestamp(for: txn)
+                        relativeTimestamp: viewModel.relativeTimestamp(for: txn),
+                        pairedLegs: viewModel.pairedLegs(for: txn),
+                        onUnmarkTransfer: { viewModel.unmarkTransfer(txn.id) }
                     )
                     .padding(.horizontal, AppSpacing.sm)
                 }
