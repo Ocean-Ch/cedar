@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - Design System Typography
 // Source of truth: docs/design-philosophy.md §3 "Sophisticated Contrast"
@@ -25,35 +28,65 @@ private enum FontName {
     static let interSemiBold   = "Inter-SemiBold"
 }
 
+// MARK: - Cormorant Garamond numeral fix
+//
+// Cormorant Garamond's default digit glyphs are old-style figures (proportional
+// heights, some dipping below the baseline) — elegant in prose but reads as
+// misaligned wherever a digit run sits next to a currency symbol or another
+// digit run. The font ships lining ("lnum") and tabular ("tnum") figures as
+// opt-in OpenType features; every serif token below turns them on. This has
+// no effect on runs that contain no digits, so section titles like "Holdings"
+// are unaffected — only numerals render differently.
+
+private func cormorant(_ postscriptName: String, size: CGFloat) -> Font {
+    #if os(macOS)
+    let features: [[NSFontDescriptor.FeatureKey: Int]] = [
+        [.typeIdentifier: kNumberCaseType, .selectorIdentifier: kUpperCaseNumbersSelector],
+        [.typeIdentifier: kNumberSpacingType, .selectorIdentifier: kMonospacedNumbersSelector],
+    ]
+    let descriptor = NSFontDescriptor(name: postscriptName, size: size)
+        .addingAttributes([.featureSettings: features])
+    if let nsFont = NSFont(descriptor: descriptor, size: size) {
+        return Font(nsFont)
+    }
+    #endif
+    return Font.custom(postscriptName, size: size)
+}
+
 // MARK: - Font extension
 
 extension Font {
 
     // ── Serif / Wealth tokens ──────────────────────────────────────────────
 
+    /// 66pt · Light (300) — the dashboard's Aggregate Value hero figure.
+    static var appDisplayXl: Font {
+        cormorant(FontName.cormorantLight, size: 66)
+    }
+
     /// 56pt · Light (300) — hero numbers: net worth, account totals.
     static var appDisplayLg: Font {
-        Font.custom(FontName.cormorantLight, size: 56)
+        cormorant(FontName.cormorantLight, size: 56)
     }
 
     /// 32pt · Regular (400) — page titles, section headers.
     static var appHeadline: Font {
-        Font.custom(FontName.cormorantRegular, size: 32)
+        cormorant(FontName.cormorantRegular, size: 32)
     }
 
     /// 24pt · Regular (400) — sub-section titles, card headers.
     static var appHeadlineSm: Font {
-        Font.custom(FontName.cormorantRegular, size: 24)
+        cormorant(FontName.cormorantRegular, size: 24)
     }
 
     /// 32pt · Italic — editorial quotes, archetype panels.
     static var appHeadlineItalic: Font {
-        Font.custom(FontName.cormorantItalic, size: 32)
+        cormorant(FontName.cormorantItalic, size: 32)
     }
 
     /// 56pt · Light Italic — "Steady Oak" display moment.
     static var appDisplayLgItalic: Font {
-        Font.custom(FontName.cormorantLightItalic, size: 56)
+        cormorant(FontName.cormorantLightItalic, size: 56)
     }
 
     // ── Sans / Utility tokens ──────────────────────────────────────────────

@@ -10,6 +10,10 @@ protocol TransactionRepositoryProtocol {
     /// Deletes every transaction belonging to the given account. Used when
     /// an account is cascade-deleted; cheaper than a fetch-then-delete loop.
     func deleteAll(accountId: UUID) throws
+    /// Raw single-currency expense sum for a category (SQL-side, transfers
+    /// excluded). Does NOT convert currencies, so callers spanning multiple
+    /// account currencies should use `BudgetSummaryCalculator.convertedSpend`
+    /// instead — which is what the budget use cases now do.
     func sumSpending(categoryId: UUID, interval: DateInterval) throws -> Decimal
     func fetchTransfer(pairId: UUID) throws -> [Transaction]
     /// Looks up a transaction by its Plaid identifier. Used by sync to

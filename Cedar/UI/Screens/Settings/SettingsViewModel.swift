@@ -83,6 +83,10 @@ final class SettingsViewModel {
         preferences.includeTransfersInFlows = value
     }
 
+    func setCurrencyAggregationMode(_ value: CurrencyAggregationMode) {
+        preferences.currencyAggregationMode = value
+    }
+
     // MARK: - Data ops
 
     /// Export all transactions to a CSV file at a user-chosen path.

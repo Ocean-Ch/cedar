@@ -232,12 +232,14 @@ final class CategoriesViewModel {
             previous: previousExpenses + previousIncomes
         )
 
-        let fmt: (Decimal) -> String = { decimal in
-            NSDecimalNumber(decimal: decimal).doubleValue
-                .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
-        }
-        expenseTotalFormatted = fmt(expenses.reduce(Decimal(0)) { $0 + $1.amount })
-        incomeTotalFormatted = fmt(incomes.reduce(Decimal(0)) { $0 + $1.amount })
+        // Roll up the per-currency composition so the totals convert (or break
+        // out per currency) rather than summing mixed currencies as one unit.
+        expenseTotalFormatted = MoneyFormat.aggregate(
+            expenses.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
+        )
+        incomeTotalFormatted = MoneyFormat.aggregate(
+            incomes.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
+        )
     }
 
     /// Build the equivalent date range one month earlier. Clamps the end day

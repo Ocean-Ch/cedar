@@ -31,6 +31,24 @@ enum BudgetSummaryCalculator {
         }
     }
 
+    /// Converted expense magnitude (display currency) for a category's
+    /// transactions within a window — the multi-currency replacement for the
+    /// old SQL `sumSpending`. Each expense leg is converted by its account's
+    /// currency before summing, and matched internal transfers are excluded, so
+    /// a budget in one currency is measured against spend from any currency.
+    /// Budgets carry no currency of their own, so per-currency mode doesn't
+    /// apply here — spend is always folded into the display currency.
+    static func convertedSpend(
+        transactions: [Transaction],
+        currencyByAccount: [UUID: String],
+        display: String = AppPreferences.displayCurrencyCode,
+        converter: CurrencyConverter = .shared
+    ) -> Decimal {
+        MoneyBreakdown.from(transactions, currencyByAccount: currencyByAccount, display: display) {
+            $0.transferPairId == nil && $0.amount < 0 ? abs($0.amount) : nil
+        }.total(in: display, using: converter)
+    }
+
     /// Assembles a `BudgetSummary` from a budget and a pre-fetched spend
     /// total. `spent` may be passed signed (expenses are stored negative);
     /// the calculator normalizes to the absolute spent magnitude.

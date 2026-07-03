@@ -100,8 +100,8 @@ class DependencyContainer {
     lazy var createBudget = CreateBudgetUseCase(budgets: budgetRepo)
     lazy var updateBudget = UpdateBudgetUseCase(budgets: budgetRepo)
     lazy var deleteBudget = DeleteBudgetUseCase(budgets: budgetRepo)
-    lazy var getBudgetSummary = GetBudgetSummaryUseCase(budgets: budgetRepo, transactions: transactionRepo)
-    lazy var getAllBudgetSummaries = GetAllBudgetSummariesUseCase(budgets: budgetRepo, transactions: transactionRepo)
+    lazy var getBudgetSummary = GetBudgetSummaryUseCase(budgets: budgetRepo, transactions: transactionRepo, accounts: accountRepo)
+    lazy var getAllBudgetSummaries = GetAllBudgetSummariesUseCase(budgets: budgetRepo, transactions: transactionRepo, accounts: accountRepo)
 
     // MARK: - Rule Use Cases
 
@@ -144,7 +144,7 @@ class DependencyContainer {
     // MARK: - Report Use Cases
 
     lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, transactions: transactionRepo, assets: assetRepo, liabilities: liabilityRepo)
-    lazy var getSpendingByCategory = GetSpendingByCategoryUseCase(transactions: transactionRepo, categories: categoryRepo)
+    lazy var getSpendingByCategory = GetSpendingByCategoryUseCase(transactions: transactionRepo, categories: categoryRepo, accounts: accountRepo)
 
     // MARK: - Exchange rates (multi-currency)
 
@@ -154,7 +154,7 @@ class DependencyContainer {
         repo: exchangeRateRepo
     )
     lazy var getSpendingOverTime = GetSpendingOverTimeUseCase(transactions: transactionRepo)
-    lazy var getBudgetVsActual = GetBudgetVsActualUseCase(budgets: budgetRepo, transactions: transactionRepo, categories: categoryRepo)
+    lazy var getBudgetVsActual = GetBudgetVsActualUseCase(budgets: budgetRepo, transactions: transactionRepo, categories: categoryRepo, accounts: accountRepo)
 
     init(db: AppDatabase) {
         self.db = db

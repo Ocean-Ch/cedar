@@ -22,6 +22,7 @@ final class AppPreferences {
         static let defaultBudgetPeriod  = "cedar.preferences.defaultBudgetPeriod"
         static let grainIntensity       = "cedar.preferences.grainIntensity"
         static let includeTransfersInFlows = "cedar.preferences.includeTransfersInFlows"
+        static let currencyAggregation  = "cedar.preferences.currencyAggregation"
     }
 
     // MARK: Stored values
@@ -89,6 +90,22 @@ final class AppPreferences {
     /// Same pattern as `displayCurrencyCode`.
     nonisolated(unsafe) static var transfersIncludedInFlows: Bool = false
 
+    /// How multi-currency aggregates are rendered — convert to the display
+    /// currency, or break out inline per currency. Only affects rollups; per
+    /// item figures always show their own currency. Defaults to `.convert`.
+    var currencyAggregationMode: CurrencyAggregationMode {
+        didSet {
+            guard oldValue != currencyAggregationMode else { return }
+            UserDefaults.standard.set(currencyAggregationMode.rawValue, forKey: Key.currencyAggregation)
+            AppPreferences.currencyAggregation = currencyAggregationMode
+        }
+    }
+
+    /// Process-wide mirror of `currencyAggregationMode` so plain formatters
+    /// (`MoneyFormat`) can read it without an injected reference. Same pattern
+    /// as `displayCurrencyCode`.
+    nonisolated(unsafe) static var currencyAggregation: CurrencyAggregationMode = .convert
+
     /// How strongly the canvas grain overlay is rendered, as an opacity
     /// multiplier in `[GrainIntensity.min, GrainIntensity.max]`. A value of
     /// `0` skips the overlay entirely.
@@ -113,14 +130,18 @@ final class AppPreferences {
         let storedGrain = defaults.object(forKey: Key.grainIntensity) as? Double
         let grain = GrainIntensity.clamp(storedGrain ?? GrainIntensity.default)
         let includeTransfers = defaults.bool(forKey: Key.includeTransfersInFlows)
+        let aggregation = (defaults.string(forKey: Key.currencyAggregation)
+            .flatMap(CurrencyAggregationMode.init(rawValue:))) ?? .convert
         self.displayCurrency = currency
         self.weekStartsOn = week
         self.defaultBudgetPeriod = period
         self.grainIntensity = grain
         self.includeTransfersInFlows = includeTransfers
+        self.currencyAggregationMode = aggregation
         AppPreferences.displayCurrencyCode = currency
         AppPreferences.weekStartFirstWeekday = week.calendarFirstWeekday
         AppPreferences.transfersIncludedInFlows = includeTransfers
+        AppPreferences.currencyAggregation = aggregation
     }
 
     // MARK: Derived

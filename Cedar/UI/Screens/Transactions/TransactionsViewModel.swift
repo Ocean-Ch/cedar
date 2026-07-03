@@ -45,20 +45,29 @@ final class TransactionsViewModel {
     // on chequing and a deposit on the card). Excluded unless the user opts in
     // via Settings (`transfersIncludedInFlows`). External transfers stay
     // unpaired and always count.
+    /// Each transaction's currency, resolved from its account. Amounts are
+    /// accumulated per currency so the flow totals convert (or break out) rather
+    /// than summing mixed currencies as one unit.
+    private var currencyByAccount: [UUID: String] {
+        accountMap.mapValues(\.currency)
+    }
+
     var netOutflow: String {
-        let total = allTransactions
-            .filter { $0.amount < 0 && (AppPreferences.transfersIncludedInFlows || $0.transferPairId == nil) }
-            .reduce(Decimal(0)) { $0 + $1.amount }
-        return NSDecimalNumber(decimal: abs(total)).doubleValue
-            .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
+        let breakdown = MoneyBreakdown.from(allTransactions, currencyByAccount: currencyByAccount) { tx in
+            guard tx.amount < 0,
+                  AppPreferences.transfersIncludedInFlows || tx.transferPairId == nil else { return nil }
+            return abs(tx.amount)
+        }
+        return MoneyFormat.aggregate(breakdown)
     }
 
     var totalDeposits: String {
-        let total = allTransactions
-            .filter { $0.amount > 0 && (AppPreferences.transfersIncludedInFlows || $0.transferPairId == nil) }
-            .reduce(Decimal(0)) { $0 + $1.amount }
-        return NSDecimalNumber(decimal: total).doubleValue
-            .formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
+        let breakdown = MoneyBreakdown.from(allTransactions, currencyByAccount: currencyByAccount) { tx in
+            guard tx.amount > 0,
+                  AppPreferences.transfersIncludedInFlows || tx.transferPairId == nil else { return nil }
+            return tx.amount
+        }
+        return MoneyFormat.aggregate(breakdown)
     }
 
     // MARK: - Use Cases
