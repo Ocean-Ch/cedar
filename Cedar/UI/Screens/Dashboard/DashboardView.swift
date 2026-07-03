@@ -72,9 +72,13 @@ private extension DashboardView {
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                Text(viewModel.netWorthFormatted)
-                    .font(.custom("CormorantGaramond-Light", size: 66))
-                    .foregroundStyle(Color.appPrimary)
+                MoneyAmountText(
+                    parts: viewModel.netWorthParts,
+                    numeralFont: .appDisplayXl,
+                    prefixFont: .appHeadlineSm,
+                    numeralColor: .appPrimary,
+                    prefixColor: .appPrimary.opacity(0.55)
+                )
 
                 if !viewModel.netWorthDelta.isEmpty {
                     DeltaPill(

@@ -99,8 +99,10 @@ final class DashboardViewModel {
     /// values with no recorded per-day history. Set by `loadNetWorth`.
     private var nonAccountNetWorth: Decimal = 0
 
-    var netWorthFormatted: String {
-        MoneyFormat.aggregate(netWorthBreakdown)
+    /// Net worth as per-currency prefix/numeral parts, feeding the dashboard
+    /// hero display so the currency prefix can render smaller than the figure.
+    var netWorthParts: [MoneyFormat.MoneyParts] {
+        MoneyFormat.aggregateParts(netWorthBreakdown)
     }
 
     var totalSpendFormatted: String {

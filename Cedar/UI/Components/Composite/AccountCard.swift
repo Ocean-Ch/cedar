@@ -89,9 +89,13 @@ struct AccountCard: View {
                     .foregroundStyle(Color.appOnSurfaceVariant)
 
                 HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
-                    Text((liveBalance ?? account.openingBalance).formatted(.currency(code: account.currency)))
-                        .font(.appHeadlineSm)
-                        .foregroundStyle(Color.appOnSurface)
+                    MoneyAmountText(
+                        parts: [MoneyFormat.singleParts(liveBalance ?? account.openingBalance, currency: account.currency)],
+                        numeralFont: .appHeadlineSm,
+                        prefixFont: .appLabel,
+                        numeralColor: .appOnSurface,
+                        prefixColor: .appOnSurfaceVariant
+                    )
                     if let change = periodChange {
                         DeltaPill(
                             label: change.label,
