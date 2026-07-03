@@ -44,7 +44,8 @@ Override the port with `CEDAR_DEBUG_API=9000` (values ≥1024 are treated as a p
 | Endpoint | Returns |
 |---|---|
 | `/health` | env, live DB file, route list |
-| `/screens/accounts` | accounts + **live** balances (opening + Σ transactions) |
+| `/screens/accounts` | accounts + **live** balances (opening + Σ posted transactions) |
+| `/screens/account-flows?range=1M\|3M\|1Y\|5Y\|all` | per-account windowed cash-flow decomposition behind each card's IN/OUT: `startBalance`, `inflow`, `outflow`, `transfersNet`, `netChange` (posted-only, each account's own currency). Identity: `liveBalance == startBalance + inflow − outflow + transfersNet`. Default `range=1M` matches the Accounts screen. |
 | `/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount`, `transferPairId`, `plaidCategory`. `transfers=true` → only paired transfers |
 | `/screens/plaid` | connections, `syncStatus`, `lastErrorMessage`, account links |
 | `/reports/networth` | net worth + line-item breakdown |

@@ -301,6 +301,8 @@ private extension AccountsView {
                         periodContext: viewModel.selectedRange.contextLabel,
                         inflowFormatted: stats.inflow,
                         outflowFormatted: stats.outflow,
+                        transfersFormatted: stats.transfers?.amount,
+                        transfersInbound: stats.transfers?.inbound ?? true,
                         onEdit: { editingAccount = account },
                         onDelete: { pendingDelete = account },
                         syncBadgeInstitution: synced?.institutionName,
