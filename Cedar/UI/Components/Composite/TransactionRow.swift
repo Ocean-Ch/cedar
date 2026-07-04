@@ -8,6 +8,48 @@ import SwiftUI
 // edge (see HoverRevealActions). No divider — rows are separated by
 // AppSpacing.sm gap in the parent list.
 
+/// The counter-leg(s) of a paired transfer, pre-resolved by the ViewModel (which
+/// owns the account/currency lookups) for display in the transfer popover.
+struct TransferLegDisplay: Identifiable {
+    let id: UUID
+    let merchant: String
+    let accountName: String
+    let dateText: String
+    let amountText: String
+    let isIncome: Bool
+}
+
+extension TransferLegDisplay {
+    /// Builds the counter-leg rows for `source`'s transfer, drawn from any
+    /// transaction set that contains the partner legs (`candidates`) and each
+    /// formatted in its *own* account's currency. Shared by the Transactions and
+    /// Accounts screens so the two popovers never format the same leg
+    /// differently. Empty when `source` isn't a transfer or its partner is gone.
+    static func legs(
+        for source: Transaction,
+        among candidates: [Transaction],
+        accountMap: [UUID: Account]
+    ) -> [TransferLegDisplay] {
+        guard let pairId = source.transferPairId else { return [] }
+        return candidates
+            .filter { $0.transferPairId == pairId && $0.id != source.id }
+            .sorted { $0.date < $1.date }
+            .map { leg in
+                let currency = accountMap[leg.accountId]?.currency ?? AppPreferences.displayCurrencyCode
+                let magnitude = abs(NSDecimalNumber(decimal: leg.amount).doubleValue)
+                    .formatted(.currency(code: currency))
+                return TransferLegDisplay(
+                    id: leg.id,
+                    merchant: leg.merchant,
+                    accountName: accountMap[leg.accountId]?.name ?? "—",
+                    dateText: leg.date.formatted(.dateTime.month(.abbreviated).day()),
+                    amountText: (leg.amount < 0 ? "−" : "+") + magnitude,
+                    isIncome: leg.amount > 0
+                )
+            }
+    }
+}
+
 struct TransactionRow: View {
     let transaction: Transaction
 
@@ -24,6 +66,14 @@ struct TransactionRow: View {
     // on the trailing edge.
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+
+    // Transfer inspection. When `onUnmarkTransfer` is provided, the Transfer
+    // badge becomes a button that opens a popover showing the paired leg(s) and
+    // an unmark action. `pairedLegs` is empty for an orphaned transfer.
+    var pairedLegs: [TransferLegDisplay] = []
+    var onUnmarkTransfer: (() -> Void)? = nil
+
+    @State private var showingTransferPopover = false
 
     private var isIncome: Bool {
         transaction.amount > 0
@@ -99,7 +149,7 @@ struct TransactionRow: View {
                                 .font(.appBody)
                                 .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
                         }
-                        transferBadge
+                        transferBadgeElement
                     }
                     if transaction.isPending {
                         if categoryName != nil || accountName != nil || recurrenceLabel != nil || transaction.transferPairId != nil {
@@ -152,6 +202,23 @@ struct TransactionRow: View {
         }
     }
 
+    /// The badge as it appears in the meta row. When `onUnmarkTransfer` is wired
+    /// it becomes a button that opens the linked-transfer popover; otherwise it's
+    /// a plain, static label (e.g. Dashboard/Accounts contexts).
+    @ViewBuilder
+    private var transferBadgeElement: some View {
+        if onUnmarkTransfer != nil {
+            Button { showingTransferPopover = true } label: { transferBadge }
+                .buttonStyle(.plain)
+                .help("Show linked transfer")
+                .popover(isPresented: $showingTransferPopover, arrowEdge: .bottom) {
+                    transferPopover
+                }
+        } else {
+            transferBadge
+        }
+    }
+
     /// Marks a row whose money moves between the user's own accounts, so a
     /// paired transfer is visible at a glance (and clearly right-click-unmarkable).
     private var transferBadge: some View {
@@ -168,6 +235,64 @@ struct TransactionRow: View {
             Capsule()
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
         }
+    }
+
+    /// Popover contents: the paired counter-leg(s) plus an unmark action. Lets
+    /// the user click into a transfer to see the other side (issue #12), and
+    /// undo a mis-detected pairing in one place.
+    private var transferPopover: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text("Linked transfer")
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+
+            if pairedLegs.isEmpty {
+                Text("The paired transaction is no longer available. Unmark to count this as normal spending or income again.")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(spacing: AppSpacing.sm) {
+                    ForEach(pairedLegs) { leg in
+                        pairedLegRow(leg)
+                    }
+                }
+            }
+
+            Divider().overlay(Color.appOutlineVariant.opacity(0.2))
+
+            AppButton(label: "Unmark transfer", variant: .secondary) {
+                showingTransferPopover = false
+                onUnmarkTransfer?()
+            }
+        }
+        .padding(AppSpacing.lg)
+        .frame(width: 300)
+        .background(Color.appSurface)
+    }
+
+    private func pairedLegRow(_ leg: TransferLegDisplay) -> some View {
+        HStack(spacing: AppSpacing.sm) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(leg.merchant)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                    .lineLimit(1)
+                Text("\(leg.accountName) · \(leg.dateText)")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+            Spacer(minLength: AppSpacing.sm)
+            Text(leg.amountText)
+                .font(.appBody)
+                .monospacedDigit()
+                .foregroundStyle(leg.isIncome ? Color.appPrimary : Color.appOnSurface)
+        }
+        .padding(.vertical, AppSpacing.sm)
+        .padding(.horizontal, AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
     }
 
     /// Flags a charge the bank hasn't posted yet. Pending rows stay visible in

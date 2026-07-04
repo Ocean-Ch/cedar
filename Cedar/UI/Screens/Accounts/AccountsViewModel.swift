@@ -126,6 +126,11 @@ final class AccountsViewModel {
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let updateAccountUseCase: UpdateAccountUseCase
     private let deleteAccountUseCase: DeleteAccountUseCase
+    private let deleteTransactionUseCase: DeleteTransactionUseCase
+    private let unmarkTransferUseCase: UnmarkTransferUseCase
+    /// Held so the Transfers section can spin up a transaction editor
+    /// (`NewTransactionViewModel`), matching the Transactions screen.
+    private let container: DependencyContainer
 
     /// Bank Sync shared coordinator. Optional only so the in-memory
     /// previews can omit it — at runtime the container always supplies
@@ -147,24 +152,10 @@ final class AccountsViewModel {
         self.getTransactionsUseCase = container.getTransactions
         self.updateAccountUseCase = container.updateAccount
         self.deleteAccountUseCase = container.deleteAccount
+        self.deleteTransactionUseCase = container.deleteTransaction
+        self.unmarkTransferUseCase = container.unmarkTransfer
         self.bankSync = container.bankSyncCoordinator
-    }
-
-    /// Used by the preview / empty fixtures that don't need a Plaid
-    /// coordinator. Production code path always uses `init(container:)`.
-    private init(
-        getAccountsUseCase: GetAccountsUseCase,
-        getAccountBalanceUseCase: GetAccountBalanceUseCase,
-        getTransactionsUseCase: GetTransactionsUseCase,
-        updateAccountUseCase: UpdateAccountUseCase,
-        deleteAccountUseCase: DeleteAccountUseCase
-    ) {
-        self.getAccountsUseCase = getAccountsUseCase
-        self.getAccountBalanceUseCase = getAccountBalanceUseCase
-        self.getTransactionsUseCase = getTransactionsUseCase
-        self.updateAccountUseCase = updateAccountUseCase
-        self.deleteAccountUseCase = deleteAccountUseCase
-        self.bankSync = nil
+        self.container = container
     }
 
     // MARK: - Bank Sync
@@ -267,6 +258,45 @@ final class AccountsViewModel {
     func deleteAccount(_ id: UUID) {
         do {
             try deleteAccountUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Transfers
+
+    /// Counter-leg(s) of `source`'s transfer for the badge popover. Both legs of
+    /// any pair already sit in `transfers` (every `transferPairId != nil` row),
+    /// so that set is the candidate pool.
+    func pairedLegs(for source: Transaction) -> [TransferLegDisplay] {
+        TransferLegDisplay.legs(for: source, among: transfers, accountMap: accountMap)
+    }
+
+    /// Editor for a transfer row in the Transfers section — same sheet the
+    /// Transactions screen uses, so a transfer can be edited in place here too.
+    func makeTransactionEditViewModel(for transaction: Transaction) -> NewTransactionViewModel {
+        NewTransactionViewModel(container: container, editing: transaction)
+    }
+
+    /// Deletes a transaction (both legs, when it's a transfer — see
+    /// `DeleteTransactionUseCase`) and reloads.
+    @MainActor
+    func deleteTransaction(_ id: UUID) {
+        do {
+            try deleteTransactionUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Splits a transfer back into ordinary spending/income and reloads so the
+    /// Transfers section, cards, and composition all reflect the change.
+    @MainActor
+    func unmarkTransfer(_ id: UUID) {
+        do {
+            try unmarkTransferUseCase.execute(.init(id: id))
             load()
         } catch {
             errorMessage = error.localizedDescription

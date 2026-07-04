@@ -15,6 +15,8 @@ struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
     @State private var editingAccount: Account?
     @State private var pendingDelete: Account?
+    @State private var editingTransaction: Transaction?
+    @State private var pendingDeleteTransaction: Transaction?
     var onAddAccount: (() -> Void)?
 
     init(
@@ -82,6 +84,28 @@ struct AccountsView: View {
             } else {
                 Text("\(account.name) will be permanently removed along with \(count) transaction\(count == 1 ? "" : "s") tied to it. This cannot be undone.")
             }
+        }
+        // Transfers-section transaction editing — mirrors the Transactions screen
+        // so a transfer can be opened, edited, or deleted right where it's shown.
+        .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
+            NewTransactionView(viewModel: viewModel.makeTransactionEditViewModel(for: txn))
+                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+        }
+        .alert(
+            "Delete this transfer?",
+            isPresented: Binding(
+                get: { pendingDeleteTransaction != nil },
+                set: { if !$0 { pendingDeleteTransaction = nil } }
+            ),
+            presenting: pendingDeleteTransaction
+        ) { txn in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteTransaction(txn.id)
+                pendingDeleteTransaction = nil
+            }
+            Button("Cancel", role: .cancel) { pendingDeleteTransaction = nil }
+        } message: { txn in
+            Text("“\(txn.merchant)” and its paired leg will both be permanently removed.")
         }
     }
 }
@@ -347,9 +371,25 @@ private extension AccountsView {
                         categoryIcon: nil,
                         categoryColor: nil,
                         accountName: account?.name,
-                        relativeTimestamp: viewModel.relativeTimestamp(for: txn)
+                        relativeTimestamp: viewModel.relativeTimestamp(for: txn),
+                        onEdit: { editingTransaction = txn },
+                        onDelete: { pendingDeleteTransaction = txn },
+                        pairedLegs: viewModel.pairedLegs(for: txn),
+                        onUnmarkTransfer: { viewModel.unmarkTransfer(txn.id) }
                     )
                     .padding(.horizontal, AppSpacing.sm)
+                    .contextMenu {
+                        Button {
+                            viewModel.unmarkTransfer(txn.id)
+                        } label: {
+                            Label("Unmark Transfer", systemImage: "arrow.left.arrow.right")
+                        }
+                        Button(role: .destructive) {
+                            pendingDeleteTransaction = txn
+                        } label: {
+                            Label("Delete Transfer", systemImage: "trash")
+                        }
+                    }
                 }
             }
             .background(Color.appSurfaceContainerLowest)

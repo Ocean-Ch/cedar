@@ -120,9 +120,11 @@ final class PlaidSyncEngine {
                 // against an unexpected infinite loop.
                 if pageCount > 50 { break }
             }
-            // Now that this connection's pages are in the ledger, link the two
-            // legs of any internal transfer (e.g. a credit-card payment) so
-            // they drop out of spending reports.
+            // Now that this connection's pages are in the ledger, first undo any
+            // stale transfer classifications (orphaned legs, or pairs the gate no
+            // longer allows), then link the two legs of any internal transfer
+            // (e.g. a credit-card payment) so they drop out of spending reports.
+            reconcileTransferPairs()
             pairTransfers()
             working.lastSyncedAt = Date()
             working.syncStatus = .idle
@@ -241,6 +243,15 @@ final class PlaidSyncEngine {
         // double-handles a pending → posted transition.
         for plaidRemoved in page.removed {
             if let existing = try transactions.fetch(plaidTransactionId: plaidRemoved.transaction_id) {
+                // If this row was one leg of a transfer, un-pair its partner(s)
+                // first — otherwise the survivor lingers flagged as a transfer
+                // with nothing to net against, quietly excluded from spending.
+                if let pairId = existing.transferPairId {
+                    for var leg in try transactions.fetchTransfer(pairId: pairId) where leg.id != existing.id {
+                        leg.transferPairId = nil
+                        try transactions.save(leg)
+                    }
+                }
                 try transactions.delete(id: existing.id)
                 report.removed += 1
             }
@@ -267,6 +278,23 @@ final class PlaidSyncEngine {
         return transferPrimaries.contains { detailed == $0 || detailed.hasPrefix($0 + "_") }
     }
 
+    /// Whether a transfer-class row is safe to pair *automatically*. The plain
+    /// `isTransferCategory` gate is deliberately broad, but two families of it
+    /// almost always move money to/from an *external* party rather than between
+    /// the user's own accounts:
+    ///
+    /// - `*_FROM_APPS` — Zelle / Venmo / PayPal / Cash App P2P sends.
+    /// - `*_WIRE` — outgoing/incoming wires (e.g. Wise).
+    ///
+    /// Auto-pairing these only ever produces false positives: a $2,000 Zelle to
+    /// a friend coincidentally equals a $2,000 credit elsewhere and gets hidden
+    /// from spending. They stay eligible for *manual* `MarkTransferUseCase`
+    /// pairing — the user knows when a wire really moved to their own account.
+    static func isAutoPairable(_ detailed: String?) -> Bool {
+        guard let detailed, isTransferCategory(detailed) else { return false }
+        return !(detailed.hasSuffix("_FROM_APPS") || detailed.hasSuffix("_WIRE"))
+    }
+
     /// Links the two legs of internal transfers — e.g. a credit-card payment
     /// is an outflow on checking plus the matching credit on the card — by
     /// stamping both with a shared `transferPairId`. Spending reports already
@@ -284,7 +312,7 @@ final class PlaidSyncEngine {
             .filter {
                 $0.importSource == "plaid"
                     && $0.transferPairId == nil
-                    && Self.isTransferCategory($0.plaidCategory)
+                    && Self.isAutoPairable($0.plaidCategory)
             }
         guard !candidates.isEmpty else { return }
 
@@ -299,11 +327,57 @@ final class PlaidSyncEngine {
         }
     }
 
+    /// Re-examines transfers that already carry a `transferPairId`, undoing two
+    /// kinds of stale classification before `pairTransfers` runs:
+    ///
+    /// 1. **Orphans** — a pair left with a single surviving leg (its partner was
+    ///    removed by the bank, or deleted out-of-band). A lone "transfer" is
+    ///    excluded from spending with nothing to net against, so it silently
+    ///    hides real money movement. Always un-paired, whatever its source.
+    /// 2. **Rules that have since tightened** — a two-legged, equal-magnitude,
+    ///    all-Plaid pair (the automatic matcher's signature) whose categories no
+    ///    longer pass `isAutoPairable` — e.g. a Zelle send or wire the old,
+    ///    broader gate matched. Un-paired so it counts as spending again;
+    ///    `pairTransfers` won't re-pair it because the category is now excluded.
+    ///
+    /// Deliberately conservative: unequal-magnitude pairs (cross-currency),
+    /// pairs with any non-Plaid leg, and pairs of three-plus legs are all left
+    /// untouched, so a deliberate manual `MarkTransferUseCase` pairing is never
+    /// second-guessed. Idempotent — a healthy pair is inspected and left as-is.
+    /// Internal (not private) so the reconciliation path can be unit-tested.
+    func reconcileTransferPairs() {
+        let paired = ((try? transactions.fetchAll(filter: TransactionFilter())) ?? [])
+            .filter { $0.transferPairId != nil }
+        let byPair = Dictionary(grouping: paired, by: { $0.transferPairId! })
+
+        for (_, legs) in byPair {
+            let unlink: Bool
+            if legs.count < 2 {
+                unlink = true  // orphaned — broken regardless of how it was made
+            } else if legs.count == 2,
+                      legs.allSatisfy({ $0.importSource == "plaid" }),
+                      abs(legs[0].amount) == abs(legs[1].amount) {
+                unlink = !legs.allSatisfy { Self.isAutoPairable($0.plaidCategory) }
+            } else {
+                unlink = false  // manual / cross-currency / multi-leg — leave alone
+            }
+            guard unlink else { continue }
+            for leg in legs {
+                var cleared = leg
+                cleared.transferPairId = nil
+                try? transactions.save(cleared)
+            }
+        }
+    }
+
     /// Pure two-sided matcher: given a set of transfer-class candidates,
     /// returns `(outflow, inflow)` pairs that should share a `transferPairId`.
     /// A pair requires equal magnitude, opposite sign, different Cedar
-    /// accounts, and posting dates within `windowDays`. Greedy nearest-date
-    /// matching; each inflow is used at most once. No IO — exposed for tests.
+    /// accounts, and posting dates within `windowDays`. Each outflow takes the
+    /// *nearest-dated* still-unused inflow, so within a cluster of equal-amount
+    /// legs (e.g. several round-number transfers in one week) each outflow pairs
+    /// with the closest counter-leg rather than the earliest. No IO — exposed
+    /// for tests.
     static func matchTransferPairs(
         _ candidates: [Transaction],
         windowDays: Int
@@ -323,10 +397,13 @@ final class PlaidSyncEngine {
             let inflows = group.filter { $0.amount > 0 }.sorted { $0.date < $1.date }
             var usedInflows = Set<UUID>()
             for out in outflows {
-                guard let match = inflows.first(where: { inflow in
+                let eligible = inflows.filter { inflow in
                     !usedInflows.contains(inflow.id)
                         && inflow.accountId != out.accountId
                         && abs(inflow.date.timeIntervalSince(out.date)) <= window
+                }
+                guard let match = eligible.min(by: {
+                    abs($0.date.timeIntervalSince(out.date)) < abs($1.date.timeIntervalSince(out.date))
                 }) else { continue }
                 usedInflows.insert(match.id)
                 pairs.append((out, match))
