@@ -5,7 +5,7 @@ import SwiftUI
 // Layout (top to bottom):
 //   1. Aggregate value header (label + display balance + delta pill)
 //   2. Two-column chart row: net-worth line card (~60%) | Budget Health card (~40%)
-//   3. Top Categories card: vivid per-category tiles showing this month's leading spend
+//   3. Spend panel: headline total + delta, 6-month trend chart, category breakdown
 //   4. Recent Activity section: SectionHeader + TransactionRow list
 //
 // Typography: card titles use `appHeadlineSm` at Cormorant Regular weight.
@@ -30,7 +30,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                 headerSection
                 chartsRow
-                topCategoriesSection
+                spendPanelSection
                 recentActivitySection
             }
             .frame(maxWidth: 1240, alignment: .leading)
@@ -392,27 +392,23 @@ private extension DashboardView {
     }
 }
 
-// MARK: - Top Categories section
-// Full-width card under the chart row. Five vivid tiles surface the leading
-// spend categories so the dashboard reads at a glance.
+// MARK: - Spend section
+// Full-width panel under the chart row. Gives "how much you spent this month"
+// the first-class treatment Net Worth gets — headline total + inverted delta —
+// over a month-over-month trend chart, with the category breakdown as detail
+// beneath. Replaces the former "Top Categories" card, absorbing its legend; the
+// headline is the panel's one total, so nothing can drift from the breakdown.
 
 private extension DashboardView {
-    var topCategoriesSection: some View {
-        CategoryDistributionPanel(
-            title: "Top Categories",
-            items: viewModel.topCategories,
-            totalLabel: "Tracked Total",
-            totalFormatted: topCategoriesTotalFormatted,
-            emptyMessage: "Categorize a few transactions to surface your leading spend.",
-            legendColumns: 2
+    var spendPanelSection: some View {
+        SpendPanel(
+            totalParts: viewModel.spendTotalParts,
+            hasActivity: viewModel.spendHasActivity,
+            delta: viewModel.spendDelta,
+            monthlySeries: viewModel.spendMonthlySeries,
+            categoryItems: viewModel.topCategories,
+            remainderShare: viewModel.spendRemainderShare
         )
-    }
-
-    /// Sum of the currently-surfaced top categories. Labeled "Tracked Total" so
-    /// it's not confused with the dashboard's headline net worth.
-    var topCategoriesTotalFormatted: String {
-        let total = viewModel.topCategories.reduce(0.0) { $0 + $1.amount }
-        return total.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 }
 

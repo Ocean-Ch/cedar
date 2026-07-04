@@ -43,8 +43,9 @@ struct BudgetUtilizationRow: Identifiable {
 }
 
 // MARK: - DashboardViewModel
-// Owns the use cases for aggregate net worth, recent transactions,
-// and category spending (Budget Health ring + Spending tab bar chart).
+// Owns the use cases for aggregate net worth, recent transactions, and category
+// spending — feeding the net-worth hero, the Budget Health ring, and the Spend
+// panel (headline total, month-over-month trend, delta, category breakdown).
 
 @Observable
 final class DashboardViewModel {
@@ -78,9 +79,25 @@ final class DashboardViewModel {
     var topBudgetRows: [BudgetUtilizationRow] = []
     /// True when the user has at least one budget — drives empty-state copy.
     var hasBudgets: Bool = false
-    /// Top spending categories for the current month, descending by amount. Drives
-    /// the Dashboard "Top Categories" card. Capped at `topCategoriesLimit`.
+    /// Top spending categories for the current month, descending by amount.
+    /// Drives the Spend panel's breakdown legend. Capped at `topCategoriesLimit`;
+    /// `share` is taken against the month's whole tracked total (see below), so a
+    /// row's percent reads as "share of what you spent."
     var topCategories: [TopCategorySpend] = []
+
+    // MARK: Spend panel
+    /// Whether any spend was tracked this month — drives the panel's zero read.
+    var spendHasActivity: Bool = false
+    /// Period-over-period delta (this month-to-date vs the same span last month),
+    /// or nil to suppress the pill. Always converted terms. See `SpendComparison`.
+    var spendDelta: SpendComparison.Delta? = nil
+    /// Converted monthly spend totals for the trend bars (6-month lookback,
+    /// current month last and month-to-date).
+    var spendMonthlySeries: [MonthlySpendPoint] = []
+    /// Share (0…1) of this month's spend beyond `topCategories` — the muted bar
+    /// tail so the share bar totals the headline while the legend stays top-N.
+    var spendRemainderShare: Double? = nil
+
     /// Net worth snapshots, one per day from `dataStartDate` to today. Derived
     /// from transactions — never extrapolated before the user's actual ledger
     /// begins.
@@ -107,6 +124,12 @@ final class DashboardViewModel {
 
     var totalSpendFormatted: String {
         MoneyFormat.aggregate(spendingTotalBreakdown)
+    }
+
+    /// This month's total spend as per-currency parts, feeding the Spend panel
+    /// headline (mirrors `netWorthParts`). Renders "$0" — never blank — at zero.
+    var spendTotalParts: [MoneyFormat.MoneyParts] {
+        MoneyFormat.aggregateParts(spendingTotalBreakdown)
     }
 
     // MARK: - Use Cases
@@ -159,6 +182,8 @@ final class DashboardViewModel {
             try loadNetWorth()
             try loadRecentTransactions()
             try loadCategorySpending()
+            try loadSpendTrend()
+            try computeSpendComparison()
             try loadBudgetHealth()
             try rebuildNetWorthHistory()
             computeMonthToDateDelta()
@@ -236,17 +261,21 @@ final class DashboardViewModel {
         )
         categoryMap = Dictionary(uniqueKeysWithValues: allCategories.map { ($0.id, $0) })
 
+        // Grand total across *all* tracked categories this month — the number
+        // the Spend panel headline shows and the basis every share is taken
+        // against, so the breakdown can never drift from the headline.
+        let grandTotal = spending.reduce(Decimal(0)) { $0 + $1.amount }
+        spendHasActivity = grandTotal > 0
+
         let top = Array(spending.prefix(topCategoriesLimit))
-        let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
         let topColors = TreeRingChart.defaultColors(for: top.count)
         topCategories = zip(top, topColors).map { item, color in
             let amount = NSDecimalNumber(decimal: item.amount).doubleValue
-            let share: Double
-            if topTotal > 0 {
-                share = NSDecimalNumber(decimal: item.amount / topTotal).doubleValue
-            } else {
-                share = 0
-            }
+            // Share against the whole month's total (not just the top-N), so a
+            // legend percent reads as "share of what you spent."
+            let share = grandTotal > 0
+                ? NSDecimalNumber(decimal: item.amount / grandTotal).doubleValue
+                : 0
             return TopCategorySpend(
                 id: item.category.id,
                 name: item.category.name,
@@ -256,6 +285,71 @@ final class DashboardViewModel {
                 share: share
             )
         }
+
+        // Everything past the listed leaders → a muted bar tail so the share bar
+        // fills to the headline total while the legend stays a compact top-N.
+        let topSum = top.reduce(Decimal(0)) { $0 + $1.amount }
+        let remainder = grandTotal - topSum
+        spendRemainderShare = (grandTotal > 0 && remainder > 0)
+            ? NSDecimalNumber(decimal: remainder / grandTotal).doubleValue
+            : nil
+    }
+
+    /// Converted (display-currency) total tracked spend for an interval, using
+    /// the *same* definition as the headline — `GetSpendingByCategoryUseCase`
+    /// summed — so the trend bars and the delta can never diverge from it.
+    @MainActor
+    private func convertedSpendTotal(for interval: DateInterval) throws -> Decimal {
+        let spending = try getSpendingByCategoryUseCase.execute(
+            .init(interval: interval, includeSubcategories: false)
+        )
+        return spending.reduce(Decimal(0)) { $0 + $1.amount }
+    }
+
+    /// Builds the 6-month trend series. Past months are full calendar months;
+    /// the current (rightmost, emphasized) month is capped at `now` and taken
+    /// straight from `spendingTotalBreakdown` so the last bar equals the headline.
+    /// Runs after `loadCategorySpending()`.
+    @MainActor
+    private func loadSpendTrend() throws {
+        let calendar = Calendar.current
+        let now = Date()
+        guard let thisMonth = calendar.dateInterval(of: .month, for: now) else {
+            spendMonthlySeries = []
+            return
+        }
+        let lookback = 6
+        var points: [MonthlySpendPoint] = []
+        for offset in stride(from: lookback - 1, through: 0, by: -1) {
+            guard let monthStart = calendar.date(byAdding: .month, value: -offset, to: thisMonth.start),
+                  let monthInterval = calendar.dateInterval(of: .month, for: monthStart)
+            else { continue }
+            let isCurrent = offset == 0
+            let total: Decimal = isCurrent
+                ? spendingTotalBreakdown.total(in: AppPreferences.displayCurrencyCode)
+                : try convertedSpendTotal(for: monthInterval)
+            points.append(MonthlySpendPoint(
+                monthStart: monthInterval.start,
+                amount: NSDecimalNumber(decimal: total).doubleValue,
+                isCurrent: isCurrent
+            ))
+        }
+        spendMonthlySeries = points
+    }
+
+    /// Compares this month-to-date against the same day-range last month and
+    /// phrases the delta pill (or suppresses it). Current total is the headline
+    /// figure; the prior window comes from `SpendComparison`. Runs after
+    /// `loadCategorySpending()`.
+    @MainActor
+    private func computeSpendComparison() throws {
+        let current = spendingTotalBreakdown.total(in: AppPreferences.displayCurrencyCode)
+        guard let priorInterval = SpendComparison.priorInterval(now: Date()) else {
+            spendDelta = nil
+            return
+        }
+        let prior = try convertedSpendTotal(for: priorInterval)
+        spendDelta = SpendComparison.delta(current: current, prior: prior)
     }
 
     /// Pulls every budget summary, derives utilization slices for the dashboard
@@ -389,12 +483,24 @@ extension DashboardViewModel {
             TreeRingSlice(label: "Entertainment", value: 175,  color: .purple),
         ]
         vm.topCategories = [
-            TopCategorySpend(id: UUID(), name: "Housing",       icon: "house",       color: .indigo, amount: 1850, share: 0.54),
-            TopCategorySpend(id: UUID(), name: "Groceries",     icon: "cart",        color: .green,  amount: 640,  share: 0.19),
-            TopCategorySpend(id: UUID(), name: "Dining Out",    icon: "fork.knife",  color: .orange, amount: 410,  share: 0.12),
-            TopCategorySpend(id: UUID(), name: "Transport",     icon: "car",         color: .blue,   amount: 280,  share: 0.08),
-            TopCategorySpend(id: UUID(), name: "Entertainment", icon: "tv",          color: .purple, amount: 175,  share: 0.05),
+            TopCategorySpend(id: UUID(), name: "Housing",       icon: "house",       color: .indigo, amount: 1850, share: 0.497),
+            TopCategorySpend(id: UUID(), name: "Groceries",     icon: "cart",        color: .green,  amount: 640,  share: 0.172),
+            TopCategorySpend(id: UUID(), name: "Dining Out",    icon: "fork.knife",  color: .orange, amount: 410,  share: 0.110),
+            TopCategorySpend(id: UUID(), name: "Transport",     icon: "car",         color: .blue,   amount: 280,  share: 0.075),
+            TopCategorySpend(id: UUID(), name: "Entertainment", icon: "tv",          color: .purple, amount: 175,  share: 0.047),
         ]
+
+        // Spend panel: headline total, 6-month trend (current month last), and
+        // an inverted delta (more spending → up arrow, caution tint).
+        var spend = MoneyBreakdown()
+        spend.add(3720, "USD")
+        vm.spendingTotalBreakdown = spend
+        vm.spendHasActivity = true
+        vm.spendDelta = SpendComparison.Delta(label: "+12%", increased: true)
+        vm.spendRemainderShare = 0.099
+        vm.spendMonthlySeries = MonthlySpendPoint.previewSeries(
+            [2_980, 3_420, 2_610, 3_910, 3_180, 3_720]
+        )
         // 10-day window — mirrors a freshly-seeded ledger (account created ~10
         // days ago, transactions added since). The chart should clamp here.
         let dailyAmounts: [Double] = [

@@ -2,9 +2,10 @@ import SwiftUI
 
 // MARK: - CategoryDistributionPanel
 // Synthesized "where money flows" visual used on both Dashboard ("Top
-// Categories") and Categories ("Top Expenses" / "Top Income"). One horizontal
-// stacked bar (segment widths = share) above a legend grid. Single source of
-// truth so both screens speak the same visual language.
+// Categories") and Categories ("Top Expenses" / "Top Income"): a titled card
+// wrapping a `CategoryShareStrip` (stacked bar + legend). The strip is the
+// shared source of truth so this card, the Categories panels, and the Spend
+// panel all speak the same visual language.
 
 struct CategoryDistributionPanel: View {
     /// Optional uppercase label above the serif title. Dashboard omits it;
@@ -28,8 +29,7 @@ struct CategoryDistributionPanel: View {
             if items.isEmpty {
                 emptyState
             } else {
-                stackedShareBar
-                legendGrid
+                CategoryShareStrip(items: items, legendColumns: legendColumns)
             }
         }
         .padding(AppSpacing.lg)
@@ -62,50 +62,6 @@ struct CategoryDistributionPanel: View {
                         .monospacedDigit()
                 }
             }
-        }
-    }
-
-    private var stackedShareBar: some View {
-        GeometryReader { geo in
-            HStack(spacing: 2) {
-                ForEach(items) { item in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(item.color)
-                        .frame(width: max(6, geo.size.width * item.share))
-                }
-            }
-        }
-        .frame(height: 12)
-    }
-
-    private var legendGrid: some View {
-        let columns = Array(repeating: GridItem(.flexible()), count: max(1, legendColumns))
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.sm) {
-            ForEach(items) { item in
-                legendRow(item)
-            }
-        }
-    }
-
-    private func legendRow(_ item: TopCategorySpend) -> some View {
-        HStack(spacing: AppSpacing.sm) {
-            Circle()
-                .fill(item.color)
-                .frame(width: 8, height: 8)
-            Text(item.name)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
-                .lineLimit(1)
-            Spacer(minLength: AppSpacing.sm)
-            Text(item.amountFormatted)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
-                .monospacedDigit()
-            Text("\(item.sharePercent)%")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .monospacedDigit()
-                .frame(minWidth: 32, alignment: .trailing)
         }
     }
 
