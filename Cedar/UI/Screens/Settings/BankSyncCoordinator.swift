@@ -587,6 +587,12 @@ final class BankSyncCoordinator {
     /// Only Plaid-imported transactions are summed — any manual entries the
     /// user added in the meantime are their own input and should not be eaten
     /// by reconciliation.
+    ///
+    /// Pending rows are also excluded (see `Sequence.posted`): `signedTarget` is
+    /// the bank's posted balance (Plaid `balances.current`), so the sum it's
+    /// reconciled against must be posted-only too, or the opening balance would
+    /// absorb the pending amount and the account would read high once the
+    /// pending charge posts.
     private func reconcileNewAccountBalance(accountId: UUID, signedTarget: Decimal) {
         do {
             guard var account = try accountsRepo.fetch(id: accountId) else { return }
@@ -594,6 +600,7 @@ final class BankSyncCoordinator {
                 filter: TransactionFilter(accountId: accountId)
             )
             let plaidSum = all
+                .posted
                 .filter { $0.importSource == "plaid" }
                 .reduce(Decimal.zero) { $0 + $1.amount }
             account.openingBalance = signedTarget - plaidSum

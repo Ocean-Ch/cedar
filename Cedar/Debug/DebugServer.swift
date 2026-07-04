@@ -123,6 +123,8 @@ final class DebugServer: @unchecked Sendable {
                 return (200, try Self.encodeJSON(healthDTO()))
             case "/screens/accounts":
                 return (200, try Self.encodeJSON(accountsDTO()))
+            case "/screens/account-flows":
+                return (200, try Self.encodeJSON(accountFlowsDTO(query: query)))
             case "/screens/transactions":
                 return (200, try Self.encodeJSON(transactionsDTO(query: query)))
             case "/screens/plaid":
@@ -155,6 +157,7 @@ final class DebugServer: @unchecked Sendable {
     private static let routeList = [
         "/health",
         "/screens/accounts",
+        "/screens/account-flows?range=1M|3M|1Y|5Y|all",
         "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200",
         "/screens/plaid",
         "/reports/networth",
@@ -188,6 +191,63 @@ final class DebugServer: @unchecked Sendable {
                 liveBalance: Self.money(balances[a.id] ?? a.openingBalance))
         }
         return AccountsResponseDTO(count: dtos.count, accounts: dtos)
+    }
+
+    /// Per-account windowed cash-flow decomposition — the numbers behind each
+    /// account card's IN / OUT, plus the two components a card hides
+    /// (`startBalance` and `transfersNet`) that explain why IN − OUT rarely
+    /// equals the balance. Transfers are always broken out here (not folded
+    /// into inflow/outflow) so the identity is inspectable:
+    /// `liveBalance == startBalance + inflow − outflow + transfersNet`.
+    @MainActor
+    private func accountFlowsDTO(query: [String: String]) throws -> AccountFlowsResponseDTO {
+        let accounts = try container.getAccounts.execute()
+        let balances = try container.getAccountBalance.executeAll()
+        let allTx = try container.getTransactions.execute(filter: TransactionFilter())
+        let byAccount = Dictionary(grouping: allTx, by: { $0.accountId })
+
+        let now = Date()
+        let range = Self.chartRange(query["range"])
+        let windowStart = range.lowerBoundDate(from: now)
+            ?? allTx.map(\.date).min() ?? now
+
+        let dtos = accounts.map { a -> AccountFlowsDTO in
+            let live = balances[a.id] ?? a.openingBalance
+            let flows = AccountFlowsCalculator.flows(
+                liveBalance: live,
+                transactions: byAccount[a.id] ?? [],
+                windowStart: windowStart,
+                referenceDate: now,
+                includeTransfersInFlows: false
+            )
+            return AccountFlowsDTO(
+                name: a.name,
+                currency: a.currency,
+                liveBalance: Self.money(live),
+                startBalance: Self.money(flows.startBalance),
+                inflow: Self.money(flows.inflow),
+                outflow: Self.money(flows.outflow),
+                transfersNet: Self.money(flows.transfersNet),
+                netChange: Self.money(flows.netChange))
+        }
+        return AccountFlowsResponseDTO(
+            range: range.contextLabel,
+            windowStart: windowStart,
+            referenceDate: now,
+            identity: "liveBalance == startBalance + inflow - outflow + transfersNet (posted-only, each account's own currency)",
+            accounts: dtos)
+    }
+
+    /// Maps a friendly `?range=` value (1M/3M/1Y/5Y/all) to a `ChartRange`,
+    /// defaulting to the Accounts screen's own default of one month.
+    private static func chartRange(_ raw: String?) -> ChartRange {
+        switch raw?.lowercased() {
+        case "3m": return .threeMonths
+        case "1y": return .oneYear
+        case "5y": return .fiveYears
+        case "all", "alltime", "all-time": return .allTime
+        default: return .oneMonth
+        }
     }
 
     @MainActor
@@ -430,6 +490,25 @@ private struct AccountDTO: Encodable {
 private struct AccountsResponseDTO: Encodable {
     let count: Int
     let accounts: [AccountDTO]
+}
+
+private struct AccountFlowsDTO: Encodable {
+    let name: String
+    let currency: String
+    let liveBalance: String
+    let startBalance: String
+    let inflow: String
+    let outflow: String
+    let transfersNet: String
+    let netChange: String
+}
+
+private struct AccountFlowsResponseDTO: Encodable {
+    let range: String
+    let windowStart: Date
+    let referenceDate: Date
+    let identity: String
+    let accounts: [AccountFlowsDTO]
 }
 
 private struct TransactionDTO: Encodable {

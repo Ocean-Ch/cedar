@@ -130,7 +130,11 @@ private extension TransactionsView {
                             categoryColor: category?.color,
                             accountName: account?.name,
                             onEdit: { editingTransaction = txn },
-                            onDelete: { pendingDelete = txn }
+                            onDelete: { pendingDelete = txn },
+                            pairedLegs: viewModel.pairedLegs(for: txn),
+                            onUnmarkTransfer: txn.transferPairId != nil
+                                ? { viewModel.unmarkTransfer(txn.id) }
+                                : nil
                         )
                         .padding(.horizontal, AppSpacing.md)
                         .contextMenu {

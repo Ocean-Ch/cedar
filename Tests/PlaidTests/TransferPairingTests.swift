@@ -129,4 +129,42 @@ final class TransferPairingTests: XCTestCase {
         XCTAssertFalse(PlaidSyncEngine.isTransferCategory(nil))
         XCTAssertFalse(PlaidSyncEngine.isTransferCategory(""))
     }
+
+    // MARK: - Auto-pair gate (external destinations excluded)
+
+    func test_isAutoPairable_allowsInternalMoves() {
+        XCTAssertTrue(PlaidSyncEngine.isAutoPairable("TRANSFER_OUT_ACCOUNT_TRANSFER"))
+        XCTAssertTrue(PlaidSyncEngine.isAutoPairable("TRANSFER_IN_ACCOUNT_TRANSFER"))
+        XCTAssertTrue(PlaidSyncEngine.isAutoPairable("TRANSFER_OUT_SAVINGS"))
+        XCTAssertTrue(PlaidSyncEngine.isAutoPairable("LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"))
+        // Credit-card payments land on the card as this generic inflow.
+        XCTAssertTrue(PlaidSyncEngine.isAutoPairable("TRANSFER_IN_OTHER_TRANSFER_IN"))
+    }
+
+    /// P2P apps (Zelle/Venmo) and wires almost always leave the user's own
+    /// accounts, so they are excluded from *automatic* pairing even though they
+    /// still pass the broad `isTransferCategory` gate.
+    func test_isAutoPairable_excludesAppsAndWires() {
+        XCTAssertTrue(PlaidSyncEngine.isTransferCategory("TRANSFER_OUT_TRANSFER_OUT_FROM_APPS"))
+        XCTAssertFalse(PlaidSyncEngine.isAutoPairable("TRANSFER_OUT_TRANSFER_OUT_FROM_APPS"))
+        XCTAssertFalse(PlaidSyncEngine.isAutoPairable("TRANSFER_IN_TRANSFER_IN_FROM_APPS"))
+        XCTAssertFalse(PlaidSyncEngine.isAutoPairable("TRANSFER_OUT_WIRE"))
+        XCTAssertFalse(PlaidSyncEngine.isAutoPairable("TRANSFER_IN_WIRE"))
+        XCTAssertFalse(PlaidSyncEngine.isAutoPairable(nil))
+    }
+
+    /// The named regression: a Zelle send that coincidentally equals an inflow in
+    /// another account must not auto-pair.
+    func test_match_zelleSend_isNotAutoPaired() {
+        let checking = UUID(), savings = UUID()
+        let zelle = txn("-2000.00", account: checking, dayOffset: 0,
+                        category: "TRANSFER_OUT_TRANSFER_OUT_FROM_APPS")
+        let coincidentalInflow = txn("2000.00", account: savings, dayOffset: 1,
+                                     category: "TRANSFER_IN_ACCOUNT_TRANSFER")
+        // The pure matcher pairs on amount/date alone; the category gate lives in
+        // `pairTransfers`, so filter the candidates the way it does.
+        let candidates = [zelle, coincidentalInflow].filter { PlaidSyncEngine.isAutoPairable($0.plaidCategory) }
+        let pairs = PlaidSyncEngine.matchTransferPairs(candidates, windowDays: 5)
+        XCTAssertTrue(pairs.isEmpty, "a Zelle send must not auto-pair against a coincidental inflow")
+    }
 }
