@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.oceanchen
   deploymentTarget:
     macOS: "15.0"
+    iOS: "17.0"
   xcodeVersion: "16.0"
   createIntermediateGroups: true
 
@@ -26,6 +27,29 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.Cedar
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
+
+  # iPhone build of Cedar. Shares the entire Cedar/ source tree with the macOS
+  # target — the domain, use-case, repository, and database layers are pure
+  # Swift + GRDB and compile unchanged; platform divergence is handled by
+  # `#if os(...)` (the iPhone shell is `iPhoneRootView`, macOS is `ContentView`).
+  # iPhone-only for now (TARGETED_DEVICE_FAMILY = 1), matching where the users
+  # are. See docs/ios-migration.md for what's adapted vs. still a follow-up.
+  CedarMobile:
+    type: application
+    platform: iOS
+    sources:
+      - path: Cedar
+        excludes:
+          - "**/*.md"
+    dependencies:
+      - package: GRDB
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.CedarMobile
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
 
   CedarTests:
     type: bundle.unit-test
@@ -119,6 +143,26 @@ schemes:
       config: Debug
       targets:
         - CedarTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
+  # iPhone prototype. Runs against the isolated cedar-mock.sqlite seeded with
+  # synthetic multi-currency demo data (MockDataSeeder) so the simulator has a
+  # populated ledger to show off the swipe / tap / long-press interactions.
+  CedarMobile:
+    build:
+      targets:
+        CedarMobile: all
+    run:
+      config: Debug
+      environmentVariables:
+        - variable: CEDAR_PLAID_ENV
+          value: mock
+          isEnabled: true
     profile:
       config: Release
     analyze:

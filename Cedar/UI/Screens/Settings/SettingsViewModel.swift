@@ -1,5 +1,7 @@
 import SwiftUI
+#if os(macOS)
 import AppKit
+#endif
 
 // MARK: - SettingsViewModel
 // State + operations for the Settings screen. Owns:
@@ -91,6 +93,7 @@ final class SettingsViewModel {
 
     /// Export all transactions to a CSV file at a user-chosen path.
     func exportTransactionsCSV() {
+        #if os(macOS)
         let panel = NSSavePanel()
         panel.title = "Export Transactions"
         panel.nameFieldStringValue = "cedar-transactions-\(Self.dateStamp()).csv"
@@ -107,12 +110,19 @@ final class SettingsViewModel {
         } catch {
             dataActionMessage = .failure(error.localizedDescription)
         }
+        #else
+        // iOS follow-up: route through `.fileExporter` / UIDocumentPicker instead
+        // of AppKit's NSSavePanel. The export use case itself is portable — only
+        // the file-destination chrome differs by platform.
+        dataActionMessage = .failure("CSV export isn't available on iPhone yet.")
+        #endif
     }
 
     /// Import transactions from a CSV file. Requires at least one existing
     /// account — rows are attached to the first account because the CSV
     /// format does not name an account; the user can re-categorize after.
     func importTransactionsCSV() {
+        #if os(macOS)
         do {
             let accounts = try getAccountsUseCase.execute()
             guard let primary = accounts.first else {
@@ -136,6 +146,11 @@ final class SettingsViewModel {
         } catch {
             dataActionMessage = .failure(error.localizedDescription)
         }
+        #else
+        // iOS follow-up: present `.fileImporter` / UIDocumentPicker to pick the
+        // source file, then feed its Data into the same portable import use case.
+        dataActionMessage = .failure("CSV import isn't available on iPhone yet.")
+        #endif
     }
 
     func restoreSystemCategories() {

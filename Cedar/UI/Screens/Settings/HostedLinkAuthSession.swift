@@ -1,5 +1,9 @@
 import AuthenticationServices
+#if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - HostedLinkAuthSession
 // Presents a Plaid Hosted Link URL inside ASWebAuthenticationSession instead of
@@ -31,7 +35,9 @@ final class HostedLinkAuthSession: NSObject {
     // the anchor off the main thread during session teardown, and asserting
     // main-actor isolation there crashed (libdispatch queue assertion) the
     // instant the flow completed and the window closed.
-    private nonisolated(unsafe) var anchorWindow: NSWindow?
+    // `ASPresentationAnchor` is a typealias for `NSWindow` on macOS and
+    // `UIWindow` on iOS, so this one declaration serves both platforms.
+    private nonisolated(unsafe) var anchorWindow: ASPresentationAnchor?
 
     /// Starts the session. Returns `false` if the system declined to present it,
     /// so the caller can fall back to opening the URL in the default browser.
@@ -45,9 +51,15 @@ final class HostedLinkAuthSession: NSObject {
         completion: @escaping (URL?) -> Void
     ) -> Bool {
         // Grab the anchor now, on the main thread, so presentationAnchor never
-        // has to touch NSApp (which may be queried off-main during teardown).
-        // No window on screen → let the caller fall back to the browser.
+        // has to touch the app object (which may be queried off-main during
+        // teardown). No window on screen → let the caller fall back to the browser.
+        #if canImport(AppKit)
         guard let window = NSApp.keyWindow ?? NSApp.windows.first else { return false }
+        #elseif canImport(UIKit)
+        guard let window = Self.keyWindow() else { return false }
+        #else
+        return false
+        #endif
         anchorWindow = window
         onComplete = completion
         let session = ASWebAuthenticationSession(
@@ -74,6 +86,20 @@ final class HostedLinkAuthSession: NSObject {
         self.session = session
         return session.start()
     }
+
+    #if canImport(UIKit)
+    /// The active foreground key window, used as the iOS presentation anchor.
+    /// Mirrors the macOS `NSApp.keyWindow` lookup: captured once on the main
+    /// thread at start() so the nonisolated anchor callback only reads a stored
+    /// reference.
+    @MainActor
+    private static func keyWindow() -> UIWindow? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+            .first { $0.isKeyWindow }
+    }
+    #endif
 
     /// Cancels an in-flight session (e.g. the user backed out of the flow).
     func cancel() {
