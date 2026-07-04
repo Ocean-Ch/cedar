@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - SettingsView
 // Content-area only. Sidebar + global "New Transaction" toolbar live in
@@ -64,7 +63,7 @@ struct SettingsView: View {
             Text("Every account, transaction, category, and budget will be permanently removed. This cannot be undone.")
         }
         .alert("Restart Cedar to finish", isPresented: $showRestartNotice) {
-            Button("OK") { NSApp.terminate(nil) }
+            Button("OK") { Platform.quit() }
         } message: {
             Text("Your data has been cleared. Cedar will quit so the next launch starts from a clean ledger.")
         }

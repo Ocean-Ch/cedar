@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - HostedLinkWaitingSheet
 // Shown while a Hosted Link session runs in the user's browser. Cedar can't
@@ -28,7 +27,7 @@ struct HostedLinkWaitingSheet: View {
         .tint(Color.appPrimary)
         .onAppear { coordinator.pollHostedCompletion() }
         .onReceive(tick) { _ in coordinator.pollHostedCompletion() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: Platform.didBecomeActiveNotification)) { _ in
             coordinator.pollHostedCompletion()
         }
     }

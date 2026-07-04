@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 // MARK: - PlaidSetupSheet
@@ -161,7 +160,7 @@ struct PlaidSetupSheet: View {
 
             AppButton(label: "Open Plaid Dashboard", variant: .primary) {
                 if let url = URL(string: signupURL) {
-                    NSWorkspace.shared.open(url)
+                    Platform.open(url)
                 }
             }
         }

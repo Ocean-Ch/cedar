@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - BankSyncCoordinator
 // Drives the Settings → Bank Sync user flow as a small state machine. The
@@ -370,7 +369,7 @@ final class BankSyncCoordinator {
         } else {
             // Couldn't present the secure session — degrade to the previous
             // behaviour: open in the default browser and poll for the result.
-            NSWorkspace.shared.open(url)
+            Platform.open(url)
             phase = .awaitingHostedCompletion(linkToken: linkToken)
         }
     }

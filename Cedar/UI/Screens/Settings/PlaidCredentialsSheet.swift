@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - PlaidCredentialsSheet
 // Flow A's first step. The user pastes their personal Plaid `client_id`
@@ -78,7 +77,7 @@ struct PlaidCredentialsSheet: View {
                 .foregroundStyle(Color.appOnSurfaceVariant)
             Button("Open Plaid Dashboard") {
                 if let url = URL(string: "https://dashboard.plaid.com/developers/keys") {
-                    NSWorkspace.shared.open(url)
+                    Platform.open(url)
                 }
             }
             .buttonStyle(.plain)

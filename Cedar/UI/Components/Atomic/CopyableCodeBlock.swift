@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - CopyableCodeBlock
 // A monospace value rendered in a bordered surface with a one-tap copy
@@ -67,8 +66,7 @@ struct CopyableCodeBlock: View {
     }
 
     private func copy() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(value, forType: .string)
+        Platform.copyToPasteboard(value)
         didCopy = true
         // Settle back so the control invites a second copy if the user needs it.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {

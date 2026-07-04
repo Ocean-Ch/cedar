@@ -33,7 +33,15 @@ struct CedarApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // The app shell diverges by platform: macOS keeps the
+            // NavigationSplitView chrome in `ContentView`; iPhone uses a
+            // tab-bar shell (`iPhoneRootView`) that follows iOS conventions.
+            // Everything below the UI — container, use cases, GRDB — is shared.
+            #if os(iOS)
+            iPhoneRootView(container: container)
+            #else
             ContentView(container: container)
+            #endif
         }
     }
 
