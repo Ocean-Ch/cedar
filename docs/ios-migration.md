@@ -19,12 +19,19 @@ of it is now quarantined behind `#if os(...)` or routed through a single shim,
 | Site | macOS | iOS |
 | --- | --- | --- |
 | `CopyableCodeBlock` | `NSPasteboard` | `UIPasteboard` (via `Platform.copyToPasteboard`) |
-| `BankSyncCoordinator`, Plaid sheets | `NSWorkspace.open` | `UIApplication.open` (via `Platform.open`) |
-| `SettingsView` | `NSApp.terminate` | no-op (via `Platform.quit`) |
+| `BankSyncCoordinator`, Plaid sheets | `NSWorkspace.open` | `UIApplication.open` (via `Platform.open`, `@MainActor`) |
+| `SettingsView` | `NSApp.terminate` + "restart to finish" alert | no quit; iOS alert just confirms the wipe (screens reload on appear) |
 | `HostedLinkWaitingSheet` | `NSApplication.didBecomeActive` | `UIApplication.didBecomeActive` (via `Platform.didBecomeActiveNotification`) |
-| `SettingsViewModel` | `NSSavePanel` / `NSOpenPanel` | guarded; stubbed pending `.fileExporter`/`.fileImporter` |
+| `SettingsViewModel` | `NSSavePanel` / `NSOpenPanel` | CSV buttons hidden on iOS pending `.fileExporter`/`.fileImporter` |
 | `HostedLinkAuthSession` | `NSWindow` anchor | `UIWindow` anchor (key window from the connected scene) |
-| `AppFonts`, `GrainOverlay`, `ContentView` | already `#if os(macOS)`-guarded | already had iOS branches |
+| `AppFonts` | `NSFontDescriptor` lining/tabular numerals | same features via `UIFontDescriptor`, + Dynamic Type (`UIFontMetrics`, display sizes capped at 1.5×) |
+| `GrainOverlay`, `ContentView` | already `#if os(macOS)`-guarded | already had iOS branches |
+
+Desktop modal sizing is also platform-guarded: `FormSheet`'s size presets
+(620pt+ min widths), `DashboardView`'s edit sheet, `PlaidSetupSheet`, and
+`HostedLinkWaitingSheet` apply their fixed frames under `#if os(macOS)` only —
+on iPhone the sheet owns its size. A fixed frame inside sheet content silently
+clips on a 393pt screen; grep for `frame(minWidth:` when adding a modal.
 
 `grep -rnE "NSApp|NSWindow|NSWorkspace|NSPasteboard|NSSavePanel|NSOpenPanel" Cedar/`
 now returns only guarded sites and `Platform.swift`.
@@ -97,9 +104,11 @@ so the Activity tab has transactions to swipe, tap, and long-press immediately.
 ## Follow-up (not in this prototype)
 
 - **Per-screen iPhone layout.** Dashboard, Accounts, Budgets, Categories and the
-  New-* forms compile and run in the tab shell but are still laid out for a wide
-  canvas. Reflowing them (the 66pt serif hero, multi-column → stacked, adaptive
-  sheets) is the bulk of the remaining UI work.
+  New-* forms compile and run in the tab shell but are mostly still laid out for
+  a wide canvas. First passes landed for the worst offenders (Dashboard chart
+  row stacks on iPhone; the hero figure scales instead of wrapping; form sheets
+  fill the screen), but each screen still deserves a deliberate 393pt-width
+  pass.
 - **CSV import/export on iOS** — swap the guarded `NSSavePanel`/`NSOpenPanel` for
   `.fileExporter` / `.fileImporter`. The use cases are already portable.
 - **Plaid Hosted Link on iOS** — the `ASWebAuthenticationSession` anchor is
@@ -108,10 +117,14 @@ so the Activity tab has transactions to swipe, tap, and long-press immediately.
 - **Sync.** Two devices will expect it; the GRDB-free repository protocols were
   designed to absorb a CloudKit/sync backend additively (see `architecture.md`).
 
-## Honesty note
+## Status note
 
-This prototype was authored in an environment without an Xcode/iOS toolchain, so
-it is reviewed-by-construction, not simulator-run. The AppKit shims are
-mechanical, well-understood API swaps; the most likely place a first
-`xcodegen generate` + build surfaces a fix is a macOS-only SwiftUI modifier in
-one of the reused wide-canvas screens listed under Follow-up.
+The prototype was originally authored without an Xcode toolchain
+(reviewed-by-construction). It has since been audited with a real toolchain:
+both targets build clean (no warnings), and CedarMobile was installed and
+launched in an iPhone 16 Pro simulator against the seeded mock ledger. The
+audit fixes are folded in above; interactions beyond the launch screen (swipe
+actions, form entry, Plaid flows) still deserve hands-on simulator time.
+
+Deployment target is iOS 18 (for the modern `Tab` API — `tabItem` is
+deprecated there). The target is new, so no installed base was left behind.

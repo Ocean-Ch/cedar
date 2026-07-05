@@ -22,7 +22,7 @@ struct iPhoneRootView: View {
     private let themeManager: ThemeManager
     @Bindable private var preferences: AppPreferences
 
-    @State private var selection: Tab = .dashboard
+    @State private var selection: AppTab = .dashboard
 
     // Screen view models — owned here so each tab binds to a live instance,
     // mirroring how `ContentView` owns them on macOS.
@@ -42,7 +42,8 @@ struct iPhoneRootView: View {
     @State private var showNewCategory = false
     @State private var showNewBudget = false
 
-    enum Tab: Hashable {
+    // Named AppTab (not Tab) so it can't shadow SwiftUI's `Tab` inside `body`.
+    enum AppTab: Hashable {
         case dashboard, accounts, transactions, budgets, more
     }
 
@@ -64,25 +65,25 @@ struct iPhoneRootView: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            dashboardTab
-                .tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
-                .tag(Tab.dashboard)
+            Tab("Dashboard", systemImage: "square.grid.2x2", value: AppTab.dashboard) {
+                dashboardTab
+            }
 
-            accountsTab
-                .tabItem { Label("Accounts", systemImage: "building.columns") }
-                .tag(Tab.accounts)
+            Tab("Accounts", systemImage: "building.columns", value: AppTab.accounts) {
+                accountsTab
+            }
 
-            transactionsTab
-                .tabItem { Label("Activity", systemImage: "list.bullet.rectangle") }
-                .tag(Tab.transactions)
+            Tab("Activity", systemImage: "list.bullet.rectangle", value: AppTab.transactions) {
+                transactionsTab
+            }
 
-            budgetsTab
-                .tabItem { Label("Budgets", systemImage: "chart.pie") }
-                .tag(Tab.budgets)
+            Tab("Budgets", systemImage: "chart.pie", value: AppTab.budgets) {
+                budgetsTab
+            }
 
-            moreTab
-                .tabItem { Label("More", systemImage: "ellipsis") }
-                .tag(Tab.more)
+            Tab("More", systemImage: "ellipsis", value: AppTab.more) {
+                moreTab
+            }
         }
         .tint(Color.appPrimary)
         .preferredColorScheme(themeManager.current.colorScheme)
@@ -193,12 +194,10 @@ struct iPhoneRootView: View {
 
     private var newTransactionToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button {
+            // Title + symbol: the toolbar renders the icon, VoiceOver the title.
+            Button("New Transaction", systemImage: "plus") {
                 showNewTransaction = true
-            } label: {
-                Image(systemName: "plus")
             }
-            .accessibilityLabel("New Transaction")
         }
     }
 

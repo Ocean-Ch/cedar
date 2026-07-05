@@ -21,7 +21,10 @@ struct HostedLinkWaitingSheet: View {
             content
             footer
         }
+        // Desktop modal sizing only — on iPhone the sheet fills the screen.
+        #if os(macOS)
         .frame(minWidth: 440, idealWidth: 480, minHeight: 360, idealHeight: 400)
+        #endif
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .tint(Color.appPrimary)

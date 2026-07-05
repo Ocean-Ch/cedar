@@ -31,7 +31,10 @@ struct PlaidSetupSheet: View {
             }
             footer
         }
+        // Desktop modal sizing only — on iPhone the sheet fills the screen.
+        #if os(macOS)
         .frame(minWidth: 480, idealWidth: 540, minHeight: 560, idealHeight: 640)
+        #endif
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .tint(Color.appPrimary)

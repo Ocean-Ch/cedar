@@ -30,6 +30,11 @@ struct AppCalendar: View {
         .padding(AppSpacing.md)
         .frame(width: 280)
         .background(Color.appSurfaceContainerLowest)
+        // Every AppCalendar is presented from a `.popover`. Compact iPhone
+        // presentations adapt popovers to full sheets by default — a 280pt
+        // calendar in a full-screen sheet-over-sheet — so keep the anchored
+        // popover there too.
+        .presentationCompactAdaptation(.popover)
     }
 
     // MARK: - Header

@@ -62,11 +62,22 @@ struct SettingsView: View {
         } message: {
             Text("Every account, transaction, category, and budget will be permanently removed. This cannot be undone.")
         }
+        // macOS quits so the next launch starts clean; iOS apps can't quit
+        // themselves, and don't need to — every screen reloads on appear, so
+        // the cleared ledger shows the moment the user leaves Settings.
+        #if os(macOS)
         .alert("Restart Cedar to finish", isPresented: $showRestartNotice) {
             Button("OK") { Platform.quit() }
         } message: {
             Text("Your data has been cleared. Cedar will quit so the next launch starts from a clean ledger.")
         }
+        #else
+        .alert("Data cleared", isPresented: $showRestartNotice) {
+            Button("OK") {}
+        } message: {
+            Text("Every account, transaction, category, and budget has been removed. Cedar now starts from a clean ledger.")
+        }
+        #endif
         // Credentials/Link/mapping sheets + disconnect/unlink alerts, hosted
         // by the shared modifier so Accounts can drive the same coordinator.
         .bankSyncFlow(coordinator: viewModel.bankSync)
@@ -603,6 +614,11 @@ private extension SettingsView {
         sectionCard(title: "Data") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 HStack(spacing: AppSpacing.md) {
+                    // CSV round-trips ride on NSSave/NSOpenPanel today, so the
+                    // buttons are macOS-only rather than shipping controls that
+                    // can only fail. iOS follow-up: .fileExporter/.fileImporter
+                    // (see docs/ios-migration.md).
+                    #if os(macOS)
                     PillButton(
                         icon: "arrow.down.doc",
                         label: "Export CSV",
@@ -615,6 +631,7 @@ private extension SettingsView {
                         style: .secondary,
                         action: { viewModel.importTransactionsCSV() }
                     )
+                    #endif
                     PillButton(
                         icon: "arrow.counterclockwise",
                         label: "Restore Defaults",

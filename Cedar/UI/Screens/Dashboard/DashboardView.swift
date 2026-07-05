@@ -50,7 +50,10 @@ struct DashboardView: View {
         .onAppear { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
             NewTransactionView(viewModel: viewModel.makeEditViewModel(for: txn))
+                // Desktop modal sizing only — on iPhone the sheet fills the screen.
+                #if os(macOS)
                 .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+                #endif
         }
         .alert(
             "Delete this transaction?",
@@ -88,6 +91,10 @@ private extension DashboardView {
                     numeralColor: .appPrimary,
                     prefixColor: .appPrimary.opacity(0.55)
                 )
+                // A money figure must never wrap mid-number — on narrow
+                // (iPhone) widths, shrink the hero to fit one line instead.
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
 
                 if !viewModel.netWorthDelta.isEmpty {
                     DeltaPill(
@@ -142,6 +149,9 @@ private extension DashboardView {
 
 private extension DashboardView {
     var chartsRow: some View {
+        // Two columns on the wide desktop canvas; stacked full-width cards on
+        // iPhone, where a fixed 400pt sibling would overflow the screen.
+        #if os(macOS)
         HStack(alignment: .top, spacing: AppSpacing.md) {
             spendingTrajectoryCard
                 .frame(maxWidth: .infinity)
@@ -151,6 +161,15 @@ private extension DashboardView {
                 .frame(width: 400)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #else
+        VStack(spacing: AppSpacing.md) {
+            spendingTrajectoryCard
+                .frame(maxWidth: .infinity)
+
+            budgetHealthCard
+                .frame(maxWidth: .infinity)
+        }
+        #endif
     }
 
     var spendingTrajectoryCard: some View {

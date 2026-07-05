@@ -3,7 +3,9 @@ options:
   bundleIdPrefix: com.oceanchen
   deploymentTarget:
     macOS: "15.0"
-    iOS: "17.0"
+    # iOS 18 for the modern Tab API (tabItem is deprecated there). The target
+    # is brand-new with no installed base, so nothing is left behind.
+    iOS: "18.0"
   xcodeVersion: "16.0"
   createIntermediateGroups: true
 

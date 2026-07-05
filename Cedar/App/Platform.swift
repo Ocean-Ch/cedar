@@ -19,6 +19,7 @@ import UIKit
 enum Platform {
 
     /// Copies a string to the system pasteboard.
+    @MainActor
     static func copyToPasteboard(_ string: String) {
         #if canImport(AppKit)
         NSPasteboard.general.clearContents()
@@ -29,6 +30,9 @@ enum Platform {
     }
 
     /// Opens a URL with the system's default handler (browser for http/https).
+    /// Main-actor because `UIApplication.shared` is main-actor-isolated; every
+    /// caller is UI code, so this costs nothing.
+    @MainActor
     static func open(_ url: URL) {
         #if canImport(AppKit)
         NSWorkspace.shared.open(url)
@@ -40,6 +44,7 @@ enum Platform {
     /// Quits the app. macOS terminates; iOS apps don't offer a user-facing
     /// "quit", and the callers that use this already tell the user to relaunch,
     /// so on iOS this is a deliberate no-op.
+    @MainActor
     static func quit() {
         #if canImport(AppKit)
         NSApp.terminate(nil)

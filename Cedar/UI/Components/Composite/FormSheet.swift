@@ -61,18 +61,24 @@ struct FormSheet<Content: View>: View {
     // MARK: Body
 
     var body: some View {
-        let f = size.frame
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             header
             bodySlot
             footer
         }
+        // Size presets are a macOS concern — they keep desktop modals aligned
+        // with the design reference. On iOS the sheet owns its size (full
+        // height, screen width); a 620pt min-width would clip on iPhone.
+        #if os(macOS)
         .frame(
-            minWidth: f.minWidth,
-            idealWidth: f.idealWidth,
-            minHeight: f.minHeight,
-            idealHeight: f.idealHeight
+            minWidth: size.frame.minWidth,
+            idealWidth: size.frame.idealWidth,
+            minHeight: size.frame.minHeight,
+            idealHeight: size.frame.idealHeight
         )
+        #else
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
         .background(Color.appSurfaceContainerLowest)
         // Host sits above the ScrollView (which clips its content) so the
         // floating picker panels can render over subsequent rows without

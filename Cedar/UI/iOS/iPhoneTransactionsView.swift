@@ -46,13 +46,12 @@ struct iPhoneTransactionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                Button(action: onNewTransaction) {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("New Transaction")
+                // Title + symbol: the toolbar renders the icon, VoiceOver the title.
+                Button("New Transaction", systemImage: "plus", action: onNewTransaction)
             }
         }
         .onAppear { viewModel.load() }
+        .refreshable { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
             // No fixed frame — the edit sheet fills the iPhone screen, unlike
             // the 1040pt-wide macOS modal.
@@ -125,16 +124,21 @@ struct iPhoneTransactionsView: View {
         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
         let account = viewModel.accountMap[txn.accountId]
 
-        return TransactionRow(
-            transaction: txn,
-            categoryName: category?.name,
-            categoryIcon: category?.icon,
-            categoryColor: category?.color,
-            accountName: account?.name
-        )
-        // The whole row is the tap target — opens the editor.
-        .contentShape(Rectangle())
-        .onTapGesture { editingTransaction = txn }
+        // The whole row is one Button — the full-width tap target opens the
+        // editor, and VoiceOver reads it as actionable (a bare tap gesture
+        // wouldn't).
+        return Button {
+            editingTransaction = txn
+        } label: {
+            TransactionRow(
+                transaction: txn,
+                categoryName: category?.name,
+                categoryIcon: category?.icon,
+                categoryColor: category?.color,
+                accountName: account?.name
+            )
+        }
+        .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 0, leading: AppSpacing.md, bottom: 0, trailing: AppSpacing.md))
         .listRowSeparator(.hidden)
         .listRowBackground(

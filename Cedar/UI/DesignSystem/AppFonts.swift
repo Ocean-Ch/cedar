@@ -1,6 +1,9 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#elseif canImport(UIKit)
+import CoreText
+import UIKit
 #endif
 
 // MARK: - Design System Typography
@@ -38,7 +41,7 @@ private enum FontName {
 // no effect on runs that contain no digits, so section titles like "Holdings"
 // are unaffected — only numerals render differently.
 
-private func cormorant(_ postscriptName: String, size: CGFloat) -> Font {
+private func cormorant(_ postscriptName: String, size: CGFloat, relativeTo textStyle: Font.TextStyle) -> Font {
     #if os(macOS)
     let features: [[NSFontDescriptor.FeatureKey: Int]] = [
         [.typeIdentifier: kNumberCaseType, .selectorIdentifier: kUpperCaseNumbersSelector],
@@ -49,9 +52,46 @@ private func cormorant(_ postscriptName: String, size: CGFloat) -> Font {
     if let nsFont = NSFont(descriptor: descriptor, size: size) {
         return Font(nsFont)
     }
+    return Font.custom(postscriptName, size: size, relativeTo: textStyle)
+    #elseif canImport(UIKit)
+    // Same lining + tabular figures as the AppKit path, then scaled through
+    // UIFontMetrics so serif tokens follow Dynamic Type. Display sizes are
+    // capped at 1.5× — money heroes should grow with the user's setting, but
+    // an unbounded 66pt→160pt hero shreds every layout it headlines.
+    let features: [[UIFontDescriptor.FeatureKey: Int]] = [
+        [.type: kNumberCaseType, .selector: kUpperCaseNumbersSelector],
+        [.type: kNumberSpacingType, .selector: kMonospacedNumbersSelector],
+    ]
+    let descriptor = UIFontDescriptor(name: postscriptName, size: size)
+        .addingAttributes([.featureSettings: features])
+    let scaled = UIFontMetrics(forTextStyle: textStyle.uiTextStyle)
+        .scaledFont(for: UIFont(descriptor: descriptor, size: size), maximumPointSize: size * 1.5)
+    return Font(scaled)
+    #else
+    return Font.custom(postscriptName, size: size, relativeTo: textStyle)
     #endif
-    return Font.custom(postscriptName, size: size)
 }
+
+#if canImport(UIKit) && !os(macOS)
+private extension Font.TextStyle {
+    /// UIFontMetrics wants the UIKit spelling of the style.
+    var uiTextStyle: UIFont.TextStyle {
+        switch self {
+        case .largeTitle: .largeTitle
+        case .title:      .title1
+        case .title2:     .title2
+        case .title3:     .title3
+        case .headline:   .headline
+        case .subheadline: .subheadline
+        case .callout:    .callout
+        case .footnote:   .footnote
+        case .caption:    .caption1
+        case .caption2:   .caption2
+        default:          .body
+        }
+    }
+}
+#endif
 
 // MARK: - Font extension
 
@@ -61,57 +101,65 @@ extension Font {
 
     /// 66pt · Light (300) — the dashboard's Aggregate Value hero figure.
     static var appDisplayXl: Font {
-        cormorant(FontName.cormorantLight, size: 66)
+        cormorant(FontName.cormorantLight, size: 66, relativeTo: .largeTitle)
     }
 
     /// 56pt · Light (300) — hero numbers: net worth, account totals.
     static var appDisplayLg: Font {
-        cormorant(FontName.cormorantLight, size: 56)
+        cormorant(FontName.cormorantLight, size: 56, relativeTo: .largeTitle)
     }
 
     /// 32pt · Regular (400) — page titles, section headers.
     static var appHeadline: Font {
-        cormorant(FontName.cormorantRegular, size: 32)
+        cormorant(FontName.cormorantRegular, size: 32, relativeTo: .title)
     }
 
     /// 24pt · Regular (400) — sub-section titles, card headers.
     static var appHeadlineSm: Font {
-        cormorant(FontName.cormorantRegular, size: 24)
+        cormorant(FontName.cormorantRegular, size: 24, relativeTo: .title2)
     }
 
     /// 32pt · Italic — editorial quotes, archetype panels.
     static var appHeadlineItalic: Font {
-        cormorant(FontName.cormorantItalic, size: 32)
+        cormorant(FontName.cormorantItalic, size: 32, relativeTo: .title)
     }
 
     /// 56pt · Light Italic — "Steady Oak" display moment.
     static var appDisplayLgItalic: Font {
-        cormorant(FontName.cormorantLightItalic, size: 56)
+        cormorant(FontName.cormorantLightItalic, size: 56, relativeTo: .largeTitle)
     }
 
     // ── Sans / Utility tokens ──────────────────────────────────────────────
+    // `relativeTo:` opts each token into Dynamic Type on iOS; macOS has no
+    // user text-size setting, so these render at their base size there.
 
     /// 18pt · SemiBold (600) — column headers, action labels.
     static var appTitle: Font {
-        Font.custom(FontName.interSemiBold, size: 18)
+        Font.custom(FontName.interSemiBold, size: 18, relativeTo: .headline)
     }
 
     /// 14pt · Regular (400) — all paragraph and list text.
     static var appBody: Font {
-        Font.custom(FontName.interRegular, size: 14)
+        Font.custom(FontName.interRegular, size: 14, relativeTo: .body)
     }
 
     /// 11pt · Medium (500) — section anchors, metadata, nav items.
     /// Apply `.appLabelStyle` modifier for uppercase + tracking.
     static var appLabel: Font {
-        Font.custom(FontName.interMedium, size: 11)
+        Font.custom(FontName.interMedium, size: 11, relativeTo: .caption)
     }
 
     /// 13pt · System monospaced — copyable config values shown verbatim
     /// (e.g. the Plaid OAuth redirect URI). Monospace signals "copy this
     /// exactly" and keeps long technical strings legible.
     static var appCode: Font {
+        #if os(macOS)
+        // macOS text styles run smaller (footnote is 10pt) — keep the fixed
+        // 13pt that the desktop design was tuned against.
         Font.system(size: 13, design: .monospaced)
+        #else
+        Font.system(.footnote, design: .monospaced)   // 13pt at default size
+        #endif
     }
 }
 
