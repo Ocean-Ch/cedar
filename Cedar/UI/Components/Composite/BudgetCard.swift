@@ -70,13 +70,19 @@ struct BudgetCard: View {
                 .lineLimit(1)
 
             HStack(alignment: .firstTextBaseline) {
+                // Money never wraps mid-number: the spent figure scales down
+                // and the cap label holds its shape on narrow cards.
                 Text(summary.spent.formatted(.currency(code: AppPreferences.displayCurrencyCode)))
                     .font(.appHeadlineSm)
                     .foregroundStyle(summary.isOverspent ? Color.appSecondary : Color.appOnSurface)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
 
                 Text("of \(summary.budgeted.formatted(.currency(code: AppPreferences.displayCurrencyCode)))")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
+                    .lineLimit(1)
+                    .fixedSize()
             }
 
             BudgetProgressBar(spent: summary.spent, total: summary.budgeted)
@@ -85,6 +91,8 @@ struct BudgetCard: View {
                 Text("\(Int(summary.utilization * 100))% utilized")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 Spacer()
 
@@ -92,10 +100,14 @@ struct BudgetCard: View {
                     Text("\(abs(summary.remaining).formatted(.currency(code: AppPreferences.displayCurrencyCode))) over")
                         .appLabelStyle()
                         .foregroundStyle(Color.appSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
                 } else {
                     Text("\(summary.remaining.formatted(.currency(code: AppPreferences.displayCurrencyCode))) left")
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
         }

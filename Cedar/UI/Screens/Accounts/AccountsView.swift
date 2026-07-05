@@ -147,19 +147,27 @@ private extension AccountsView {
     /// trails (rare action) — matching the pattern Mercury / Linear / Stripe
     /// dashboards use for content-modifying vs secondary affordances.
     var ledgerControlsRow: some View {
+        // Desktop lines every control up on one band. The iPhone canvas can't
+        // seat picker + pills + filter side by side, so the band becomes three
+        // stacked rows in the same reading order: window, subset, actions.
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            ChartRangePicker(selection: $viewModel.selectedRange)
+            groupFilterPills
+            HStack(spacing: AppSpacing.md) {
+                addAccountButton
+                connectBankButton
+                if viewModel.hasBankConnections {
+                    syncBanksButton
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        #else
         HStack(spacing: AppSpacing.md) {
             ChartRangePicker(selection: $viewModel.selectedRange)
-            PillButton(label: "Add Account", style: .secondary) {
-                onAddAccount?()
-            }
-            // Connect a (first or additional) institution. Always available
-            // once a coordinator exists — Plaid is a core affordance, not a
-            // Settings-only one. Previews carry no coordinator, so it hides.
-            if viewModel.bankSync != nil {
-                PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary) {
-                    viewModel.connectBank()
-                }
-            }
+            addAccountButton
+            connectBankButton
             // Only surfaces when at least one Plaid institution is
             // connected. Calls Sync Now across every connection; the
             // existing per-connection spinner state drives the disabled
@@ -170,22 +178,46 @@ private extension AccountsView {
             Spacer()
             groupFilterPills
         }
+        #endif
+    }
+
+    var addAccountButton: some View {
+        PillButton(label: "Add Account", style: .secondary) {
+            onAddAccount?()
+        }
+    }
+
+    /// Connect a (first or additional) institution. Always available once a
+    /// coordinator exists — Plaid is a core affordance, not a Settings-only
+    /// one. Previews carry no coordinator, so it hides.
+    @ViewBuilder
+    var connectBankButton: some View {
+        if viewModel.bankSync != nil {
+            PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary) {
+                viewModel.connectBank()
+            }
+        }
     }
 
     /// Shown until the first institution is connected. A prominent callout —
     /// Plaid is a core feature, so a fresh ledger surfaces it up top rather
     /// than burying it in Settings.
     var bankOnboardingCard: some View {
-        HStack(alignment: .center, spacing: AppSpacing.lg) {
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text("Connect your bank")
-                    .font(.appHeadlineSm)
-                    .foregroundStyle(Color.appPrimary)
-                Text("Import transactions automatically with your own Plaid account. No subscription required.")
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .fixedSize(horizontal: false, vertical: true)
+        // Copy beside the CTA on desktop; stacked on iPhone, where a side-by-
+        // side split leaves the copy a sliver and squeezes the pill.
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            bankOnboardingCopy
+            PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary, size: .large) {
+                viewModel.connectBank()
             }
+        }
+        .padding(AppSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
+        #else
+        HStack(alignment: .center, spacing: AppSpacing.lg) {
+            bankOnboardingCopy
             Spacer(minLength: AppSpacing.md)
             PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary, size: .large) {
                 viewModel.connectBank()
@@ -193,6 +225,19 @@ private extension AccountsView {
         }
         .padding(AppSpacing.lg)
         .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
+        #endif
+    }
+
+    var bankOnboardingCopy: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Text("Connect your bank")
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appPrimary)
+            Text("Import transactions automatically with your own Plaid account. No subscription required.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder
@@ -322,11 +367,18 @@ private extension AccountsView {
                     .foregroundStyle(Color.appPrimary)
             }
 
+            // Three fixed columns on the desktop canvas; a single full-width
+            // column on iPhone — a third of 393pt can't hold a balance,
+            // sparkline, and flow chips.
+            #if os(iOS)
+            let columns = [GridItem(.flexible(), spacing: AppSpacing.md)]
+            #else
             let columns = [
                 GridItem(.flexible(), spacing: AppSpacing.md),
                 GridItem(.flexible(), spacing: AppSpacing.md),
                 GridItem(.flexible(), spacing: AppSpacing.md),
             ]
+            #endif
             LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                 ForEach(accounts) { account in
                     let stats = viewModel.display(for: account)

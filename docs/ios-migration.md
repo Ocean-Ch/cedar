@@ -103,12 +103,14 @@ so the Activity tab has transactions to swipe, tap, and long-press immediately.
 
 ## Follow-up (not in this prototype)
 
-- **Per-screen iPhone layout.** Dashboard, Accounts, Budgets, Categories and the
-  New-* forms compile and run in the tab shell but are mostly still laid out for
-  a wide canvas. First passes landed for the worst offenders (Dashboard chart
-  row stacks on iPhone; the hero figure scales instead of wrapping; form sheets
-  fill the screen), but each screen still deserves a deliberate 393pt-width
-  pass.
+- **Per-screen iPhone layout.** Largely done: every tab now reflows for the
+  393pt canvas (grids collapse to 1–2 columns, side-by-side heroes stack,
+  control bands become rows) and the shared components refuse to letter-wrap
+  (`.fixedSize()` on badges/pills/legend items, `.minimumScaleFactor` on money
+  figures). Two conventions to keep: money never wraps mid-number, and a
+  capsule is all-or-nothing — give it a new row, don't squeeze it. Remaining:
+  the New-* form internals and Settings are functional but haven't had a
+  deliberate design pass at phone width.
 - **CSV import/export on iOS** — swap the guarded `NSSavePanel`/`NSOpenPanel` for
   `.fileExporter` / `.fileImporter`. The use cases are already portable.
 - **Plaid Hosted Link on iOS** — the `ASWebAuthenticationSession` anchor is

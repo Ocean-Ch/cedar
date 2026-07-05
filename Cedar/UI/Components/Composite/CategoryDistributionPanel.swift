@@ -97,15 +97,19 @@ struct CategoryDistributionPanel: View {
                 .foregroundStyle(Color.appOnSurface)
                 .lineLimit(1)
             Spacer(minLength: AppSpacing.sm)
+            // Money never wraps mid-number — the category name truncates first.
             Text(item.amountFormatted)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
                 .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
             Text("\(item.sharePercent)%")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
                 .monospacedDigit()
                 .frame(minWidth: 32, alignment: .trailing)
+                .fixedSize()
         }
     }
 

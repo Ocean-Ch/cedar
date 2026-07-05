@@ -469,8 +469,18 @@ private extension DashboardView {
             totalLabel: "Tracked Total",
             totalFormatted: topCategoriesTotalFormatted,
             emptyMessage: "Categorize a few transactions to surface your leading spend.",
-            legendColumns: 2
+            legendColumns: topCategoriesLegendColumns
         )
+    }
+
+    /// Two legend columns fit the wide desktop card; iPhone gets one so each
+    /// row keeps name + amount + share on a single line.
+    var topCategoriesLegendColumns: Int {
+        #if os(iOS)
+        return 1
+        #else
+        return 2
+        #endif
     }
 
     /// Sum of the currently-surfaced top categories. Labeled "Tracked Total" so

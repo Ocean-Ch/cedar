@@ -153,24 +153,41 @@ private extension CategoriesView {
     /// the right. Same visual language as the dashboard's "Top Categories"
     /// panel, narrower legend (one column) to fit the split layout.
     var distributionSection: some View {
-        HStack(alignment: .top, spacing: AppSpacing.md) {
-            CategoryDistributionPanel(
-                title: "Top Expenses",
-                items: viewModel.topExpenseDistribution,
-                totalLabel: viewModel.periodTotalLabel,
-                totalFormatted: viewModel.expenseTotalFormatted,
-                emptyMessage: "Tag a few expenses to surface where it goes.",
-                legendColumns: 1
-            )
-            CategoryDistributionPanel(
-                title: "Top Income",
-                items: viewModel.topIncomeDistribution,
-                totalLabel: viewModel.periodTotalLabel,
-                totalFormatted: viewModel.incomeTotalFormatted,
-                emptyMessage: "Tag a few inflows to surface income sources.",
-                legendColumns: 1
-            )
+        // Side-by-side on the desktop canvas; stacked on iPhone, where half
+        // of 393pt can't carry a legend row of name + amount + share.
+        #if os(iOS)
+        VStack(spacing: AppSpacing.md) {
+            expensePanel
+            incomePanel
         }
+        #else
+        HStack(alignment: .top, spacing: AppSpacing.md) {
+            expensePanel
+            incomePanel
+        }
+        #endif
+    }
+
+    var expensePanel: some View {
+        CategoryDistributionPanel(
+            title: "Top Expenses",
+            items: viewModel.topExpenseDistribution,
+            totalLabel: viewModel.periodTotalLabel,
+            totalFormatted: viewModel.expenseTotalFormatted,
+            emptyMessage: "Tag a few expenses to surface where it goes.",
+            legendColumns: 1
+        )
+    }
+
+    var incomePanel: some View {
+        CategoryDistributionPanel(
+            title: "Top Income",
+            items: viewModel.topIncomeDistribution,
+            totalLabel: viewModel.periodTotalLabel,
+            totalFormatted: viewModel.incomeTotalFormatted,
+            emptyMessage: "Tag a few inflows to surface income sources.",
+            legendColumns: 1
+        )
     }
 }
 
@@ -184,6 +201,20 @@ private extension CategoriesView {
     /// the taxonomy, so they sit with the other taxonomy actions rather than
     /// competing with the month pill in the header.
     var gridControlsSection: some View {
+        // One control band on desktop; two stacked rows on iPhone (filter
+        // pills, then add + sort) so nothing gets crushed.
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            kindFilterPills
+            HStack(alignment: .center, spacing: AppSpacing.md) {
+                PillButton(label: "Add Category", style: .secondary) {
+                    onAddCategory?()
+                }
+                Spacer(minLength: 0)
+                sortMenu
+            }
+        }
+        #else
         HStack(alignment: .center, spacing: AppSpacing.md) {
             kindFilterPills
             PillButton(label: "Add Category", style: .secondary) {
@@ -202,6 +233,7 @@ private extension CategoriesView {
             Spacer()
             sortMenu
         }
+        #endif
     }
 
     /// Quiet filled capsule for utility actions — same treatment as the sort
@@ -267,7 +299,13 @@ private extension CategoriesView {
 
 private extension CategoriesView {
     var gridSection: some View {
+        // Four columns on desktop; two on iPhone — the taxonomy card is
+        // compact enough for a half-width, unlike the richer account cards.
+        #if os(iOS)
+        let columns = [GridItem(.flexible()), GridItem(.flexible())]
+        #else
         let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        #endif
         return LazyVGrid(columns: columns, spacing: AppSpacing.md) {
             ForEach(viewModel.filteredCategories) { category in
                 CategoryTaxonomyCard(

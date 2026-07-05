@@ -62,6 +62,7 @@ struct CategoryTaxonomyCard: View {
     private var spendFooter: some View {
         let metric = spendMetric
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
+            // Money never wraps mid-number — scale down on narrow cards.
             Text(metric?.amountFormatted ?? "—")
                 .font(.appHeadlineSm)
                 .foregroundStyle(
@@ -69,11 +70,15 @@ struct CategoryTaxonomyCard: View {
                         ? Color.appOnSurface
                         : Color.appOnSurfaceVariant.opacity(0.6)
                 )
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Spacer(minLength: AppSpacing.xs)
             if let metric, metric.currentAmount > 0 || metric.previousAmount > 0 {
                 Text(metric.changeFormatted)
                     .appLabelStyle()
                     .foregroundStyle(trendColor(for: metric))
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
     }
