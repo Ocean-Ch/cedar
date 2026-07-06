@@ -100,11 +100,29 @@ final class GRDBTransactionRepositoryTests: XCTestCase {
         XCTAssertEqual(all[0].merchant, "Updated")
     }
 
+    func test_fetchAll_filteredByIsUncategorized_partitionsByCategory() throws {
+        let categorized = makeTransaction(merchant: "Loblaws", categoryId: UUID())
+        let uncategorized = makeTransaction(merchant: "Unknown Merchant", categoryId: nil)
+        try repository.save(categorized)
+        try repository.save(uncategorized)
+
+        let missing = try repository.fetchAll(filter: TransactionFilter(isUncategorized: true))
+        XCTAssertEqual(missing.map(\.merchant), ["Unknown Merchant"])
+
+        let present = try repository.fetchAll(filter: TransactionFilter(isUncategorized: false))
+        XCTAssertEqual(present.map(\.merchant), ["Loblaws"])
+
+        // nil → no constraint, so both come back.
+        let all = try repository.fetchAll(filter: TransactionFilter(isUncategorized: nil))
+        XCTAssertEqual(all.count, 2)
+    }
+
     // MARK: - Helpers
 
     private func makeTransaction(
         accountId: UUID = UUID(),
-        merchant: String = "Test Merchant"
+        merchant: String = "Test Merchant",
+        categoryId: UUID? = nil
     ) -> Transaction {
         Transaction(
             id: UUID(),
@@ -114,7 +132,7 @@ final class GRDBTransactionRepositoryTests: XCTestCase {
             date: Date(),
             merchant: merchant,
             note: nil,
-            categoryId: nil,
+            categoryId: categoryId,
             receiptImagePath: nil,
             isRecurring: false,
             recurrenceRule: nil,

@@ -114,6 +114,11 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
                 if let needsReview = filter.needsReview {
                     request = request.filter(Transaction.Columns.needsReview == needsReview)
                 }
+                if let isUncategorized = filter.isUncategorized {
+                    request = isUncategorized
+                        ? request.filter(Transaction.Columns.categoryId == nil)
+                        : request.filter(Transaction.Columns.categoryId != nil)
+                }
                 if let interval = filter.interval {
                     request = request
                         .filter(Transaction.Columns.date >= interval.start)

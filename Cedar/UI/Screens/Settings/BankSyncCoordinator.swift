@@ -150,6 +150,7 @@ final class BankSyncCoordinator {
     private let saveMapping: SavePlaidAccountMappingUseCase
     private let getAccounts: GetAccountsUseCase
     private let syncEngine: PlaidSyncEngine
+    private let suggestCategories: SuggestCategoriesUseCase
 
     // The persistent device-scoped user identifier Plaid expects for
     // `client_user_id`. We don't have multi-user support in Cedar, so
@@ -170,6 +171,7 @@ final class BankSyncCoordinator {
         self.saveMapping = container.savePlaidAccountMapping
         self.getAccounts = container.getAccounts
         self.syncEngine = container.plaidSyncEngine
+        self.suggestCategories = container.suggestCategories
 
         refreshConnections()
     }
@@ -660,7 +662,10 @@ final class BankSyncCoordinator {
         Task { [weak self] in
             guard let self else { return }
             _ = await self.syncEngine.sync(connection: connection)
-            await MainActor.run { self.refreshConnections() }
+            await MainActor.run {
+                try? self.suggestCategories.execute()
+                self.refreshConnections()
+            }
         }
     }
 
@@ -669,7 +674,13 @@ final class BankSyncCoordinator {
         Task { [weak self] in
             guard let self else { return }
             _ = await self.syncEngine.syncAll()
-            await MainActor.run { self.refreshConnections() }
+            // Backfill the review backlog after syncing: categorizes any
+            // uncategorized rows the inline pass didn't reach (pre-existing
+            // transactions, or ones a map improvement now covers). Idempotent.
+            await MainActor.run {
+                try? self.suggestCategories.execute()
+                self.refreshConnections()
+            }
         }
     }
 
