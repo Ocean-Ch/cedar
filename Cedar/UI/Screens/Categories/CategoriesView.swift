@@ -58,7 +58,7 @@ struct CategoriesView: View {
 
 private extension CategoriesView {
     var headerSection: some View {
-        HStack(alignment: .bottom) {
+        HStack(alignment: .bottom, spacing: AppSpacing.md) {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text("Categories")
                     .font(.appHeadline)
@@ -68,6 +68,15 @@ private extension CategoriesView {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
             Spacer()
+            MonthNavigator(
+                monthLabel: viewModel.monthLabel,
+                options: viewModel.availableMonths,
+                canGoPrevious: viewModel.canGoPrevious,
+                canGoNext: viewModel.canGoNext,
+                onPrevious: { viewModel.goPreviousMonth() },
+                onNext: { viewModel.goNextMonth() },
+                onSelect: { viewModel.selectMonth($0) }
+            )
             if viewModel.missingSystemCount > 0 {
                 Button {
                     viewModel.restoreDefaults()
@@ -111,7 +120,7 @@ private extension CategoriesView {
             CategoryDistributionPanel(
                 title: "Top Expenses",
                 items: viewModel.topExpenseDistribution,
-                totalLabel: "This Month",
+                totalLabel: viewModel.periodTotalLabel,
                 totalFormatted: viewModel.expenseTotalFormatted,
                 emptyMessage: "Tag a few expenses to surface where it goes.",
                 legendColumns: 1
@@ -119,7 +128,7 @@ private extension CategoriesView {
             CategoryDistributionPanel(
                 title: "Top Income",
                 items: viewModel.topIncomeDistribution,
-                totalLabel: "This Month",
+                totalLabel: viewModel.periodTotalLabel,
                 totalFormatted: viewModel.incomeTotalFormatted,
                 emptyMessage: "Tag a few inflows to surface income sources.",
                 legendColumns: 1
