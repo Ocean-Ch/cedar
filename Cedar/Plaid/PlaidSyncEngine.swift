@@ -31,6 +31,7 @@ final class PlaidSyncEngine {
     private let transactions: TransactionRepositoryProtocol
     private let rules: RuleRepositoryProtocol
     private let tags: TagRepositoryProtocol
+    private let categories: CategoryRepositoryProtocol
 
     init(
         api: PlaidAPIClient,
@@ -40,7 +41,8 @@ final class PlaidSyncEngine {
         accounts: AccountRepositoryProtocol,
         transactions: TransactionRepositoryProtocol,
         rules: RuleRepositoryProtocol,
-        tags: TagRepositoryProtocol
+        tags: TagRepositoryProtocol,
+        categories: CategoryRepositoryProtocol
     ) {
         self.api = api
         self.keychain = keychain
@@ -50,6 +52,7 @@ final class PlaidSyncEngine {
         self.transactions = transactions
         self.rules = rules
         self.tags = tags
+        self.categories = categories
     }
 
     // MARK: - Result types
@@ -155,6 +158,12 @@ final class PlaidSyncEngine {
     ) throws -> PageReport {
         var report = PageReport()
 
+        // Live category ids, fetched once per page. The Plaid-category map keys
+        // on the frozen system-category UUIDs; guarding against this set means a
+        // default the user has deleted degrades to "no suggestion" rather than a
+        // dangling categoryId. See PlaidCategoryMapper.
+        let existingCategoryIds = Set(((try? categories.fetchAll()) ?? []).map(\.id))
+
         // ---- added ----
         for plaidTxn in page.added {
             guard let link = try links.fetch(plaidAccountId: plaidTxn.account_id) else {
@@ -199,6 +208,7 @@ final class PlaidSyncEngine {
             // Plaid imports always land in the review queue, even when a
             // rule matched — the user confirms the categorization.
             var toSave = mutated
+            suggestPlaidCategory(for: &toSave, existing: existingCategoryIds)
             toSave.needsReview = true
             try transactions.save(toSave)
             if !tagIds.isEmpty {
@@ -225,6 +235,7 @@ final class PlaidSyncEngine {
                 )
                 let (mutated, tagIds) = RuleEngine.apply(activeRules, to: txn)
                 var toSave = mutated
+                suggestPlaidCategory(for: &toSave, existing: existingCategoryIds)
                 toSave.needsReview = true
                 try transactions.save(toSave)
                 if !tagIds.isEmpty {
@@ -413,6 +424,19 @@ final class PlaidSyncEngine {
     }
 
     // MARK: - Mapping helpers
+
+    /// Layer 1 auto-categorization: if a transaction is still uncategorized
+    /// after the rule engine, fall back to the deterministic Plaid-category map
+    /// — but only assign a category that currently exists (the `existing`
+    /// guard), so a deleted default never leaves a dangling `categoryId`. Rows
+    /// the map can't place stay `categoryId == nil` for manual review.
+    private func suggestPlaidCategory(for txn: inout Transaction, existing: Set<UUID>) {
+        guard txn.categoryId == nil,
+              let mapped = PlaidCategoryMapper.cedarCategoryId(forPlaidDetailed: txn.plaidCategory),
+              existing.contains(mapped)
+        else { return }
+        txn.categoryId = mapped
+    }
 
     /// Copies Plaid's sync-managed fields (`amount`, `date`, `merchant`,
     /// `isPending`, `plaidCategory`) onto an existing row, leaving user-owned

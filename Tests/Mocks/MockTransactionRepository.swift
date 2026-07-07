@@ -19,6 +19,12 @@ class MockTransactionRepository: TransactionRepositoryProtocol {
         if let isRecurring = filter.isRecurring {
             results = results.filter { $0.isRecurring == isRecurring }
         }
+        if let needsReview = filter.needsReview {
+            results = results.filter { $0.needsReview == needsReview }
+        }
+        if let isUncategorized = filter.isUncategorized {
+            results = results.filter { ($0.categoryId == nil) == isUncategorized }
+        }
         return results
     }
 

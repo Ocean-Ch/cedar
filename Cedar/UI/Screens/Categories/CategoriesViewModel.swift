@@ -89,6 +89,13 @@ final class CategoriesViewModel {
     /// Pre-formatted month totals shown next to each panel header.
     var expenseTotalFormatted: String = "$0"
     var incomeTotalFormatted: String = "$0"
+    /// Start-of-month anchor for the period currently on screen. Defaults to the
+    /// current month; the header's `MonthNavigator` moves it. All distribution
+    /// queries derive their window from this.
+    var selectedMonth: Date = MonthWindow.startOfMonth(Date())
+    /// Start-of-month of the user's earliest transaction — the floor the month
+    /// navigator can't step below. Recomputed on each `load()`.
+    var earliestDataMonth: Date = MonthWindow.startOfMonth(Date())
     /// Per-category MTD spend + same-period MoM comparison. Keyed by category
     /// id. Missing entries indicate no activity in either month.
     var categorySpend: [UUID: CategorySpendMetric] = [:]
@@ -137,6 +144,7 @@ final class CategoriesViewModel {
     private let deleteCategoryUseCase: DeleteCategoryUseCase
     private let restoreSystemCategoriesUseCase: RestoreSystemCategoriesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
+    private let getTransactionsUseCase: GetTransactionsUseCase
     private let container: DependencyContainer
 
     // MARK: - Init
@@ -147,6 +155,51 @@ final class CategoriesViewModel {
         self.deleteCategoryUseCase = container.deleteCategory
         self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
+        self.getTransactionsUseCase = container.getTransactions
+    }
+
+    // MARK: - Month navigation
+
+    /// Start-of-month for "now" — the newest month the navigator can reach (no
+    /// browsing into the future).
+    private var currentMonth: Date { MonthWindow.startOfMonth(Date()) }
+
+    var canGoPrevious: Bool {
+        MonthWindow.canStepBack(from: selectedMonth, earliest: earliestDataMonth)
+    }
+    var canGoNext: Bool {
+        MonthWindow.canStepForward(from: selectedMonth, latest: currentMonth)
+    }
+
+    /// Long label for the header, e.g. "July 2026".
+    var monthLabel: String {
+        selectedMonth.formatted(.dateTime.month(.wide).year())
+    }
+
+    /// Label for the distribution-panel totals. "This Month" while viewing the
+    /// current month; otherwise the month name ("Jun 2026") so a past period is
+    /// never mislabeled as the present.
+    var periodTotalLabel: String {
+        Calendar.current.isDate(selectedMonth, equalTo: Date(), toGranularity: .month)
+            ? "This Month"
+            : selectedMonth.formatted(.dateTime.month(.abbreviated).year())
+    }
+
+    /// Jump-menu entries, newest first, from the earliest data month to now.
+    var availableMonths: [MonthNavigatorOption] {
+        MonthWindow.monthAnchors(earliest: earliestDataMonth, latest: currentMonth).map {
+            MonthNavigatorOption(id: $0, label: $0.formatted(.dateTime.month(.wide).year()))
+        }
+    }
+
+    @MainActor func goPreviousMonth() { selectMonth(MonthWindow.step(selectedMonth, by: -1)) }
+    @MainActor func goNextMonth() { selectMonth(MonthWindow.step(selectedMonth, by: 1)) }
+
+    /// Move to `date`'s month (clamped into the valid range) and reload.
+    @MainActor
+    func selectMonth(_ date: Date) {
+        selectedMonth = MonthWindow.clamp(date, earliest: earliestDataMonth, latest: currentMonth)
+        load()
     }
 
     // MARK: - Edit / Delete
@@ -186,6 +239,7 @@ final class CategoriesViewModel {
         do {
             categories = try getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))
             missingSystemCount = try restoreSystemCategoriesUseCase.missingCount()
+            try refreshMonthBounds()
             try loadDistributions()
         } catch {
             errorMessage = error.localizedDescription
@@ -193,12 +247,24 @@ final class CategoriesViewModel {
         isLoading = false
     }
 
+    /// Recompute the earliest browsable month from the ledger and keep the
+    /// selected month inside `[earliest, current]` (e.g. if the user deleted the
+    /// transactions that anchored an older month).
+    @MainActor
+    private func refreshMonthBounds() throws {
+        let all = try getTransactionsUseCase.execute(filter: TransactionFilter())
+        if let earliest = all.map(\.date).min() {
+            earliestDataMonth = MonthWindow.startOfMonth(earliest)
+        } else {
+            earliestDataMonth = currentMonth
+        }
+        selectedMonth = MonthWindow.clamp(selectedMonth, earliest: earliestDataMonth, latest: currentMonth)
+    }
+
     @MainActor
     private func loadDistributions() throws {
         let calendar = Calendar.current
-        let now = Date()
-        guard let monthInterval = calendar.dateInterval(of: .month, for: now) else { return }
-        let interval = DateInterval(start: monthInterval.start, end: now)
+        let interval = MonthWindow.interval(forMonthContaining: selectedMonth)
 
         // Same-day-range comparison: e.g. on the 14th, compare days 1–14 of
         // this month against days 1–14 of last month. Apples-to-apples even

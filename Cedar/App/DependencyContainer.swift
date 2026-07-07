@@ -40,7 +40,8 @@ class DependencyContainer {
         accounts: accountRepo,
         transactions: transactionRepo,
         rules: ruleRepo,
-        tags: tagRepo
+        tags: tagRepo,
+        categories: categoryRepo
     )
 
     /// Shared across Settings (full management UI) and Accounts (one-tap
@@ -72,6 +73,7 @@ class DependencyContainer {
     lazy var deleteTransaction = DeleteTransactionUseCase(transactions: transactionRepo)
     lazy var getTransaction = GetTransactionUseCase(transactions: transactionRepo)
     lazy var getTransactions = GetTransactionsUseCase(transactions: transactionRepo)
+    lazy var suggestCategories = SuggestCategoriesUseCase(transactions: transactionRepo, categories: categoryRepo)
     lazy var createTransfer = CreateTransferUseCase(transactions: transactionRepo)
     lazy var markTransfer = MarkTransferUseCase(transactions: transactionRepo)
     lazy var unmarkTransfer = UnmarkTransferUseCase(transactions: transactionRepo)
