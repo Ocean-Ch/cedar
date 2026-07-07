@@ -13,6 +13,7 @@ struct TransactionsView: View {
     @State private var editingTransaction: Transaction?
     @State private var pendingDelete: Transaction?
     @State private var pairingSource: Transaction?
+    @State private var ruleEditorViewModel: RuleEditorViewModel?
 
     init(viewModel: TransactionsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -51,6 +52,11 @@ struct TransactionsView: View {
         }
         .sheet(item: $pairingSource) { source in
             transferPickerSheet(source)
+        }
+        // "Always categorize like this…" — rule editor seeded from a row. On
+        // close, reload so a rule that categorized the backlog shows at once.
+        .sheet(item: $ruleEditorViewModel, onDismiss: { viewModel.load() }) { editor in
+            RuleEditorView(viewModel: editor)
         }
     }
 }
@@ -139,6 +145,11 @@ private extension TransactionsView {
                         .padding(.horizontal, AppSpacing.md)
                         .contextMenu {
                             if txn.transferPairId == nil {
+                                Button {
+                                    ruleEditorViewModel = viewModel.makeRuleEditorViewModel(seed: txn)
+                                } label: {
+                                    Label("Always Categorize Like This…", systemImage: "arrow.triangle.branch")
+                                }
                                 Button {
                                     pairingSource = txn
                                 } label: {

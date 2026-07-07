@@ -98,6 +98,12 @@ final class TransactionsViewModel {
         NewTransactionViewModel(container: container, editing: transaction)
     }
 
+    /// "Always categorize like this…" — a rule editor pre-filled from a row
+    /// (merchant condition, current category as the action).
+    func makeRuleEditorViewModel(seed transaction: Transaction) -> RuleEditorViewModel {
+        RuleEditorViewModel(container: container, seedTransaction: transaction)
+    }
+
     @MainActor
     func deleteTransaction(_ id: UUID) {
         do {

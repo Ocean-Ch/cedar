@@ -48,6 +48,10 @@ struct UpdateTransactionUseCase {
         }
         if let categoryId = input.categoryId {
             transaction.categoryId = categoryId
+            // A user-chosen category is direct intent: it outranks every auto
+            // layer and resolves any pending review.
+            transaction.categorySource = .manual
+            transaction.needsReview = false
         }
         if let receiptImagePath = input.receiptImagePath {
             transaction.receiptImagePath = receiptImagePath

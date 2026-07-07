@@ -4,10 +4,11 @@ import Foundation
 ///
 /// For each `PlaidConnection`, paginates `/transactions/sync` until
 /// `has_more == false`, applying `added` / `modified` / `removed` lists
-/// per the spec: new transactions run through the rule engine and land
-/// flagged `needsReview = true`; modified rows only update sync-managed
-/// fields (`amount`, `date`, `merchant`, `isPending`); removed rows are
-/// soft-deleted with a `"[Removed by bank]"` note.
+/// per the spec: new transactions run through `CategorizationPipeline`
+/// (user rules, then the Plaid PFC map), which also decides the review
+/// flag — rule matches are trusted, everything else queues for review;
+/// modified rows only update sync-managed fields (`amount`, `date`,
+/// `merchant`, `isPending`); removed rows are deleted.
 ///
 /// The engine is `@MainActor` because it mutates UI-visible state on
 /// `PlaidConnection` (`syncStatus`, `lastErrorMessage`, `lastSyncedAt`)
@@ -158,10 +159,9 @@ final class PlaidSyncEngine {
     ) throws -> PageReport {
         var report = PageReport()
 
-        // Live category ids, fetched once per page. The Plaid-category map keys
-        // on the frozen system-category UUIDs; guarding against this set means a
-        // default the user has deleted degrades to "no suggestion" rather than a
-        // dangling categoryId. See PlaidCategoryMapper.
+        // Live category ids, fetched once per page. Both pipeline layers guard
+        // against this set, so a category the user has deleted degrades to "no
+        // suggestion" rather than a dangling categoryId. See CategorizationPipeline.
         let existingCategoryIds = Set(((try? categories.fetchAll()) ?? []).map(\.id))
 
         // ---- added ----
@@ -204,12 +204,8 @@ final class PlaidSyncEngine {
                 from: plaidTxn,
                 cedarAccountId: link.cedarAccountId
             )
-            let (mutated, tagIds) = RuleEngine.apply(activeRules, to: txn)
-            // Plaid imports always land in the review queue, even when a
-            // rule matched — the user confirms the categorization.
-            var toSave = mutated
-            suggestPlaidCategory(for: &toSave, existing: existingCategoryIds)
-            toSave.needsReview = true
+            let (toSave, tagIds) = CategorizationPipeline.run(
+                txn, rules: activeRules, validCategoryIds: existingCategoryIds)
             try transactions.save(toSave)
             if !tagIds.isEmpty {
                 try tags.setTags(tagIds, for: toSave.id)
@@ -233,10 +229,8 @@ final class PlaidSyncEngine {
                     from: plaidTxn,
                     cedarAccountId: link.cedarAccountId
                 )
-                let (mutated, tagIds) = RuleEngine.apply(activeRules, to: txn)
-                var toSave = mutated
-                suggestPlaidCategory(for: &toSave, existing: existingCategoryIds)
-                toSave.needsReview = true
+                let (toSave, tagIds) = CategorizationPipeline.run(
+                    txn, rules: activeRules, validCategoryIds: existingCategoryIds)
                 try transactions.save(toSave)
                 if !tagIds.isEmpty {
                     try tags.setTags(tagIds, for: toSave.id)
@@ -333,9 +327,25 @@ final class PlaidSyncEngine {
             var inLeg = inflow
             outLeg.transferPairId = pairId
             inLeg.transferPairId = pairId
+            // A transfer is not spending: drop any auto-suggested category so
+            // the leg can't pollute reports, and take it out of the review
+            // queue — pairing *is* its classification. A manually categorized
+            // leg keeps its category (deliberate user intent).
+            clearAutoCategoryForTransfer(&outLeg)
+            clearAutoCategoryForTransfer(&inLeg)
             try? transactions.save(outLeg)
             try? transactions.save(inLeg)
         }
+    }
+
+    /// See `pairTransfers` — auto-set categories come off a leg when it pairs;
+    /// paired legs never need review.
+    private func clearAutoCategoryForTransfer(_ leg: inout Transaction) {
+        if leg.categoryId != nil, leg.categorySource != .manual {
+            leg.categoryId = nil
+            leg.categorySource = nil
+        }
+        leg.needsReview = false
     }
 
     /// Re-examines transfers that already carry a `transferPairId`, undoing two
@@ -376,6 +386,12 @@ final class PlaidSyncEngine {
             for leg in legs {
                 var cleared = leg
                 cleared.transferPairId = nil
+                // The leg counts as spending again; if it has no category it
+                // re-enters the review backlog so the next backfill pass (or
+                // the user) can place it.
+                if cleared.categoryId == nil {
+                    cleared.needsReview = true
+                }
                 try? transactions.save(cleared)
             }
         }
@@ -424,19 +440,6 @@ final class PlaidSyncEngine {
     }
 
     // MARK: - Mapping helpers
-
-    /// Layer 1 auto-categorization: if a transaction is still uncategorized
-    /// after the rule engine, fall back to the deterministic Plaid-category map
-    /// — but only assign a category that currently exists (the `existing`
-    /// guard), so a deleted default never leaves a dangling `categoryId`. Rows
-    /// the map can't place stay `categoryId == nil` for manual review.
-    private func suggestPlaidCategory(for txn: inout Transaction, existing: Set<UUID>) {
-        guard txn.categoryId == nil,
-              let mapped = PlaidCategoryMapper.cedarCategoryId(forPlaidDetailed: txn.plaidCategory),
-              existing.contains(mapped)
-        else { return }
-        txn.categoryId = mapped
-    }
 
     /// Copies Plaid's sync-managed fields (`amount`, `date`, `merchant`,
     /// `isPending`, `plaidCategory`) onto an existing row, leaving user-owned

@@ -1,6 +1,9 @@
 import Foundation
 
-/// Imports transactions from CSV data, applying auto-categorization rules to each row.
+/// Imports transactions from CSV data, running each row through the
+/// auto-categorization pipeline (user rules, then the Plaid map — a no-op for
+/// CSV rows, which carry no `plaidCategory`). Rows no layer can place land in
+/// the review backlog (`needsReview = true`), same as Plaid imports.
 struct ImportTransactionsUseCase {
 
     struct Input {
@@ -22,20 +25,24 @@ struct ImportTransactionsUseCase {
     private let transactions: TransactionRepositoryProtocol
     private let rules: RuleRepositoryProtocol
     private let tags: TagRepositoryProtocol
+    private let categories: CategoryRepositoryProtocol
 
     init(
         transactions: TransactionRepositoryProtocol,
         rules: RuleRepositoryProtocol,
-        tags: TagRepositoryProtocol
+        tags: TagRepositoryProtocol,
+        categories: CategoryRepositoryProtocol
     ) {
         self.transactions = transactions
         self.rules = rules
         self.tags = tags
+        self.categories = categories
     }
 
     func execute(_ input: Input) throws -> Output {
         let parsedRows = CSVParser.parse(input.csvData)
         let activeRules = try rules.fetchActive()
+        let validCategoryIds = Set(try categories.fetchAll().map(\.id))
 
         var imported = 0
         var skipped = 0
@@ -64,7 +71,8 @@ struct ImportTransactionsUseCase {
                     transferPairId: nil,
                     isPending: false
                 )
-                let (modified, addedTagIds) = RuleEngine.apply(activeRules, to: transaction)
+                let (modified, addedTagIds) = CategorizationPipeline.run(
+                    transaction, rules: activeRules, validCategoryIds: validCategoryIds)
                 transaction = modified
                 toSave.append(transaction)
                 if !addedTagIds.isEmpty {
