@@ -89,6 +89,10 @@ final class DashboardViewModel {
     /// or first transaction). The chart clamps to this floor so range selectors
     /// can never request phantom pre-history.
     var dataStartDate: Date? = nil
+    /// New (unseen) uncategorized, non-transfer transactions. Drives the
+    /// dashboard nudge card; 0 hides it — marking rows as seen is what
+    /// silences the nudge without forcing a categorization.
+    var unseenUncategorizedCount: Int = 0
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -213,6 +217,11 @@ final class DashboardViewModel {
     private func loadRecentTransactions() throws {
         let all = try getTransactionsUseCase.execute(filter: TransactionFilter())
         recentTransactions = Array(all.prefix(5))
+        // Transfers are excluded from the review queue end-to-end, so the
+        // nudge count matches the Transactions filter's New bucket.
+        unseenUncategorizedCount = all.count {
+            $0.categoryId == nil && $0.needsReview && $0.transferPairId == nil
+        }
     }
 
     @MainActor

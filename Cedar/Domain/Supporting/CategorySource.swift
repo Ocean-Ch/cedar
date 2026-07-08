@@ -8,12 +8,13 @@ import Foundation
 /// re-runs may overwrite them. `manual` is direct user intent and is never
 /// overwritten by any automatic pass.
 enum CategorySource: String, Codable, Equatable {
-    /// Set by the user — edit form, review queue, or creation with a category.
+    /// Set by the user — edit form, review UI, or creation with a category.
     case manual
-    /// Set by a user-authored deterministic rule (L1). Trusted: skips review.
+    /// Set by a user-authored deterministic rule (L1).
     case rule
-    /// Suggested by the built-in Plaid PFC map (L2). Confirmed in review.
+    /// Set by the built-in Plaid PFC map (L2). Applied silently; a wrong
+    /// guess is recategorized in place (or fixed for good with a rule).
     case plaid
-    /// Suggested by the on-device LLM layer (L3). Confirmed in review.
+    /// Set by the on-device LLM layer (L3).
     case llm
 }

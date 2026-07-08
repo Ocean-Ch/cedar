@@ -19,16 +19,25 @@ struct DashboardView: View {
     @State private var hoveredNetWorthPoint: NetWorthDataPoint? = nil
     private let topCardHeight: CGFloat = 430
     var onNavigateToBudgets: (() -> Void)?
+    var onNavigateToReview: (() -> Void)?
 
-    init(viewModel: DashboardViewModel, onNavigateToBudgets: (() -> Void)? = nil) {
+    init(
+        viewModel: DashboardViewModel,
+        onNavigateToBudgets: (() -> Void)? = nil,
+        onNavigateToReview: (() -> Void)? = nil
+    ) {
         _viewModel = State(initialValue: viewModel)
         self.onNavigateToBudgets = onNavigateToBudgets
+        self.onNavigateToReview = onNavigateToReview
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                 headerSection
+                if viewModel.unseenUncategorizedCount > 0 {
+                    reviewNudgeCard
+                }
                 chartsRow
                 topCategoriesSection
                 recentActivitySection
@@ -89,6 +98,43 @@ private extension DashboardView {
                 }
             }
         }
+    }
+}
+
+// MARK: - Review nudge card
+// Slim banner between the hero and the chart row: how many *new*
+// uncategorized transactions arrived, with a one-click jump to the
+// Transactions screen's Uncategorized filter. This is what keeps the backlog
+// from growing invisibly — it only renders while something new is waiting
+// (marking rows as seen silences it without forcing a categorization).
+
+private extension DashboardView {
+    var reviewNudgeCard: some View {
+        HStack(spacing: AppSpacing.md) {
+            Image(systemName: "tray.full")
+                .imageScale(.medium)
+                .fontWeight(.thin)
+                .foregroundStyle(Color.appPrimary)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(viewModel.unseenUncategorizedCount) new uncategorized transaction\(viewModel.unseenUncategorizedCount == 1 ? "" : "s")")
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("Categorize them, or mark them as seen to keep them out of the way.")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+
+            Spacer(minLength: AppSpacing.md)
+
+            PillButton(icon: nil, label: "Review", style: .secondary) {
+                onNavigateToReview?()
+            }
+        }
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.vertical, AppSpacing.md)
+        .background(Color.appSurfaceContainerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 }
 

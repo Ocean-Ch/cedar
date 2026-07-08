@@ -5,9 +5,11 @@ import Foundation
 /// created rule takes effect on the backlog, not just on future imports.
 ///
 /// Two scopes:
-///   • `.backlog` (the default, run after every sync) — only rows that are
-///     `needsReview && uncategorized`. Idempotent: it only ever *fills* a nil
-///     `categoryId`, so re-running never disturbs a categorized row.
+///   • `.backlog` (the default, run after every sync) — every uncategorized
+///     row, seen or not (a new rule should place a transaction the user
+///     parked as "seen" too; the pipeline preserves the seen flag on
+///     no-match). Idempotent: it only ever *fills* a nil `categoryId`, so
+///     re-running never disturbs a categorized row.
 ///   • `.reapplyToAutoCategorized` (the rule editor's "re-apply" affordance) —
 ///     the backlog *plus* rows whose category was set by an auto layer
 ///     (`rule` / `plaid` / `llm`), which are re-derived from scratch so a new
@@ -55,7 +57,7 @@ struct SuggestCategoriesUseCase {
         let activeRules = try rules.fetchActive()
 
         var candidates = try transactions.fetchAll(
-            filter: TransactionFilter(needsReview: true, isUncategorized: true))
+            filter: TransactionFilter(isUncategorized: true))
         if scope == .reapplyToAutoCategorized {
             let auto = try transactions.fetchAll(filter: TransactionFilter(isUncategorized: false))
                 .filter { $0.categorySource != nil && $0.categorySource != .manual }

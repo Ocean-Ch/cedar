@@ -24,6 +24,9 @@ struct TransactionsView: View {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 topSection
                 filterRow
+                if viewModel.isReviewFilterActive {
+                    reviewBar
+                }
                 transactionTable
             }
             .padding(AppSpacing.xl)
@@ -98,11 +101,53 @@ private extension TransactionsView {
             FilterPill(label: "Category",  isActive: viewModel.isCategoryFilterActive, action: {})
             FilterPill(label: "Tags",      isActive: viewModel.isTagFilterActive,      action: {})
 
+            // The review entry point: every uncategorized, non-transfer row.
+            // Hidden while there's nothing uncategorized; kept visible while
+            // active (even at zero) so it can still be toggled off.
+            if viewModel.isReviewFilterActive || viewModel.uncategorizedCount > 0 {
+                FilterPill(
+                    label: "Uncategorized (\(viewModel.uncategorizedCount))",
+                    isActive: viewModel.isReviewFilterActive,
+                    showsChevron: false,
+                    action: { viewModel.toggleReviewFilter() }
+                )
+            }
+
             Spacer()
 
             Text("Showing \(viewModel.totalCount) Transactions")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
+        }
+    }
+}
+
+// MARK: - Review bar
+// Shown only while the Uncategorized filter is on: the two buckets (New —
+// the user hasn't looked yet; Seen — acknowledged, deliberately left
+// uncategorized) plus bulk-acknowledge for the New bucket.
+
+private extension TransactionsView {
+    var reviewBar: some View {
+        HStack(spacing: AppSpacing.md) {
+            SegmentedPillPicker(
+                segments: [
+                    .init(label: "New (\(viewModel.unseenCount))",   value: .unseen),
+                    .init(label: "Seen (\(viewModel.seenCount))",    value: .seen),
+                ],
+                selection: Binding(
+                    get: { viewModel.reviewSegment },
+                    set: { viewModel.selectReviewSegment($0) }
+                )
+            )
+
+            Spacer()
+
+            if viewModel.reviewSegment == .unseen && viewModel.totalCount > 0 {
+                PillButton(icon: "eye", label: "Mark All as Seen", style: .secondary) {
+                    viewModel.markAllSeen()
+                }
+            }
         }
     }
 }
@@ -120,7 +165,7 @@ private extension TransactionsView {
                 .overlay(Color.appOutlineVariant.opacity(0.15))
 
             if viewModel.displayedTransactions.isEmpty {
-                Text("No transactions found.")
+                Text(emptyStateMessage)
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .padding(AppSpacing.md)
@@ -129,22 +174,35 @@ private extension TransactionsView {
                     ForEach(viewModel.displayedTransactions) { txn in
                         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                         let account = viewModel.accountMap[txn.accountId]
-                        TransactionRow(
-                            transaction: txn,
-                            categoryName: category?.name,
-                            categoryIcon: category?.icon,
-                            categoryColor: category?.color,
-                            accountName: account?.name,
-                            onEdit: { editingTransaction = txn },
-                            onDelete: { pendingDelete = txn },
-                            pairedLegs: viewModel.pairedLegs(for: txn),
-                            onUnmarkTransfer: txn.transferPairId != nil
-                                ? { viewModel.unmarkTransfer(txn.id) }
-                                : nil
-                        )
+                        HStack(spacing: AppSpacing.sm) {
+                            TransactionRow(
+                                transaction: txn,
+                                categoryName: category?.name,
+                                categoryIcon: category?.icon,
+                                categoryColor: category?.color,
+                                accountName: account?.name,
+                                onEdit: { editingTransaction = txn },
+                                onDelete: { pendingDelete = txn },
+                                pairedLegs: viewModel.pairedLegs(for: txn),
+                                onUnmarkTransfer: txn.transferPairId != nil
+                                    ? { viewModel.unmarkTransfer(txn.id) }
+                                    : nil
+                            )
+                            if viewModel.isReviewFilterActive, txn.categoryId == nil, txn.transferPairId == nil {
+                                reviewRowActions(txn)
+                            }
+                        }
                         .padding(.horizontal, AppSpacing.md)
                         .contextMenu {
                             if txn.transferPairId == nil {
+                                categoryPickerMenu(for: txn)
+                                if txn.needsReview, txn.categoryId == nil {
+                                    Button {
+                                        viewModel.markSeen(txn.id)
+                                    } label: {
+                                        Label("Mark as Seen", systemImage: "eye")
+                                    }
+                                }
                                 Button {
                                     ruleEditorViewModel = viewModel.makeRuleEditorViewModel(seed: txn)
                                 } label: {
@@ -208,6 +266,91 @@ private extension TransactionsView {
                 .imageScale(.small)
                 .fontWeight(.thin)
                 .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
+        }
+    }
+}
+
+// MARK: - Review row actions
+// One-tap resolution controls, shown per uncategorized row while the
+// Uncategorized filter is on: pick a category directly (stamps `manual`), or
+// — for rows in the New bucket — mark as seen (acknowledge without
+// categorizing; legitimately nothing to budget).
+
+private extension TransactionsView {
+    var emptyStateMessage: String {
+        guard viewModel.isReviewFilterActive else { return "No transactions found." }
+        return viewModel.reviewSegment == .unseen
+            ? "You're all caught up — no new uncategorized transactions."
+            : "Nothing marked as seen."
+    }
+
+    func reviewRowActions(_ txn: Transaction) -> some View {
+        HStack(spacing: AppSpacing.xs) {
+            Menu {
+                categoryButtons(for: txn)
+            } label: {
+                Image(systemName: "tag")
+                    .imageScale(.small)
+                    .fontWeight(.regular)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .frame(width: 28, height: 28)
+                    .background(Color.appSurfaceContainerHigh.opacity(0.7))
+                    .clipShape(Circle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Set category")
+
+            if txn.needsReview {
+                reviewActionButton(
+                    systemImage: "eye",
+                    tint: Color.appOnSurfaceVariant,
+                    label: "Mark as seen"
+                ) {
+                    viewModel.markSeen(txn.id)
+                }
+            }
+        }
+    }
+
+    func reviewActionButton(
+        systemImage: String,
+        tint: Color,
+        label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .imageScale(.small)
+                .fontWeight(.regular)
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .background(Color.appSurfaceContainerHigh.opacity(0.7))
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    /// Context-menu flavor of the category picker.
+    func categoryPickerMenu(for txn: Transaction) -> some View {
+        Menu {
+            categoryButtons(for: txn)
+        } label: {
+            Label("Set Category", systemImage: "tag")
+        }
+    }
+
+    /// Shared list of category choices (alphabetical); selecting one is direct
+    /// user intent — `manual` provenance, review flag cleared.
+    func categoryButtons(for txn: Transaction) -> some View {
+        ForEach(viewModel.sortedCategories) { category in
+            Button(category.name) {
+                viewModel.assignCategory(category.id, to: txn.id)
+            }
         }
     }
 }

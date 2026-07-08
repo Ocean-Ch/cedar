@@ -75,7 +75,7 @@ final class SuggestCategoriesUseCaseTests: XCTestCase {
 
     // MARK: - Backlog scope (default)
 
-    func test_backlog_categorizesMappableRow_asPlaidSuggestion() throws {
+    func test_backlog_categorizesMappableRow_trustedAndCleared() throws {
         seedCategories()
         let id = saveTxn(plaidCategory: "FOOD_AND_DRINK_GROCERIES")
 
@@ -84,8 +84,8 @@ final class SuggestCategoriesUseCaseTests: XCTestCase {
         XCTAssertEqual(out, .init(scanned: 1, categorized: 1, recategorized: 0))
         XCTAssertEqual(txn(id)?.categoryId, systemId("Groceries"))
         XCTAssertEqual(txn(id)?.categorySource, .plaid)
-        // A map suggestion is not a confirmation — the row still needs review.
-        XCTAssertEqual(txn(id)?.needsReview, true)
+        // Map output is trusted: the row no longer needs the user's attention.
+        XCTAssertEqual(txn(id)?.needsReview, false)
     }
 
     func test_backlog_ruleWinsOverMap_andClearsReview() throws {
@@ -132,14 +132,28 @@ final class SuggestCategoriesUseCaseTests: XCTestCase {
         XCTAssertEqual(txn(id)?.categoryId, systemId("Shopping"))
     }
 
-    func test_backlog_skipsReviewedRow() throws {
+    func test_backlog_includesSeenRow_andCategorizesIt() throws {
+        // "Seen" parks a row out of the queue, but a later backfill (e.g. a
+        // new rule, or a mappable PFC arriving) should still place it.
         seedCategories()
         let id = saveTxn(plaidCategory: "FOOD_AND_DRINK_GROCERIES", needsReview: false)
 
         let out = try sut.execute()
 
-        XCTAssertEqual(out.scanned, 0)
+        XCTAssertEqual(out, .init(scanned: 1, categorized: 1, recategorized: 0))
+        XCTAssertEqual(txn(id)?.categoryId, systemId("Groceries"))
+        XCTAssertEqual(txn(id)?.needsReview, false)
+    }
+
+    func test_backlog_noMatch_keepsSeenRowSeen() throws {
+        seedCategories()
+        let id = saveTxn(plaidCategory: nil, needsReview: false)
+
+        let out = try sut.execute()
+
+        XCTAssertEqual(out, .init(scanned: 1, categorized: 0, recategorized: 0))
         XCTAssertNil(txn(id)?.categoryId)
+        XCTAssertEqual(txn(id)?.needsReview, false)
     }
 
     func test_backlog_guardsAgainstDeletedCategory() throws {

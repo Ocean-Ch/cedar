@@ -29,6 +29,7 @@ class AppDatabase {
         Migration_003_TransactionPlaidCategory.register(in: &migrator)
         Migration_004_ExchangeRates.register(in: &migrator)
         Migration_005_TransactionCategorySource.register(in: &migrator)
+        Migration_006_ClearReviewOnCategorized.register(in: &migrator)
         try migrator.migrate(queue)
     }
 }

@@ -44,8 +44,17 @@ On every new transaction (Plaid sync inline pass, CSV import, and the post-sync 
 L1  User rules        deterministic, user-authored     → categorySource = "rule"
 L2  Plaid PFC map     deterministic, built-in          → categorySource = "plaid"
 L3  On-device LLM     FoundationModels, prose-steered  → categorySource = "llm"
-L4  Manual review     human, via review queue          → categorySource = "manual"
+L4  Manual review     human, via review UI             → categorySource = "manual"
 ```
+
+> **Revised 2026-07-07 (post-M3, after firsthand use):** the original design
+> treated L2/L3 output as *suggestions* requiring per-row approval. That made
+> the user's work proportional to how well auto-categorization performs —
+> most rows got categorized, so most rows demanded a click, which fights the
+> app's simplicity. Now **all auto layers are trusted**: their output applies
+> silently, and a wrong guess is fixed in place (or systematically, with a
+> rule). The review UI covers only *uncategorized* rows. Sections below are
+> updated accordingly.
 
 Transfers stay excluded end-to-end: any row with `transferPairId != nil` (or that the sync engine pairs later) is skipped by every layer and by the review queue.
 
@@ -62,14 +71,16 @@ Rules it enforces everywhere:
 
 This is what makes "re-apply rules to existing transactions" safe, powers provenance badges in review, and later enables "the LLM noticed you always recategorize X" suggestions.
 
-## `needsReview` semantics (new, gives the flag meaning)
+## `needsReview` semantics (revised)
 
-- **L1 rule match → `needsReview = false`.** The user authored the rule; its output is their stated intent. (Change from today, where even rule-matched imports queue for review.)
-- **L2 Plaid map → stays `true`.** Categorized-but-unconfirmed; shows as a suggestion in review.
-- **L3 LLM → stays `true`.** Same — LLM output is always a suggestion, never silently trusted.
-- **Review approve / manual categorize → `false`.**
+`needsReview` means **"uncategorized and the user hasn't seen it yet"** — an unseen flag, not a confirmation gate.
 
-The review queue therefore has two buckets: **Uncategorized** (all layers passed) and **Suggested** (L2/L3 filled it, unconfirmed). Default view: Uncategorized; Suggested is one segment away with bulk-approve.
+- **Any categorization (L1 rule, L2 map, manual) → `needsReview = false`.** Auto layers are trusted; a categorized row never queues.
+- **No layer matches → the flag is left as it arrived.** New imports (Plaid + CSV) arrive flagged `true` (unseen); a backfill pass over a row the user already marked as seen must not flip it back.
+- **"Mark as seen" → `false`**, category stays nil. Acknowledged, deliberately left uncategorized (one-off reimbursements etc.).
+- **Category deleted with no reassignment → back to `true`.** The rows genuinely need attention again.
+
+The review UI therefore has two buckets over *uncategorized, non-transfer* rows only: **New** (`needsReview`) and **Seen** (acknowledged). Default view: New, with "Mark All as Seen" bulk action; any row in either bucket can be categorized directly (→ `manual`). Migration 006 un-flags the categorized rows the old suggest-and-approve model had left waiting.
 
 ## L1 — Deterministic rules
 
@@ -77,7 +88,7 @@ The review queue therefore has two buckets: **Uncategorized** (all layers passed
 
 - **Guard (G1):** `RuleEngine.apply` gains a `validCategoryIds: Set<UUID>` parameter; `.setCategory` to a missing id is a no-op. Callers already fetch the live set for the Plaid guard — pass the same set.
 - **Category deletion (G1):** `DeleteCategoryUseCase` gains the rule repo. Rules whose action targets the deleted category: if `reassignTo` is provided, retarget the action; otherwise set `isActive = false`. Never silently delete a rule — the Rules UI shows deactivated-because-broken rules with a "category was deleted" note so the user can retarget or delete.
-- **Backfill (G2):** `SuggestCategoriesUseCase` becomes the pipeline backfill — L1 then L2 over `needsReview && uncategorized` rows (it currently runs L2 only). Since it already runs after every sync, a newly created rule takes effect on the backlog at the next sync — plus an immediate explicit run on rule create/edit (below).
+- **Backfill (G2):** `SuggestCategoriesUseCase` becomes the pipeline backfill — L1 then L2 over all uncategorized rows, seen or not (a no-match preserves the seen flag). Since it already runs after every sync, a newly created rule takes effect on the backlog at the next sync — plus an immediate explicit run on rule create/edit (below).
 
 ### Condition vocabulary (v1 additions)
 
@@ -102,7 +113,8 @@ Not in v1: regex, date ranges, `anyOf` (a second rule *is* anyOf).
 
 - Requires macOS 26 / iOS 26 + Apple Intelligence enabled + Apple Silicon. Deployment target is macOS 15.0, so: weak-link `FoundationModels`, gate with `#available(macOS 26, *)` **and** `SystemLanguageModel.default.availability`. When unavailable, the layer simply doesn't exist — no UI, no errors; L2's leftovers just land in review. Your machine is on macOS 26, so it's live for you.
 - The on-device model is small (~3B). Picking one of ~20 category names given merchant/amount/date is squarely within its ability *if* output is constrained — use guided generation with a `DynamicGenerationSchema` whose category field is an enum of the **live** category names (this also makes routing to custom categories work, which L2 by design cannot do). Include an explicit "unsure" member; unsure → stays uncategorized → review.
-- FoundationModels is async-only. The codebase is deliberately sync; this is the one seam that genuinely needs async. Containment: a new **infrastructure** engine (peer of `PlaidSyncEngine`, not a use case) — `Cedar/Intelligence/LLMCategorySuggester.swift` — with the only `async` surface in the app. `BankSyncCoordinator` kicks it off in a background `Task` *after* sync + deterministic backfill complete; it batches remaining uncategorized non-transfer rows (~15/prompt), writes suggestions through the normal repos (`categorySource = "llm"`, `needsReview` stays true), and posts a completion count. No sync path ever blocks on it.
+- FoundationModels is async-only. The codebase is deliberately sync; this is the one seam that genuinely needs async. Containment: a new **infrastructure** engine (peer of `PlaidSyncEngine`, not a use case) — `Cedar/Intelligence/LLMCategorySuggester.swift` — with the only `async` surface in the app. `BankSyncCoordinator` kicks it off in a background `Task` *after* sync + deterministic backfill complete; it batches remaining uncategorized non-transfer rows (~15/prompt), writes through the normal repos (`categorySource = "llm"`), and posts a completion count. No sync path ever blocks on it.
+- **Open question (from the 2026-07-07 revision):** the original design made LLM output suggest-only, confirmed in review — but the suggested bucket no longer exists. Before building M4, decide: apply LLM output silently like the other layers (provenance column already distinguishes it), gate it behind an opt-in setting, or skip unseen rows and only run once the user has… some other trust mechanism. Leaning: opt-in setting + silent apply, but revisit when M4 starts.
 
 ### Prose rules
 
@@ -116,14 +128,13 @@ Why behind (not ahead of) the deterministic layers: L1/L2 are free, instant, and
 - Input per row: merchant, amount + sign, date, account name, Plaid PFC string when present (it's a useful hint even when the map had no bucket).
 - Output (guided): `[{index, category: <enum of live names + "unsure">}]`. No confidence scores in v1 — "unsure" is the confidence mechanism.
 
-## L4 — Review queue
+## L4 — Review UI (uncategorized transactions)
 
 Lives inside the **Transactions** screen (reuses `TransactionRow`, filters, editing) rather than a new sidebar item:
 
-- A "Needs review (N)" filter chip/segment, visible only when N > 0, with the Uncategorized / Suggested sub-segments described above.
-- Row actions: category picker (sets `manual`, clears flag), **Approve** (suggested rows: keep the suggested category, clear flag), **Approve all** (bulk, per sub-segment), "Always categorize like this…" (→ L1 create-from-transaction), Dismiss (clear flag, leave uncategorized — for rows that are legitimately nothing, e.g. one-off reimbursements the user doesn't budget).
-- Provenance badge on suggested rows (small "Plaid" / "AI" tag via design tokens) so the user knows what they're approving.
-- **Dashboard nudge card**: "N transactions to review" → deep-links to the filter. This is what stops the queue from silently growing (G3).
+- An "Uncategorized (N)" filter chip, visible only when N > 0 (N = all uncategorized non-transfer rows, so the Seen bucket stays reachable), with the New / Seen sub-segments described above.
+- Row actions: category picker (sets `manual`, clears flag), **Mark as seen** (New rows: acknowledge without categorizing), **Mark all as seen** (bulk, New segment), "Always categorize like this…" (→ L1 create-from-transaction).
+- **Dashboard nudge card**: "N new uncategorized transactions" (unseen only — marking seen is what silences it) → deep-links to the filter. This is what stops the backlog from silently growing (G3).
 
 ## Edge cases
 
@@ -135,8 +146,8 @@ Lives inside the **Transactions** screen (reuses `TransactionRow`, filters, edit
 
 ## Open decisions (defaults chosen; flag if you disagree)
 
-1. **L1 match clears `needsReview`** — recommended and specced above; the alternative (everything queues) is what exists today and buries the queue.
-2. **LLM output is suggest-only** — specced. Could later add a setting ("auto-apply assistant categorizations") once trust is established.
+1. ~~**L1 match clears `needsReview`**~~ — superseded: *all* categorization clears it (2026-07-07 revision).
+2. ~~**LLM output is suggest-only**~~ — superseded: no suggested bucket exists anymore; see the open question under L3.
 3. **Rules screen placement** — specced as its own screen reachable from Categories + Settings. Alternative: a tab within Categories.
 4. **Prose rules as a list** vs one free-text box — specced as a list (toggle/reorder mirrors L1 rules; keeps prompts tidy).
 
@@ -144,7 +155,7 @@ Lives inside the **Transactions** screen (reuses `TransactionRow`, filters, edit
 
 1. **M1 — Pipeline + provenance (backend only).** Migration 005 (`categorySource`), `CategorizationPipeline` helper, rule-output guard, `DeleteCategoryUseCase` rule handling, backfill runs L1+L2, `needsReview` semantics change. Unit tests throughout.
 2. **M2 — Rules UI.** Management screen, editor with new condition vocabulary, create-from-transaction, retro-apply on save.
-3. **M3 — Review queue.** Transactions filter + sub-segments, approve/dismiss/bulk, provenance badges, Dashboard nudge.
-4. **M4 — LLM layer.** `LLMCategorySuggester` + availability gating, prose-rules list in Settings, post-sync background pass, Suggested-bucket integration (lands naturally in M3's UI).
+3. **M3 — Review UI** (built, then revised 2026-07-07). Transactions "Uncategorized" filter with New/Seen sub-segments, mark-seen (single + bulk), row category picker, Dashboard nudge (unseen count), Migration 006, L2 output trusted.
+4. **M4 — LLM layer.** `LLMCategorySuggester` + availability gating, prose-rules list in Settings, post-sync background pass. Resolve the L3 open question (apply-silently vs opt-in) first.
 
 M1 unblocks everything and fixes real correctness gaps regardless of the rest. M2/M3 can land in either order; M4 last.

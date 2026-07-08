@@ -2,19 +2,23 @@ import XCTest
 @testable import Cedar
 
 /// The layered order and its contracts: L1 rules beat L2 map, each layer only
-/// fills nil, sources are stamped, and the review flag encodes trust (rule =
-/// trusted, map = suggestion, nothing = backlog). Pure — no repositories.
+/// fills nil, sources are stamped, and any categorization clears the unseen
+/// flag while a no-match preserves it (new imports stay unseen; rows the user
+/// marked seen stay seen). Pure — no repositories.
 final class CategorizationPipelineTests: XCTestCase {
 
     private let groceries = SystemCategories.all.first { $0.name == "Groceries" }!.id
     private let dining = SystemCategories.all.first { $0.name == "Dining Out" }!.id
     private var liveIds: Set<UUID> { Set(SystemCategories.all.map { $0.id }) }
 
+    /// Defaults model a fresh import: uncategorized and unseen.
     private func txn(merchant: String = "Merchant", amount: Decimal = -10,
                      categoryId: UUID? = nil, plaidCategory: String? = nil,
+                     needsReview: Bool = true,
                      categorySource: CategorySource? = nil) -> Transaction {
         Transaction(id: UUID(), createdAt: Date(), accountId: UUID(), amount: amount,
                     date: Date(), merchant: merchant, categoryId: categoryId,
+                    needsReview: needsReview,
                     plaidCategory: plaidCategory, categorySource: categorySource)
     }
 
@@ -38,17 +42,17 @@ final class CategorizationPipelineTests: XCTestCase {
         XCTAssertFalse(result.needsReview)
     }
 
-    func test_mapFillsWhenNoRuleMatches_asReviewableSuggestion() {
+    func test_mapFillsWhenNoRuleMatches_trustedAndCleared() {
         let input = txn(plaidCategory: "FOOD_AND_DRINK_GROCERIES")
 
         let (result, _) = CategorizationPipeline.run(input, rules: [], validCategoryIds: liveIds)
 
         XCTAssertEqual(result.categoryId, groceries)
         XCTAssertEqual(result.categorySource, .plaid)
-        XCTAssertTrue(result.needsReview)
+        XCTAssertFalse(result.needsReview)
     }
 
-    func test_nothingMatches_landsInReviewBacklog() {
+    func test_nothingMatches_freshImportStaysUnseen() {
         let input = txn(plaidCategory: nil)
 
         let (result, _) = CategorizationPipeline.run(input, rules: [], validCategoryIds: liveIds)
@@ -56,6 +60,17 @@ final class CategorizationPipelineTests: XCTestCase {
         XCTAssertNil(result.categoryId)
         XCTAssertNil(result.categorySource)
         XCTAssertTrue(result.needsReview)
+    }
+
+    func test_nothingMatches_seenRowStaysSeen() {
+        // A backfill pass (e.g. after creating an unrelated rule) must not
+        // flip a row the user already marked as seen back to unseen.
+        let input = txn(plaidCategory: nil, needsReview: false)
+
+        let (result, _) = CategorizationPipeline.run(input, rules: [], validCategoryIds: liveIds)
+
+        XCTAssertNil(result.categoryId)
+        XCTAssertFalse(result.needsReview)
     }
 
     // MARK: - Guards
@@ -84,8 +99,7 @@ final class CategorizationPipelineTests: XCTestCase {
     // MARK: - Pre-categorized rows
 
     func test_arrivedCategorized_passesThroughUntouched() {
-        var input = txn(categoryId: dining, categorySource: .manual)
-        input.needsReview = false
+        let input = txn(categoryId: dining, needsReview: false, categorySource: .manual)
 
         let (result, _) = CategorizationPipeline.run(input, rules: [], validCategoryIds: liveIds)
 

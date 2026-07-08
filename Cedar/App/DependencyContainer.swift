@@ -74,6 +74,7 @@ class DependencyContainer {
     lazy var getTransaction = GetTransactionUseCase(transactions: transactionRepo)
     lazy var getTransactions = GetTransactionsUseCase(transactions: transactionRepo)
     lazy var suggestCategories = SuggestCategoriesUseCase(transactions: transactionRepo, categories: categoryRepo, rules: ruleRepo, tags: tagRepo)
+    lazy var markSeen = MarkSeenUseCase(transactions: transactionRepo)
     lazy var createTransfer = CreateTransferUseCase(transactions: transactionRepo)
     lazy var markTransfer = MarkTransferUseCase(transactions: transactionRepo)
     lazy var unmarkTransfer = UnmarkTransferUseCase(transactions: transactionRepo)
