@@ -73,11 +73,12 @@ class DependencyContainer {
     lazy var deleteTransaction = DeleteTransactionUseCase(transactions: transactionRepo)
     lazy var getTransaction = GetTransactionUseCase(transactions: transactionRepo)
     lazy var getTransactions = GetTransactionsUseCase(transactions: transactionRepo)
-    lazy var suggestCategories = SuggestCategoriesUseCase(transactions: transactionRepo, categories: categoryRepo)
+    lazy var suggestCategories = SuggestCategoriesUseCase(transactions: transactionRepo, categories: categoryRepo, rules: ruleRepo, tags: tagRepo)
+    lazy var markSeen = MarkSeenUseCase(transactions: transactionRepo)
     lazy var createTransfer = CreateTransferUseCase(transactions: transactionRepo)
     lazy var markTransfer = MarkTransferUseCase(transactions: transactionRepo)
     lazy var unmarkTransfer = UnmarkTransferUseCase(transactions: transactionRepo)
-    lazy var importTransactions = ImportTransactionsUseCase(transactions: transactionRepo, rules: ruleRepo, tags: tagRepo)
+    lazy var importTransactions = ImportTransactionsUseCase(transactions: transactionRepo, rules: ruleRepo, tags: tagRepo, categories: categoryRepo)
     lazy var exportTransactions = ExportTransactionsUseCase(transactions: transactionRepo)
     lazy var findDuplicateImports = FindDuplicateImportsUseCase(transactions: transactionRepo, accounts: accountRepo)
     lazy var removeDuplicateImports = RemoveDuplicateImportsUseCase(transactions: transactionRepo)
@@ -86,7 +87,7 @@ class DependencyContainer {
 
     lazy var createCategory = CreateCategoryUseCase(categories: categoryRepo)
     lazy var updateCategory = UpdateCategoryUseCase(categories: categoryRepo)
-    lazy var deleteCategory = DeleteCategoryUseCase(categories: categoryRepo, transactions: transactionRepo)
+    lazy var deleteCategory = DeleteCategoryUseCase(categories: categoryRepo, transactions: transactionRepo, rules: ruleRepo)
     lazy var getCategories = GetCategoriesUseCase(categories: categoryRepo)
     lazy var restoreSystemCategories = RestoreSystemCategoriesUseCase(categories: categoryRepo)
 

@@ -208,6 +208,12 @@ final class CategoriesViewModel {
         NewCategoryViewModel(container: container, editing: category)
     }
 
+    /// The Rules sheet opened from the header — rules are categorization
+    /// taxonomy, so they live off this screen.
+    func makeRulesViewModel() -> RulesViewModel {
+        RulesViewModel(container: container)
+    }
+
     @MainActor
     func deleteCategory(_ id: UUID) {
         do {

@@ -13,6 +13,7 @@ struct CategoriesView: View {
     @State private var viewModel: CategoriesViewModel
     @State private var editingCategory: Category?
     @State private var pendingDelete: Category?
+    @State private var showRules = false
     var onAddCategory: (() -> Void)?
 
     init(viewModel: CategoriesViewModel, onAddCategory: (() -> Void)? = nil) {
@@ -34,6 +35,9 @@ struct CategoriesView: View {
         .onAppear { viewModel.load() }
         .sheet(item: $editingCategory, onDismiss: { viewModel.load() }) { category in
             NewCategoryView(viewModel: viewModel.makeEditViewModel(for: category))
+        }
+        .sheet(isPresented: $showRules, onDismiss: { viewModel.load() }) {
+            RulesView(viewModel: viewModel.makeRulesViewModel())
         }
         .alert(
             "Delete this category?",
@@ -77,6 +81,20 @@ private extension CategoriesView {
                 onNext: { viewModel.goNextMonth() },
                 onSelect: { viewModel.selectMonth($0) }
             )
+            Button {
+                showRules = true
+            } label: {
+                HStack(spacing: AppSpacing.xs) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .imageScale(.small)
+                        .fontWeight(.regular)
+                    Text("Rules")
+                }
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+            .buttonStyle(.plain)
+            .help("Auto-categorization rules — run on every new transaction.")
             if viewModel.missingSystemCount > 0 {
                 Button {
                     viewModel.restoreDefaults()

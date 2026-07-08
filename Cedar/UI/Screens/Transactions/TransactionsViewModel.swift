@@ -26,6 +26,41 @@ final class TransactionsViewModel {
     var isCategoryFilterActive: Bool { filterCategoryId != nil }
     var isTagFilterActive: Bool { filterTagId != nil }
 
+    // MARK: - Review queue (uncategorized transactions)
+
+    /// The queue holds only *uncategorized* rows — auto-categorization is
+    /// trusted, so categorized rows never queue. Two buckets: New (the user
+    /// hasn't looked yet; `needsReview` is the unseen flag) and Seen
+    /// (acknowledged, deliberately left uncategorized).
+    enum ReviewSegment: Hashable {
+        case unseen
+        case seen
+    }
+
+    var isReviewFilterActive = false
+    var reviewSegment: ReviewSegment = .unseen
+
+    /// Transfers are excluded from the queue end-to-end — a paired leg is
+    /// bookkeeping, not something to categorize.
+    private func isQueueRow(_ tx: Transaction) -> Bool {
+        tx.categoryId == nil && tx.transferPairId == nil
+    }
+
+    /// Whole-ledger counts (unaffected by date/category/tag filters). The chip
+    /// shows the total so the Seen bucket stays reachable after the New one is
+    /// cleared; the Dashboard nudge uses only `unseenCount`.
+    var uncategorizedCount: Int {
+        allTransactions.count(where: isQueueRow)
+    }
+
+    var unseenCount: Int {
+        allTransactions.count { isQueueRow($0) && $0.needsReview }
+    }
+
+    var seenCount: Int {
+        allTransactions.count { isQueueRow($0) && !$0.needsReview }
+    }
+
     // MARK: - Pagination
 
     private let pageSize = 20
@@ -76,8 +111,10 @@ final class TransactionsViewModel {
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAccountsUseCase: GetAccountsUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
+    private let updateTransactionUseCase: UpdateTransactionUseCase
     private let markTransferUseCase: MarkTransferUseCase
     private let unmarkTransferUseCase: UnmarkTransferUseCase
+    private let markSeenUseCase: MarkSeenUseCase
     private let container: DependencyContainer
 
     // MARK: - Init
@@ -88,8 +125,10 @@ final class TransactionsViewModel {
         self.getCategoriesUseCase = container.getCategories
         self.getAccountsUseCase = container.getAccounts
         self.deleteTransactionUseCase = container.deleteTransaction
+        self.updateTransactionUseCase = container.updateTransaction
         self.markTransferUseCase = container.markTransfer
         self.unmarkTransferUseCase = container.unmarkTransfer
+        self.markSeenUseCase = container.markSeen
     }
 
     // MARK: - Edit / Delete
@@ -98,10 +137,90 @@ final class TransactionsViewModel {
         NewTransactionViewModel(container: container, editing: transaction)
     }
 
+    /// "Always categorize like this…" — a rule editor pre-filled from a row
+    /// (merchant condition, current category as the action).
+    func makeRuleEditorViewModel(seed transaction: Transaction) -> RuleEditorViewModel {
+        RuleEditorViewModel(container: container, seedTransaction: transaction)
+    }
+
     @MainActor
     func deleteTransaction(_ id: UUID) {
         do {
             try deleteTransactionUseCase.execute(.init(id: id))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Review queue actions
+
+    /// All categories, alphabetical — the row-level "categorize as…" picker.
+    var sortedCategories: [Category] {
+        categoryMap.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    @MainActor
+    func toggleReviewFilter() {
+        isReviewFilterActive.toggle()
+        if isReviewFilterActive { normalizeReviewSegment() }
+        load()
+    }
+
+    /// Deep-link entry (Dashboard nudge): force the filter on and land on the
+    /// bucket that has something in it.
+    @MainActor
+    func activateReviewFilter() {
+        isReviewFilterActive = true
+        load()
+        normalizeReviewSegment()
+        load()
+    }
+
+    /// Default to New (the bucket that asks for attention); fall through to
+    /// Seen when nothing new is waiting.
+    private func normalizeReviewSegment() {
+        reviewSegment = (unseenCount == 0 && seenCount > 0) ? .seen : .unseen
+    }
+
+    @MainActor
+    func selectReviewSegment(_ segment: ReviewSegment) {
+        reviewSegment = segment
+        load()
+    }
+
+    /// Acknowledge without categorizing — moves the row to the Seen bucket.
+    @MainActor
+    func markSeen(_ id: UUID) {
+        do {
+            try markSeenUseCase.execute(.init(ids: [id]))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Bulk-acknowledge every new row matching the current filters (the whole
+    /// filtered set, not just the loaded page).
+    @MainActor
+    func markAllSeen() {
+        do {
+            let ids = transactions
+                .filter { isQueueRow($0) && $0.needsReview }
+                .map(\.id)
+            try markSeenUseCase.execute(.init(ids: ids))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// One-tap categorize from the queue (or any row): direct user intent, so
+    /// the update use case stamps `manual` and clears the review flag.
+    @MainActor
+    func assignCategory(_ categoryId: UUID, to id: UUID) {
+        do {
+            _ = try updateTransactionUseCase.execute(.init(id: id, categoryId: categoryId))
             load()
         } catch {
             errorMessage = error.localizedDescription
@@ -182,9 +301,16 @@ final class TransactionsViewModel {
         let filter = TransactionFilter(
             categoryId: filterCategoryId,
             tagId: filterTagId,
-            interval: filterInterval
+            interval: filterInterval,
+            needsReview: isReviewFilterActive ? (reviewSegment == .unseen) : nil,
+            isUncategorized: isReviewFilterActive ? true : nil
         )
         transactions = try getTransactionsUseCase.execute(filter: filter)
+        if isReviewFilterActive {
+            // The repo filter can't express "not a transfer"; the queue
+            // excludes paired legs end-to-end.
+            transactions.removeAll { $0.transferPairId != nil }
+        }
         loadedCount = pageSize
     }
 

@@ -8,6 +8,9 @@ import SwiftUI
 struct FilterPill: View {
     let label: String
     var isActive: Bool = false
+    /// Dropdown pills (date/category/tag) show a chevron; plain toggle pills
+    /// (e.g. the Needs Review filter) suppress it.
+    var showsChevron: Bool = true
     let action: () -> Void
 
     var body: some View {
@@ -21,12 +24,14 @@ struct FilterPill: View {
                         isActive ? Color.appOnSurface : Color.appOnSurfaceVariant
                     )
 
-                Image(systemName: "chevron.down")
-                    .imageScale(.small)
-                    .fontWeight(.thin)
-                    .foregroundStyle(
-                        isActive ? Color.appOnSurface : Color.appOnSurfaceVariant.opacity(0.7)
-                    )
+                if showsChevron {
+                    Image(systemName: "chevron.down")
+                        .imageScale(.small)
+                        .fontWeight(.thin)
+                        .foregroundStyle(
+                            isActive ? Color.appOnSurface : Color.appOnSurfaceVariant.opacity(0.7)
+                        )
+                }
             }
             .padding(.horizontal, AppSpacing.md)
             .padding(.vertical, AppSpacing.sm)

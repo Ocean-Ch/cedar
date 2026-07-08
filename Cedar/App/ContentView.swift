@@ -190,7 +190,13 @@ struct ContentView: View {
         case .dashboard:
             DashboardView(
                 viewModel: dashboardViewModel,
-                onNavigateToBudgets: { selection = .budgets }
+                onNavigateToBudgets: { selection = .budgets },
+                onNavigateToReview: {
+                    // Arm the filter before switching so the Transactions
+                    // screen appears already scoped to the review queue.
+                    transactionsViewModel.activateReviewFilter()
+                    selection = .transactions
+                }
             )
         case .accounts:
             AccountsView(

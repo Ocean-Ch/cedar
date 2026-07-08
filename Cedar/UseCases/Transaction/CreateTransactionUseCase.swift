@@ -46,7 +46,8 @@ struct CreateTransactionUseCase {
             isRecurring: input.isRecurring,
             recurrenceRule: input.recurrenceRule,
             transferPairId: nil,
-            isPending: false
+            isPending: false,
+            categorySource: input.categoryId != nil ? .manual : nil
         )
 
         try transactions.save(transaction)

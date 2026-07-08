@@ -1,6 +1,7 @@
 import Foundation
 
-/// Layer 1 of auto-categorization: a deterministic, offline map from Plaid's
+/// Layer 2 of auto-categorization (after user rules, L1 — see
+/// `CategorizationPipeline`): a deterministic, offline map from Plaid's
 /// `personal_finance_category.detailed` taxonomy onto Cedar's built-in system
 /// categories. Free, no model, no network — it only ever applies to Plaid
 /// transactions, since those are the only ones that carry a `plaidCategory`.

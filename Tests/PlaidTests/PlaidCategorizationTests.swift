@@ -68,8 +68,8 @@ final class PlaidCategorizationTests: XCTestCase {
             page([plaidTxn(id: "t1", detailed: "FOOD_AND_DRINK_GROCERIES")]), rules: [])
         let txn = try XCTUnwrap(allTxns().first)
         XCTAssertEqual(txn.categoryId, systemId("Groceries"))
-        // A suggestion is not a confirmation — the row still needs review.
-        XCTAssertTrue(txn.needsReview)
+        // Map output is trusted — the row doesn't queue for the user.
+        XCTAssertFalse(txn.needsReview)
     }
 
     func test_added_transferTxn_leftUncategorizedForReview() throws {

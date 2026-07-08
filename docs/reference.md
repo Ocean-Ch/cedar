@@ -82,6 +82,8 @@ The use case grid spans:
 | Helper | Responsibility |
 |---|---|
 | `RuleEngine` | Evaluates a `[Rule]` against a `Transaction` and returns the modified transaction |
+| `CategorizationPipeline` | Layered auto-categorization for incoming transactions (L1 user rules → L2 Plaid map); stamps `categorySource` and the review flag. See `docs/specs/categorization.md` |
+| `PlaidCategoryMapper` | Deterministic map from Plaid `personal_finance_category` onto the built-in system categories (L2) |
 | `CSVParser` | Parses raw CSV data into transaction inputs |
 | `CurrencyConverter` | Converts amounts between currencies given a rate (rate source TBD) |
 | `RecurrenceCalculator` | Given a recurrence rule + start date, generates next occurrence dates |

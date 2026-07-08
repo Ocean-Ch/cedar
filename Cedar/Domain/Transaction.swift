@@ -21,6 +21,9 @@ struct Transaction: Equatable, Identifiable {
     /// `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`). `nil` for manual transactions.
     /// Drives transfer-pair detection in `PlaidSyncEngine`.
     var plaidCategory: String?
+    /// Which layer set `categoryId` (see `CategorySource`). `nil` when
+    /// uncategorized. Auto sources are re-derivable; `manual` never is.
+    var categorySource: CategorySource?
 
     init(
         id: UUID,
@@ -39,7 +42,8 @@ struct Transaction: Equatable, Identifiable {
         plaidTransactionId: String? = nil,
         importSource: String? = nil,
         needsReview: Bool = false,
-        plaidCategory: String? = nil
+        plaidCategory: String? = nil,
+        categorySource: CategorySource? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -58,5 +62,6 @@ struct Transaction: Equatable, Identifiable {
         self.importSource = importSource
         self.needsReview = needsReview
         self.plaidCategory = plaidCategory
+        self.categorySource = categorySource
     }
 }
