@@ -39,15 +39,18 @@ curl -s http://127.0.0.1:8722/health
 Override the port with `CEDAR_DEBUG_API=9000` (values ≥1024 are treated as a port;
 `1`/`true` mean "on, default port 8722").
 
-## Endpoints (all read-only `GET`, JSON)
+## Read endpoints (`GET`, JSON)
 
 | Endpoint | Returns |
 |---|---|
 | `/health` | env, live DB file, route list |
 | `/screens/accounts` | accounts + **live** balances (opening + Σ posted transactions) |
 | `/screens/account-flows?range=1M\|3M\|1Y\|5Y\|all` | per-account windowed cash-flow decomposition behind each card's IN/OUT: `startBalance`, `inflow`, `outflow`, `transfersNet`, `netChange` (posted-only, each account's own currency). Identity: `liveBalance == startBalance + inflow − outflow + transfersNet`. Default `range=1M` matches the Accounts screen. |
-| `/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount`, `transferPairId`, `plaidCategory`. `transfers=true` → only paired transfers |
-| `/screens/plaid` | connections, `syncStatus`, `lastErrorMessage`, account links |
+| `/screens/transactions?review=true&uncategorized=true&accountId=<uuid>&pending=true&transfers=true&from=YYYY-MM-DD&to=YYYY-MM-DD&q=<merchant>&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount`, `transferPairId`, `plaidCategory`. `transfers=true` → only paired transfers; `q` → case-insensitive merchant substring |
+| `/screens/categories` | categories with `kind` (`expense`/`income`), parent, `isSystem` |
+| `/screens/rules` | categorization rules (condition, action, priority, active) |
+| `/screens/plaid` | connections, `syncStatus`, `lastErrorMessage`, account links — each link carries `bankReportedBalance` (Plaid, signed, snapshotted at every sync), `cedarLiveBalance`, and their `drift` (non-zero ⇒ missing/duplicated transactions) |
+| `/suggest/transfer-pairs` | pairing suggestions: `autoPairs` (what the next sync would link) + `reviewCandidates` (wires/P2P/cross-currency legs with evidence — shared bank reference codes, equal amounts) |
 | `/reports/networth` | net worth + line-item breakdown |
 | `/reports/networth-history` | daily net-worth series — the exact points the dashboard chart plots/hovers (`date` + display-currency `amount`). Final point equals `/reports/networth`'s `netWorth`. |
 | `/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense\|income` | category spend totals |
@@ -56,7 +59,34 @@ Override the port with `CEDAR_DEBUG_API=9000` (values ≥1024 are treated as a p
 
 Money is serialized as exact decimal **strings** (e.g. `"-12.34"`) — no float or
 sign ambiguity. Dates are ISO-8601. `transaction` is a SQL reserved word, so
-quote it: `/db/query?sql=SELECT * FROM "transaction" LIMIT 5`.
+quote it: `/db/query?sql=SELECT * FROM "transaction" LIMIT 5`. Percent-encode
+spaces as `%20` (the parser does not treat `+` as a space).
+
+## Action endpoints (`POST /actions/*`, JSON body)
+
+Every mutation goes through the same use case or engine entry point the UI
+uses — the debug surface adds no second write path to the ledger. On the
+production scheme these mutate **real data**.
+
+| Endpoint | Body | Does |
+|---|---|---|
+| `/actions/sync` | `{connectionId?}` | Plaid sync (one or all connections) + categorization backfill |
+| `/actions/reconcile-balances` | `{connectionId?}` | rewrite opening balances so live balances match the bank right now |
+| `/actions/mark-transfer` | `{firstId, secondId}` | pair two transactions as an internal transfer |
+| `/actions/unmark-transfer` | `{id}` | unpair (either leg's id) |
+| `/actions/set-category` | `{transactionId, categoryId \| categoryName}` | categorize (stamps `manual`, clears review) |
+| `/actions/mark-seen` | `{ids: [uuid]}` | acknowledge review rows without categorizing |
+| `/actions/create-rule` | `{merchantContains, categoryId \| categoryName, name?}` | create a merchant→category rule |
+| `/actions/run-categorization` | `{scope?: backlog\|reapply}` | run the pipeline over existing rows |
+
+## MCP server
+
+`mcp/server.mjs` wraps this API as MCP tools (`cedar_health`,
+`cedar_transactions`, `cedar_sync`, `cedar_mark_transfer`, `cedar_query`, …)
+for use from Claude Code or any MCP client. Registered project-wide in
+`.mcp.json`; one-time setup: `cd mcp && npm install`. The Cedar app must be
+running with `CEDAR_DEBUG_API` for the tools to work — `cedar_health` reports
+which environment (production vs sandbox/mock) is live.
 
 ## Example: verify a Plaid sandbox sync
 

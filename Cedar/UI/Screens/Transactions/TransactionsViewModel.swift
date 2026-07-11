@@ -17,10 +17,13 @@ final class TransactionsViewModel {
     var errorMessage: String? = nil
 
     // MARK: - Filter state
+    // Changing what the list *means* restarts pagination (see `resetPagination`);
+    // anything else that reloads — row actions like mark-seen or categorize —
+    // must keep the user's "Load More" depth, so `loadTransactions` never resets.
 
-    var filterInterval: DateInterval? = nil
-    var filterCategoryId: UUID? = nil
-    var filterTagId: UUID? = nil
+    var filterInterval: DateInterval? = nil { didSet { resetPagination() } }
+    var filterCategoryId: UUID? = nil { didSet { resetPagination() } }
+    var filterTagId: UUID? = nil { didSet { resetPagination() } }
 
     var isDateFilterActive: Bool { filterInterval != nil }
     var isCategoryFilterActive: Bool { filterCategoryId != nil }
@@ -37,8 +40,8 @@ final class TransactionsViewModel {
         case seen
     }
 
-    var isReviewFilterActive = false
-    var reviewSegment: ReviewSegment = .unseen
+    var isReviewFilterActive = false { didSet { resetPagination() } }
+    var reviewSegment: ReviewSegment = .unseen { didSet { resetPagination() } }
 
     /// Transfers are excluded from the queue end-to-end — a paired leg is
     /// bookkeeping, not something to categorize.
@@ -293,6 +296,10 @@ final class TransactionsViewModel {
         loadedCount += pageSize
     }
 
+    private func resetPagination() {
+        loadedCount = pageSize
+    }
+
     // MARK: - Private helpers
 
     @MainActor
@@ -311,7 +318,6 @@ final class TransactionsViewModel {
             // excludes paired legs end-to-end.
             transactions.removeAll { $0.transferPairId != nil }
         }
-        loadedCount = pageSize
     }
 
     @MainActor

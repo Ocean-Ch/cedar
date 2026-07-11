@@ -38,22 +38,28 @@ struct SuggestCategoriesUseCase {
     private let categories: CategoryRepositoryProtocol
     private let rules: RuleRepositoryProtocol
     private let tags: TagRepositoryProtocol
+    private let accounts: AccountRepositoryProtocol
 
     init(
         transactions: TransactionRepositoryProtocol,
         categories: CategoryRepositoryProtocol,
         rules: RuleRepositoryProtocol,
-        tags: TagRepositoryProtocol
+        tags: TagRepositoryProtocol,
+        accounts: AccountRepositoryProtocol
     ) {
         self.transactions = transactions
         self.categories = categories
         self.rules = rules
         self.tags = tags
+        self.accounts = accounts
     }
 
     @discardableResult
     func execute(scope: Scope = .backlog) throws -> Output {
-        let validCategoryIds = Set(try categories.fetchAll().map(\.id))
+        let categoriesById = Dictionary(uniqueKeysWithValues:
+            try categories.fetchAll().map { ($0.id, $0) })
+        let accountTypesById = Dictionary(uniqueKeysWithValues:
+            try accounts.fetchAll().map { ($0.id, $0.type) })
         let activeRules = try rules.fetchActive()
 
         var candidates = try transactions.fetchAll(
@@ -76,7 +82,8 @@ struct SuggestCategoriesUseCase {
                 seed.categorySource = nil
             }
             let (result, tagIdsToAdd) = CategorizationPipeline.run(
-                seed, rules: activeRules, validCategoryIds: validCategoryIds)
+                seed, rules: activeRules,
+                categoriesById: categoriesById, accountTypesById: accountTypesById)
 
             if result != original {
                 try transactions.save(result)

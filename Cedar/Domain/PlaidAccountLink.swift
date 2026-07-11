@@ -12,4 +12,10 @@ struct PlaidAccountLink: Equatable, Identifiable {
     var plaidAccountName: String
     var plaidAccountType: String
     var plaidAccountSubtype: String
+    /// Bank-reported balance at the most recent sync, already signed into
+    /// Cedar's ledger convention (negative = debt). Compared against the
+    /// computed live balance it exposes drift — transactions the bank knows
+    /// about that Cedar never received. `nil` until the first snapshot.
+    var lastKnownBalance: Decimal? = nil
+    var lastBalanceSyncAt: Date? = nil
 }

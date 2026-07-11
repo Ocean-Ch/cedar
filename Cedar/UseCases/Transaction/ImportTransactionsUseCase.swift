@@ -42,7 +42,8 @@ struct ImportTransactionsUseCase {
     func execute(_ input: Input) throws -> Output {
         let parsedRows = CSVParser.parse(input.csvData)
         let activeRules = try rules.fetchActive()
-        let validCategoryIds = Set(try categories.fetchAll().map(\.id))
+        let categoriesById = Dictionary(uniqueKeysWithValues:
+            try categories.fetchAll().map { ($0.id, $0) })
 
         var imported = 0
         var skipped = 0
@@ -71,8 +72,11 @@ struct ImportTransactionsUseCase {
                     transferPairId: nil,
                     isPending: false
                 )
+                // CSV rows carry no plaidCategory, so the L2 map (and its
+                // account-type sign guard) never fires — no account map needed.
                 let (modified, addedTagIds) = CategorizationPipeline.run(
-                    transaction, rules: activeRules, validCategoryIds: validCategoryIds)
+                    transaction, rules: activeRules,
+                    categoriesById: categoriesById, accountTypesById: [:])
                 transaction = modified
                 toSave.append(transaction)
                 if !addedTagIds.isEmpty {

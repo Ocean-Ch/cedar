@@ -130,6 +130,11 @@ final class PlaidSyncEngine {
             // (e.g. a credit-card payment) so they drop out of spending reports.
             reconcileTransferPairs()
             pairTransfers()
+            // Best-effort: stamp each link with the bank's reported balance so
+            // drift (transactions Plaid never delivered) is detectable. A
+            // failure here must not fail the sync — the ledger is already
+            // consistent, only the drift snapshot goes stale.
+            _ = try? await snapshotBalances(connection: working)
             working.lastSyncedAt = Date()
             working.syncStatus = .idle
             working.lastErrorMessage = nil
@@ -159,10 +164,15 @@ final class PlaidSyncEngine {
     ) throws -> PageReport {
         var report = PageReport()
 
-        // Live category ids, fetched once per page. Both pipeline layers guard
-        // against this set, so a category the user has deleted degrades to "no
-        // suggestion" rather than a dangling categoryId. See CategorizationPipeline.
-        let existingCategoryIds = Set(((try? categories.fetchAll()) ?? []).map(\.id))
+        // Live categories and account types, fetched once per page. Both
+        // pipeline layers guard against the category set, so a category the
+        // user has deleted degrades to "no suggestion" rather than a dangling
+        // categoryId; account types feed the L2 sign guard. See
+        // CategorizationPipeline.
+        let categoriesById = Dictionary(uniqueKeysWithValues:
+            (((try? categories.fetchAll()) ?? [])).map { ($0.id, $0) })
+        let accountTypesById = Dictionary(uniqueKeysWithValues:
+            (((try? accounts.fetchAll()) ?? [])).map { ($0.id, $0.type) })
 
         // ---- added ----
         for plaidTxn in page.added {
@@ -205,7 +215,8 @@ final class PlaidSyncEngine {
                 cedarAccountId: link.cedarAccountId
             )
             let (toSave, tagIds) = CategorizationPipeline.run(
-                txn, rules: activeRules, validCategoryIds: existingCategoryIds)
+                txn, rules: activeRules,
+                categoriesById: categoriesById, accountTypesById: accountTypesById)
             try transactions.save(toSave)
             if !tagIds.isEmpty {
                 try tags.setTags(tagIds, for: toSave.id)
@@ -230,7 +241,8 @@ final class PlaidSyncEngine {
                     cedarAccountId: link.cedarAccountId
                 )
                 let (toSave, tagIds) = CategorizationPipeline.run(
-                    txn, rules: activeRules, validCategoryIds: existingCategoryIds)
+                    txn, rules: activeRules,
+                    categoriesById: categoriesById, accountTypesById: accountTypesById)
                 try transactions.save(toSave)
                 if !tagIds.isEmpty {
                     try tags.setTags(tagIds, for: toSave.id)
@@ -263,6 +275,101 @@ final class PlaidSyncEngine {
         }
 
         return report
+    }
+
+    // MARK: - Balances
+
+    /// Fetches `/accounts/get` for the connection and stamps every mapped
+    /// link with the bank-reported current balance, signed into Cedar's
+    /// ledger convention (Plaid reports a debt's balance as a positive
+    /// "amount owed"; Cedar carries debts negative). Returns the signed
+    /// balance per Cedar account id so callers can reconcile against it.
+    @discardableResult
+    func snapshotBalances(connection: PlaidConnection) async throws -> [UUID: Decimal] {
+        guard let accessToken = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
+            return [:]
+        }
+        let response = try await api.getAccounts(accessToken: accessToken)
+        let connectionLinks = (try? links.fetch(connectionId: connection.id)) ?? []
+        let now = Date()
+        var signedByCedarId: [UUID: Decimal] = [:]
+        for plaidAccount in response.accounts {
+            guard var link = connectionLinks.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
+                  let rawBalance = plaidAccount.balances.current,
+                  let account = try? accounts.fetch(id: link.cedarAccountId)
+            else { continue }
+            let magnitude = Self.decimal(from: rawBalance)
+            let signed = account.type == .credit ? -magnitude : magnitude
+            link.lastKnownBalance = signed
+            link.lastBalanceSyncAt = now
+            try? links.save(link)
+            signedByCedarId[link.cedarAccountId] = signed
+        }
+        return signedByCedarId
+    }
+
+    /// Fetches the connection's current Plaid balances and rewrites each
+    /// linked account's `openingBalance` so its live balance equals what the
+    /// bank reports right now. Useful for (a) accounts created before the
+    /// signed-seed fix landed and (b) drift correction when Plaid
+    /// retroactively adjusts older transactions. Returns an error message on
+    /// failure (for the connection row), nil on success.
+    ///
+    /// Note: this rewrites openingBalance for "link to existing" mappings
+    /// too — the caller owns that consent (the Settings Reconcile button is
+    /// an explicit user action).
+    func reconcileBalances(connection: PlaidConnection) async -> String? {
+        guard keychain.getAccessToken(keychainTag: connection.keychainTag) != nil else {
+            return "Missing access token in Keychain"
+        }
+        do {
+            let signedTargets = try await snapshotBalances(connection: connection)
+            guard !signedTargets.isEmpty else {
+                return "Plaid returned no balances for this connection's accounts"
+            }
+            for (accountId, target) in signedTargets {
+                reconcileAccountBalance(accountId: accountId, signedTarget: target)
+            }
+            return nil
+        } catch let apiErr as PlaidAPIError {
+            return apiErr.errorDescription ?? "Plaid error"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Adjusts one account's `openingBalance` so that
+    /// `openingBalance + sum(plaid-imported posted transactions) == signedTarget`.
+    ///
+    /// `signedTarget` is the *signed* live balance in Cedar's ledger —
+    /// negative for debts. Callers own the sign: the mapping seed is already
+    /// signed, and `snapshotBalances` signs the raw Plaid balance. Re-signing
+    /// here would double-flip debts back to positive.
+    ///
+    /// Only Plaid-imported transactions are summed — manual entries are the
+    /// user's own input and must not be eaten by reconciliation. Pending rows
+    /// are excluded too (see `Sequence.posted`): `signedTarget` is the bank's
+    /// posted balance, so the sum must be posted-only or the opening balance
+    /// would absorb the pending amount and read high once the charge posts.
+    func reconcileAccountBalance(accountId: UUID, signedTarget: Decimal) {
+        do {
+            guard var account = try accounts.fetch(id: accountId) else { return }
+            let all = try transactions.fetchAll(
+                filter: TransactionFilter(accountId: accountId)
+            )
+            let plaidSum = all
+                .posted
+                .filter { $0.importSource == "plaid" }
+                .reduce(Decimal.zero) { $0 + $1.amount }
+            account.openingBalance = signedTarget - plaidSum
+            try accounts.save(account)
+        } catch {
+            // Best-effort: if the adjustment fails the user can fix the
+            // opening balance manually from the Edit Account form.
+            #if DEBUG
+            print("[PlaidSync] reconcile failed for \(accountId): \(error)")
+            #endif
+        }
     }
 
     // MARK: - Transfer pairing
@@ -321,7 +428,11 @@ final class PlaidSyncEngine {
             }
         guard !candidates.isEmpty else { return }
 
-        for (out, inflow) in Self.matchTransferPairs(candidates, windowDays: Self.transferMatchWindowDays) {
+        for (out, inflow) in Self.matchTransferPairs(
+            candidates,
+            windowDays: Self.transferMatchWindowDays,
+            currencyByAccount: currencyByAccount()
+        ) {
             let pairId = UUID()
             var outLeg = out
             var inLeg = inflow
@@ -366,10 +477,17 @@ final class PlaidSyncEngine {
     /// untouched, so a deliberate manual `MarkTransferUseCase` pairing is never
     /// second-guessed. Idempotent — a healthy pair is inspected and left as-is.
     /// Internal (not private) so the reconciliation path can be unit-tested.
+    ///
+    /// One extra rule for the auto-matcher's signature (two legs, all-Plaid,
+    /// equal magnitude): if the legs sit in accounts of *different currencies*,
+    /// unlink. A real transfer never moves the same number across two
+    /// currencies, so such a pair can only be a false match from before the
+    /// matcher gained its same-currency guard.
     func reconcileTransferPairs() {
         let paired = ((try? transactions.fetchAll(filter: TransactionFilter())) ?? [])
             .filter { $0.transferPairId != nil }
         let byPair = Dictionary(grouping: paired, by: { $0.transferPairId! })
+        let currencies = currencyByAccount()
 
         for (_, legs) in byPair {
             let unlink: Bool
@@ -378,7 +496,8 @@ final class PlaidSyncEngine {
             } else if legs.count == 2,
                       legs.allSatisfy({ $0.importSource == "plaid" }),
                       abs(legs[0].amount) == abs(legs[1].amount) {
-                unlink = !legs.allSatisfy { Self.isAutoPairable($0.plaidCategory) }
+                let crossCurrency = Set(legs.compactMap { currencies[$0.accountId] }).count > 1
+                unlink = crossCurrency || !legs.allSatisfy { Self.isAutoPairable($0.plaidCategory) }
             } else {
                 unlink = false  // manual / cross-currency / multi-leg — leave alone
             }
@@ -400,14 +519,22 @@ final class PlaidSyncEngine {
     /// Pure two-sided matcher: given a set of transfer-class candidates,
     /// returns `(outflow, inflow)` pairs that should share a `transferPairId`.
     /// A pair requires equal magnitude, opposite sign, different Cedar
-    /// accounts, and posting dates within `windowDays`. Each outflow takes the
-    /// *nearest-dated* still-unused inflow, so within a cluster of equal-amount
-    /// legs (e.g. several round-number transfers in one week) each outflow pairs
-    /// with the closest counter-leg rather than the earliest. No IO — exposed
-    /// for tests.
+    /// accounts, the *same account currency* (500 CAD out is never 500 USD in),
+    /// and posting dates within `windowDays`.
+    ///
+    /// Among eligible counter-legs, an outflow prefers one sharing a bank
+    /// reference token (see `referenceTokens`) — TD stamps the same code (e.g.
+    /// "LU100") on both legs, which disambiguates same-day equal-amount
+    /// clusters that dates alone cannot — then falls back to the
+    /// *nearest-dated* still-unused inflow. No IO — exposed for tests.
+    ///
+    /// `currencyByAccount` maps each account to its currency; an account
+    /// missing from the map is treated as compatible (production always passes
+    /// a complete map, so this only relaxes synthetic test fixtures).
     static func matchTransferPairs(
         _ candidates: [Transaction],
-        windowDays: Int
+        windowDays: Int,
+        currencyByAccount: [UUID: String] = [:]
     ) -> [(Transaction, Transaction)] {
         // Bucket by absolute amount so matching is near-linear: only legs of
         // equal magnitude can pair. Plaid amounts are 2dp and opposite legs
@@ -417,6 +544,11 @@ final class PlaidSyncEngine {
             byMagnitude[abs(txn.amount), default: []].append(txn)
         }
 
+        func sameCurrency(_ a: UUID, _ b: UUID) -> Bool {
+            guard let ca = currencyByAccount[a], let cb = currencyByAccount[b] else { return true }
+            return ca == cb
+        }
+
         let window = TimeInterval(windowDays * 24 * 60 * 60)
         var pairs: [(Transaction, Transaction)] = []
         for (_, group) in byMagnitude {
@@ -424,19 +556,50 @@ final class PlaidSyncEngine {
             let inflows = group.filter { $0.amount > 0 }.sorted { $0.date < $1.date }
             var usedInflows = Set<UUID>()
             for out in outflows {
+                let outTokens = referenceTokens(in: out.merchant)
                 let eligible = inflows.filter { inflow in
                     !usedInflows.contains(inflow.id)
                         && inflow.accountId != out.accountId
+                        && sameCurrency(inflow.accountId, out.accountId)
                         && abs(inflow.date.timeIntervalSince(out.date)) <= window
                 }
-                guard let match = eligible.min(by: {
-                    abs($0.date.timeIntervalSince(out.date)) < abs($1.date.timeIntervalSince(out.date))
-                }) else { continue }
+                let match = eligible.min { lhs, rhs in
+                    let lhsRank = (outTokens.isDisjoint(with: referenceTokens(in: lhs.merchant)) ? 1 : 0,
+                                   abs(lhs.date.timeIntervalSince(out.date)))
+                    let rhsRank = (outTokens.isDisjoint(with: referenceTokens(in: rhs.merchant)) ? 1 : 0,
+                                   abs(rhs.date.timeIntervalSince(out.date)))
+                    return lhsRank < rhsRank
+                }
+                guard let match else { continue }
                 usedInflows.insert(match.id)
                 pairs.append((out, match))
             }
         }
         return pairs
+    }
+
+    /// Bank reference tokens in a merchant string — the codes institutions
+    /// stamp on *both* legs of an internal transfer (TD: "LU100 TFR-TO …" /
+    /// "LU100 TFR-FR …"; Chase: a shared "transaction#: 297…"). A token is any
+    /// alphanumeric run containing a digit: mixed runs of 4+ characters, or
+    /// digit-only runs of 5+ (so years and last-4 account fragments don't
+    /// create false affinity). Exposed for tests.
+    static func referenceTokens(in merchant: String) -> Set<String> {
+        let runs = merchant.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        return Set(runs.compactMap { run in
+            let hasDigit = run.contains(where: \.isNumber)
+            let hasLetter = run.contains(where: \.isLetter)
+            guard hasDigit else { return nil }
+            let minLength = hasLetter ? 4 : 5
+            return run.count >= minLength ? String(run) : nil
+        })
+    }
+
+    /// Account-id → currency for the matcher's same-currency guard and the
+    /// reconcile pass's cross-currency check.
+    private func currencyByAccount() -> [UUID: String] {
+        Dictionary(uniqueKeysWithValues:
+            ((try? accounts.fetchAll()) ?? []).map { ($0.id, $0.currency) })
     }
 
     // MARK: - Mapping helpers

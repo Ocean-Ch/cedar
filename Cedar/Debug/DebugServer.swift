@@ -4,18 +4,22 @@ import Darwin
 
 /// DEBUG-only, loopback-only HTTP server that serializes the data behind
 /// Cedar's screens to JSON, so an automated agent can verify screen state
-/// without screenshots or manual data entry. Never compiled into Release.
+/// without screenshots or manual data entry — and, via `POST /actions/*`,
+/// drive the same use cases the UI does (sync, reconcile, transfer pairing,
+/// categorization). Never compiled into Release.
 ///
 /// Enabled only when `CEDAR_DEBUG_API` is present in the environment (the
 /// Cedar-Sandbox scheme sets it), so a normal run never opens a port. The
-/// value, if it parses as a port number, overrides `defaultPort`. Every
-/// endpoint is read-only.
+/// value, if it parses as a port number, overrides `defaultPort`. All `GET`
+/// endpoints are read-only; every mutation goes through an existing use case
+/// or the sync engine, so an agent can never bypass domain invariants.
 ///
 /// Concurrency: a background `Thread` runs the blocking accept loop. All
 /// reads through the `DependencyContainer` hop to the main actor via
 /// `DispatchQueue.main.sync` + `MainActor.assumeIsolated`, matching the rest
-/// of the app's single-threaded data access. Only the resulting JSON string
-/// (Sendable) crosses back to the socket thread.
+/// of the app's single-threaded data access. Async actions (sync/reconcile
+/// await Plaid) run as a main-actor `Task` while the socket thread parks on a
+/// semaphore. Only the resulting JSON string (Sendable) crosses back.
 final class DebugServer: @unchecked Sendable {
 
     static let defaultPort: UInt16 = 8722
@@ -90,27 +94,53 @@ final class DebugServer: @unchecked Sendable {
 
     private func handleClient(_ fd: Int32) {
         defer { close(fd) }
-        guard let requestLine = Self.readRequestLine(fd) else { return }
-        let parts = requestLine.split(separator: " ")
-        let method = parts.first.map(String.init) ?? ""
-        let target = parts.count > 1 ? String(parts[1]) : "/"
-        guard method == "GET" else {
-            Self.write(fd, Self.httpResponse(status: 405, json: #"{"error":"only GET is supported"}"#))
-            return
-        }
-        let (path, queryString) = Self.splitTarget(target)
+        guard let request = Self.readRequest(fd) else { return }
+        let (path, queryString) = Self.splitTarget(request.target)
         let query = Self.parseQuery(queryString)
-        let (status, json) = computeResponse(path: path, query: query)
+        let (status, json) = computeResponse(
+            method: request.method, path: path, query: query, body: request.body)
         Self.write(fd, Self.httpResponse(status: status, json: json))
     }
 
     /// Bridges from the socket thread to the main actor for container access.
-    private func computeResponse(path: String, query: [String: String]) -> (Int, String) {
-        DispatchQueue.main.sync {
+    /// `GET` reads run synchronously under `DispatchQueue.main.sync`; `POST`
+    /// actions may await Plaid, so they run as a main-actor `Task` while this
+    /// socket thread parks on a semaphore (generous timeout — a first sync
+    /// pages through months of history).
+    private func computeResponse(
+        method: String, path: String, query: [String: String], body: Data
+    ) -> (Int, String) {
+        if path.hasPrefix("/actions/") {
+            guard method == "POST" else {
+                return (405, Self.errorJSON("actions require POST"))
+            }
+            let box = ResultBox()
+            Task { @MainActor [weak self] in
+                box.value = await self?.routeAction(path: path, body: body)
+                    ?? (500, Self.errorJSON("server is gone"))
+                box.semaphore.signal()
+            }
+            guard box.semaphore.wait(timeout: .now() + 300) == .success else {
+                return (504, Self.errorJSON("action timed out after 300s"))
+            }
+            return box.value ?? (500, Self.errorJSON("internal error"))
+        }
+        guard method == "GET" else {
+            return (405, Self.errorJSON("only GET (reads) and POST /actions/* are supported"))
+        }
+        return DispatchQueue.main.sync {
             MainActor.assumeIsolated {
                 self.route(path: path, query: query)
             }
         }
+    }
+
+    /// Carries an async action's response from the main-actor task back to
+    /// the parked socket thread. The semaphore orders the write before the
+    /// read, so the unchecked access is race-free.
+    private final class ResultBox: @unchecked Sendable {
+        var value: (Int, String)?
+        let semaphore = DispatchSemaphore(value: 0)
     }
 
     // MARK: - Routing (main actor)
@@ -127,8 +157,14 @@ final class DebugServer: @unchecked Sendable {
                 return (200, try Self.encodeJSON(accountFlowsDTO(query: query)))
             case "/screens/transactions":
                 return (200, try Self.encodeJSON(transactionsDTO(query: query)))
+            case "/screens/categories":
+                return (200, try Self.encodeJSON(categoriesDTO()))
+            case "/screens/rules":
+                return (200, try Self.encodeJSON(rulesDTO()))
             case "/screens/plaid":
                 return (200, try Self.encodeJSON(plaidDTO()))
+            case "/suggest/transfer-pairs":
+                return (200, try Self.encodeJSON(transferSuggestionsDTO()))
             case "/reports/networth":
                 return (200, try Self.encodeJSON(netWorthDTO()))
             case "/reports/networth-history":
@@ -158,14 +194,176 @@ final class DebugServer: @unchecked Sendable {
         "/health",
         "/screens/accounts",
         "/screens/account-flows?range=1M|3M|1Y|5Y|all",
-        "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&limit=200",
+        "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&uncategorized=true&from=YYYY-MM-DD&to=YYYY-MM-DD&q=<merchant>&limit=200",
+        "/screens/categories",
+        "/screens/rules",
         "/screens/plaid",
+        "/suggest/transfer-pairs",
         "/reports/networth",
         "/reports/networth-history",
         "/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense|income",
         "/db/tables",
         "/db/query?sql=SELECT%20...",
+        "POST /actions/sync {connectionId?}",
+        "POST /actions/reconcile-balances {connectionId?}",
+        "POST /actions/mark-transfer {firstId, secondId}",
+        "POST /actions/unmark-transfer {id}",
+        "POST /actions/set-category {transactionId, categoryId | categoryName}",
+        "POST /actions/mark-seen {ids: [uuid]}",
+        "POST /actions/create-rule {merchantContains, categoryId | categoryName, name?}",
+        "POST /actions/run-categorization {scope?: backlog|reapply}",
     ]
+
+    // MARK: - Actions (main actor)
+
+    /// Dispatches `POST /actions/*`. Every mutation goes through the same use
+    /// case or engine entry point the UI uses — the debug surface adds no
+    /// second write path to the ledger.
+    @MainActor
+    private func routeAction(path: String, body: Data) async -> (Int, String) {
+        let params = Self.jsonBody(body)
+        do {
+            switch path {
+            case "/actions/sync":
+                return (200, try Self.encodeJSON(await syncAction(params)))
+            case "/actions/reconcile-balances":
+                return (200, try Self.encodeJSON(await reconcileAction(params)))
+            case "/actions/mark-transfer":
+                guard let first = Self.uuid(params, "firstId"),
+                      let second = Self.uuid(params, "secondId") else {
+                    return (400, Self.errorJSON("firstId and secondId (uuids) are required"))
+                }
+                try container.markTransfer.execute(.init(firstId: first, secondId: second))
+                let pairId = try container.transactionRepo.fetch(id: first)?.transferPairId
+                return (200, try Self.encodeJSON([
+                    "ok": "true", "transferPairId": pairId?.uuidString ?? ""]))
+            case "/actions/unmark-transfer":
+                guard let id = Self.uuid(params, "id") else {
+                    return (400, Self.errorJSON("id (uuid) is required"))
+                }
+                try container.unmarkTransfer.execute(.init(id: id))
+                return (200, try Self.encodeJSON(["ok": "true"]))
+            case "/actions/set-category":
+                guard let transactionId = Self.uuid(params, "transactionId") else {
+                    return (400, Self.errorJSON("transactionId (uuid) is required"))
+                }
+                guard let categoryId = try resolveCategory(params) else {
+                    return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+                }
+                _ = try container.updateTransaction.execute(
+                    .init(id: transactionId, categoryId: categoryId))
+                return (200, try Self.encodeJSON(["ok": "true", "categoryId": categoryId.uuidString]))
+            case "/actions/mark-seen":
+                let ids = ((params["ids"] as? [Any]) ?? [])
+                    .compactMap { ($0 as? String).flatMap(UUID.init(uuidString:)) }
+                guard !ids.isEmpty else {
+                    return (400, Self.errorJSON("ids (array of uuids) is required"))
+                }
+                let output = try container.markSeen.execute(.init(ids: ids))
+                return (200, try Self.encodeJSON(["requested": ids.count, "marked": output.marked]))
+            case "/actions/create-rule":
+                guard let merchant = params["merchantContains"] as? String, !merchant.isEmpty else {
+                    return (400, Self.errorJSON("merchantContains (string) is required"))
+                }
+                guard let categoryId = try resolveCategory(params) else {
+                    return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+                }
+                let categoryName = try container.categoryRepo.fetchAll()
+                    .first { $0.id == categoryId }?.name ?? "category"
+                let name = (params["name"] as? String) ?? "\(merchant) → \(categoryName)"
+                let rule = try container.createRule.execute(.init(
+                    name: name,
+                    condition: .merchantContains(merchant),
+                    action: .setCategory(categoryId),
+                    priority: nil))
+                return (200, try Self.encodeJSON(["ok": "true", "ruleId": rule.id.uuidString]))
+            case "/actions/run-categorization":
+                let scope: SuggestCategoriesUseCase.Scope =
+                    (params["scope"] as? String) == "reapply" ? .reapplyToAutoCategorized : .backlog
+                let output = try container.suggestCategories.execute(scope: scope)
+                return (200, try Self.encodeJSON([
+                    "scanned": output.scanned,
+                    "categorized": output.categorized,
+                    "recategorized": output.recategorized]))
+            default:
+                return (404, try Self.encodeJSON(NotFoundDTO(error: "unknown action", routes: Self.routeList)))
+            }
+        } catch let appError as AppError {
+            return (400, Self.errorJSON((appError as NSError).localizedDescription))
+        } catch {
+            return (500, Self.errorJSON((error as NSError).localizedDescription))
+        }
+    }
+
+    /// Resolves a category from `categoryId` or, failing that, a
+    /// case-insensitive `categoryName` — agents usually think in names.
+    @MainActor
+    private func resolveCategory(_ params: [String: Any]) throws -> UUID? {
+        if let id = Self.uuid(params, "categoryId") { return id }
+        guard let name = (params["categoryName"] as? String)?
+            .trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
+        return try container.categoryRepo.fetchAll()
+            .first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }?.id
+    }
+
+    /// Connections named by `connectionId`, or all of them when absent.
+    @MainActor
+    private func targetConnections(_ params: [String: Any]) throws -> [PlaidConnection] {
+        let all = try container.getPlaidConnections.execute()
+        guard let id = Self.uuid(params, "connectionId") else { return all }
+        return all.filter { $0.id == id }
+    }
+
+    @MainActor
+    private func syncAction(_ params: [String: Any]) async throws -> SyncActionResponseDTO {
+        let targets = try targetConnections(params)
+        guard !targets.isEmpty else {
+            throw AppError.validationFailed("No matching Plaid connection")
+        }
+        var reports: [SyncActionReportDTO] = []
+        for connection in targets {
+            let report = await container.plaidSyncEngine.sync(connection: connection)
+            reports.append(SyncActionReportDTO(
+                connectionId: connection.id.uuidString,
+                institutionName: connection.institutionName,
+                added: report.added, modified: report.modified,
+                removed: report.removed, skipped: report.skipped,
+                error: report.error))
+        }
+        // Mirror the app's post-sync backfill so freshly imported rows get
+        // categorized the same way a UI-triggered sync would.
+        let backfill = try? container.suggestCategories.execute()
+        return SyncActionResponseDTO(
+            reports: reports,
+            backfillCategorized: backfill?.categorized ?? 0)
+    }
+
+    @MainActor
+    private func reconcileAction(_ params: [String: Any]) async throws -> ReconcileActionResponseDTO {
+        let targets = try targetConnections(params)
+        guard !targets.isEmpty else {
+            throw AppError.validationFailed("No matching Plaid connection")
+        }
+        var results: [ReconcileActionResultDTO] = []
+        for connection in targets {
+            let error = await container.plaidSyncEngine.reconcileBalances(connection: connection)
+            results.append(ReconcileActionResultDTO(
+                connectionId: connection.id.uuidString,
+                institutionName: connection.institutionName,
+                ok: error == nil,
+                error: error))
+        }
+        return ReconcileActionResponseDTO(results: results)
+    }
+
+    private static func jsonBody(_ data: Data) -> [String: Any] {
+        guard !data.isEmpty else { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    private static func uuid(_ params: [String: Any], _ key: String) -> UUID? {
+        (params[key] as? String).flatMap(UUID.init(uuidString:))
+    }
 
     // MARK: - Screen builders (main actor)
 
@@ -255,11 +453,22 @@ final class DebugServer: @unchecked Sendable {
         var filter = TransactionFilter()
         if Self.isTrue(query["review"]) { filter.needsReview = true }
         if Self.isTrue(query["pending"]) { filter.isPending = true }
+        if Self.isTrue(query["uncategorized"]) { filter.isUncategorized = true }
         if let acc = query["accountId"], let uuid = UUID(uuidString: acc) { filter.accountId = uuid }
+        if let from = query["from"].flatMap(Self.parseDate) {
+            // The repo's interval filter is inclusive on both ends and
+            // transaction dates sit at midnight UTC, so a bare `to` date
+            // includes that day's rows.
+            let to = query["to"].flatMap(Self.parseDate) ?? Date()
+            filter.interval = DateInterval(start: min(from, to), end: max(from, to))
+        }
         let limit = Int(query["limit"] ?? "") ?? 200
 
         var matched = try container.getTransactions.execute(filter: filter)
         if Self.isTrue(query["transfers"]) { matched = matched.filter { $0.transferPairId != nil } }
+        if let q = query["q"], !q.isEmpty {
+            matched = matched.filter { $0.merchant.localizedCaseInsensitiveContains(q) }
+        }
         let accountsById = Dictionary(uniqueKeysWithValues:
             try container.getAccounts.execute().map { ($0.id, $0.name) })
         let categoriesById = Dictionary(uniqueKeysWithValues:
@@ -282,17 +491,136 @@ final class DebugServer: @unchecked Sendable {
     }
 
     @MainActor
+    private func categoriesDTO() throws -> CategoriesResponseDTO {
+        let categories = try container.categoryRepo.fetchAll()
+        let namesById = Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.name) })
+        let dtos = categories
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { c in
+                CategoryDTO(
+                    id: c.id.uuidString, name: c.name, kind: c.kind.rawValue,
+                    parentCategoryName: c.parentCategoryId.flatMap { namesById[$0] },
+                    isSystem: c.isSystem)
+            }
+        return CategoriesResponseDTO(count: dtos.count, categories: dtos)
+    }
+
+    @MainActor
+    private func rulesDTO() throws -> RulesResponseDTO {
+        let rules = try container.getRules.execute(.init(activeOnly: false))
+        let categoriesById = Dictionary(uniqueKeysWithValues:
+            try container.categoryRepo.fetchAll().map { ($0.id, $0.name) })
+        let dtos = rules.map { r -> RuleDTO in
+            let action: String
+            switch r.action {
+            case .setCategory(let id): action = "setCategory(\(categoriesById[id] ?? id.uuidString))"
+            case .addTag(let id): action = "addTag(\(id.uuidString))"
+            case .setMerchantName(let name): action = "setMerchantName(\(name))"
+            }
+            return RuleDTO(
+                id: r.id.uuidString, name: r.name, condition: Self.describe(r.condition),
+                action: action, priority: r.priority, isActive: r.isActive)
+        }
+        return RulesResponseDTO(count: dtos.count, rules: dtos)
+    }
+
+    private static func describe(_ condition: RuleCondition) -> String {
+        switch condition {
+        case .merchantContains(let s): return "merchantContains(\(s))"
+        case .noteContains(let s): return "noteContains(\(s))"
+        case .amountGreaterThan(let d): return "amountGreaterThan(\(d))"
+        case .amountLessThan(let d): return "amountLessThan(\(d))"
+        case .accountIs(let id): return "accountIs(\(id.uuidString))"
+        case .isExpense: return "isExpense"
+        case .isIncome: return "isIncome"
+        case .allOf(let subs): return "allOf(\(subs.map(describe).joined(separator: ", ")))"
+        }
+    }
+
+    /// Read-only pairing suggestions, two tiers: `autoPairs` is exactly what
+    /// the next sync's matcher would link on its own; `reviewCandidates` are
+    /// plausible manual pairs the matcher must not touch — wires/P2P legs and
+    /// cross-currency moves — where a shared bank reference code or an equal
+    /// magnitude suggests the two legs are the same money. An agent (or the
+    /// user) confirms these via `POST /actions/mark-transfer`.
+    @MainActor
+    private func transferSuggestionsDTO() throws -> TransferSuggestionsResponseDTO {
+        let accounts = try container.getAccounts.execute()
+        let accountsById = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let currencyByAccount = accounts.reduce(into: [UUID: String]()) { $0[$1.id] = $1.currency }
+        let all = try container.getTransactions.execute(filter: TransactionFilter())
+        let unpaired = all.filter { $0.transferPairId == nil && !$0.isPending }
+
+        func legDTO(_ t: Transaction) -> TransferLegDTO {
+            TransferLegDTO(
+                id: t.id.uuidString, date: t.date, merchant: t.merchant,
+                amount: Self.money(t.amount),
+                accountName: accountsById[t.accountId]?.name,
+                currency: accountsById[t.accountId]?.currency,
+                plaidCategory: t.plaidCategory)
+        }
+
+        let autoCandidates = unpaired.filter {
+            $0.importSource == "plaid" && PlaidSyncEngine.isAutoPairable($0.plaidCategory)
+        }
+        let autoPairs = PlaidSyncEngine.matchTransferPairs(
+            autoCandidates, windowDays: 5, currencyByAccount: currencyByAccount
+        ).map { TransferSuggestionDTO(outflow: legDTO($0.0), inflow: legDTO($0.1), reason: "auto: equal amount, same currency, within 5 days") }
+        let autoIds = Set(autoPairs.flatMap { [$0.outflow.id, $0.inflow.id] })
+
+        // Manual tier: transfer-class outflows the auto gate skips, matched
+        // against any unpaired inflow by shared reference code or equal
+        // magnitude within two weeks (mirrors the UI's manual-pair window).
+        let window: TimeInterval = 14 * 24 * 60 * 60
+        var review: [TransferSuggestionDTO] = []
+        let transferish = unpaired.filter {
+            PlaidSyncEngine.isTransferCategory($0.plaidCategory) && !autoIds.contains($0.id.uuidString)
+        }
+        for out in transferish where out.amount < 0 {
+            for inflow in unpaired where inflow.amount > 0
+                && inflow.accountId != out.accountId
+                && !autoIds.contains(inflow.id.uuidString)
+                && abs(inflow.date.timeIntervalSince(out.date)) <= window {
+                let sharedTokens = PlaidSyncEngine.referenceTokens(in: out.merchant)
+                    .intersection(PlaidSyncEngine.referenceTokens(in: inflow.merchant))
+                let equalMagnitude = abs(out.amount) == inflow.amount
+                    && currencyByAccount[out.accountId] == currencyByAccount[inflow.accountId]
+                guard !sharedTokens.isEmpty || equalMagnitude else { continue }
+                let reason = sharedTokens.isEmpty
+                    ? "equal amount within 14 days (not auto-pairable: \(out.plaidCategory ?? "no category"))"
+                    : "shared bank reference \(sharedTokens.sorted().joined(separator: ", "))"
+                review.append(TransferSuggestionDTO(
+                    outflow: legDTO(out), inflow: legDTO(inflow), reason: reason))
+            }
+        }
+
+        return TransferSuggestionsResponseDTO(
+            autoPairs: autoPairs,
+            reviewCandidates: Array(review.prefix(50)))
+    }
+
+    @MainActor
     private func plaidDTO() throws -> PlaidResponseDTO {
         let connections = try container.getPlaidConnections.execute()
         let accountsById = Dictionary(uniqueKeysWithValues:
             try container.getAccounts.execute().map { ($0.id, $0.name) })
+        let liveBalances = try container.getAccountBalance.executeAll()
         let dtos = try connections.map { c -> PlaidConnectionDTO in
             let links = try container.plaidAccountLinkRepo.fetch(connectionId: c.id)
-            let linkDTOs = links.map { l in
-                PlaidAccountLinkDTO(
+            let linkDTOs = links.map { l -> PlaidAccountLinkDTO in
+                let live = liveBalances[l.cedarAccountId]
+                // Positive drift = Cedar reads higher than the bank; either
+                // way non-zero means transactions are missing or duplicated.
+                var drift: Decimal?
+                if let live, let known = l.lastKnownBalance { drift = live - known }
+                return PlaidAccountLinkDTO(
                     plaidAccountId: l.plaidAccountId, plaidAccountName: l.plaidAccountName,
                     plaidAccountType: l.plaidAccountType, plaidAccountSubtype: l.plaidAccountSubtype,
-                    cedarAccountId: l.cedarAccountId.uuidString, cedarAccountName: accountsById[l.cedarAccountId])
+                    cedarAccountId: l.cedarAccountId.uuidString, cedarAccountName: accountsById[l.cedarAccountId],
+                    cedarLiveBalance: live.map { Self.money($0) },
+                    bankReportedBalance: l.lastKnownBalance.map { Self.money($0) },
+                    bankBalanceSyncedAt: l.lastBalanceSyncAt,
+                    drift: drift.map { Self.money($0) })
             }
             return PlaidConnectionDTO(
                 id: c.id.uuidString, institutionName: c.institutionName, institutionId: c.institutionId,
@@ -403,19 +731,47 @@ final class DebugServer: @unchecked Sendable {
 
     // MARK: - Minimal HTTP
 
-    private static func readRequestLine(_ fd: Int32) -> String? {
-        var bytes = [UInt8]()
+    private struct Request {
+        let method: String
+        let target: String
+        let body: Data
+    }
+
+    /// Reads the request head (line + headers) byte-wise until CRLF CRLF,
+    /// then `Content-Length` bytes of body. Head capped at 32 KiB and body at
+    /// 1 MiB — far beyond anything a local agent sends, small enough that a
+    /// misbehaving client can't balloon the app.
+    private static func readRequest(_ fd: Int32) -> Request? {
+        var head = [UInt8]()
         var byte: UInt8 = 0
-        while bytes.count < 8192 {
+        while head.count < 32_768 {
             let n = recv(fd, &byte, 1, 0)
-            if n <= 0 { break }
-            if byte == 0x0A { // \n terminates the request line
-                if bytes.last == 0x0D { bytes.removeLast() }
-                return String(decoding: bytes, as: UTF8.self)
-            }
-            bytes.append(byte)
+            if n <= 0 { return nil }
+            head.append(byte)
+            if head.count >= 4, head.suffix(4) == [0x0D, 0x0A, 0x0D, 0x0A] { break }
         }
-        return bytes.isEmpty ? nil : String(decoding: bytes, as: UTF8.self)
+        let headString = String(decoding: head, as: UTF8.self)
+        let lines = headString.split(separator: "\r\n", omittingEmptySubsequences: true)
+        guard let requestLine = lines.first else { return nil }
+        let parts = requestLine.split(separator: " ")
+        let method = parts.first.map(String.init) ?? ""
+        let target = parts.count > 1 ? String(parts[1]) : "/"
+
+        var contentLength = 0
+        for line in lines.dropFirst() {
+            let kv = line.split(separator: ":", maxSplits: 1)
+            if kv.count == 2, kv[0].trimmingCharacters(in: .whitespaces).lowercased() == "content-length" {
+                contentLength = min(Int(kv[1].trimmingCharacters(in: .whitespaces)) ?? 0, 1_048_576)
+            }
+        }
+        var body = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while body.count < contentLength {
+            let n = recv(fd, &buffer, min(buffer.count, contentLength - body.count), 0)
+            if n <= 0 { break }
+            body.append(contentsOf: buffer[0..<n])
+        }
+        return Request(method: method, target: target, body: body)
     }
 
     private static func write(_ fd: Int32, _ bytes: [UInt8]) {
@@ -446,6 +802,7 @@ final class DebugServer: @unchecked Sendable {
         case 400: return "Bad Request"
         case 404: return "Not Found"
         case 405: return "Method Not Allowed"
+        case 504: return "Gateway Timeout"
         default:  return "Internal Server Error"
         }
     }
@@ -543,6 +900,12 @@ private struct PlaidAccountLinkDTO: Encodable {
     let plaidAccountSubtype: String
     let cedarAccountId: String
     let cedarAccountName: String?
+    let cedarLiveBalance: String?
+    let bankReportedBalance: String?
+    let bankBalanceSyncedAt: Date?
+    /// `cedarLiveBalance − bankReportedBalance`; non-zero means the ledger
+    /// and the bank disagree (missing or duplicated transactions).
+    let drift: String?
 }
 
 private struct PlaidConnectionDTO: Encodable {
@@ -608,6 +971,83 @@ private struct DBQueryDTO: Encodable {
     let columns: [String]
     let rowCount: Int
     let rows: [[String?]]
+}
+
+private struct CategoryDTO: Encodable {
+    let id: String
+    let name: String
+    let kind: String
+    let parentCategoryName: String?
+    let isSystem: Bool
+}
+
+private struct CategoriesResponseDTO: Encodable {
+    let count: Int
+    let categories: [CategoryDTO]
+}
+
+private struct RuleDTO: Encodable {
+    let id: String
+    let name: String
+    let condition: String
+    let action: String
+    let priority: Int
+    let isActive: Bool
+}
+
+private struct RulesResponseDTO: Encodable {
+    let count: Int
+    let rules: [RuleDTO]
+}
+
+private struct TransferLegDTO: Encodable {
+    let id: String
+    let date: Date
+    let merchant: String
+    let amount: String
+    let accountName: String?
+    let currency: String?
+    let plaidCategory: String?
+}
+
+private struct TransferSuggestionDTO: Encodable {
+    let outflow: TransferLegDTO
+    let inflow: TransferLegDTO
+    let reason: String
+}
+
+private struct TransferSuggestionsResponseDTO: Encodable {
+    /// What the next sync's matcher would pair automatically.
+    let autoPairs: [TransferSuggestionDTO]
+    /// Plausible manual pairs (wires, P2P, cross-currency) for confirmation
+    /// via `POST /actions/mark-transfer`.
+    let reviewCandidates: [TransferSuggestionDTO]
+}
+
+private struct SyncActionReportDTO: Encodable {
+    let connectionId: String
+    let institutionName: String
+    let added: Int
+    let modified: Int
+    let removed: Int
+    let skipped: Int
+    let error: String?
+}
+
+private struct SyncActionResponseDTO: Encodable {
+    let reports: [SyncActionReportDTO]
+    let backfillCategorized: Int
+}
+
+private struct ReconcileActionResultDTO: Encodable {
+    let connectionId: String
+    let institutionName: String
+    let ok: Bool
+    let error: String?
+}
+
+private struct ReconcileActionResponseDTO: Encodable {
+    let results: [ReconcileActionResultDTO]
 }
 
 private struct NotFoundDTO: Encodable {

@@ -13,6 +13,8 @@ extension PlaidAccountLink: FetchableRecord, PersistableRecord {
         static let plaidAccountName = Column("plaidAccountName")
         static let plaidAccountType = Column("plaidAccountType")
         static let plaidAccountSubtype = Column("plaidAccountSubtype")
+        static let lastKnownBalance = Column("lastKnownBalance")
+        static let lastBalanceSyncAt = Column("lastBalanceSyncAt")
     }
 
     init(row: Row) throws {
@@ -24,6 +26,8 @@ extension PlaidAccountLink: FetchableRecord, PersistableRecord {
         let plaidAccountName: String = row["plaidAccountName"]
         let plaidAccountType: String = row["plaidAccountType"]
         let plaidAccountSubtype: String = row["plaidAccountSubtype"]
+        let lastKnownBalance = (row["lastKnownBalance"] as String?).flatMap { Decimal(string: $0) }
+        let lastBalanceSyncAt: Date? = row["lastBalanceSyncAt"]
         self.init(
             id: id,
             createdAt: createdAt,
@@ -32,7 +36,9 @@ extension PlaidAccountLink: FetchableRecord, PersistableRecord {
             cedarAccountId: cedarAccountId,
             plaidAccountName: plaidAccountName,
             plaidAccountType: plaidAccountType,
-            plaidAccountSubtype: plaidAccountSubtype
+            plaidAccountSubtype: plaidAccountSubtype,
+            lastKnownBalance: lastKnownBalance,
+            lastBalanceSyncAt: lastBalanceSyncAt
         )
     }
 
@@ -45,6 +51,8 @@ extension PlaidAccountLink: FetchableRecord, PersistableRecord {
         container["plaidAccountName"] = plaidAccountName
         container["plaidAccountType"] = plaidAccountType
         container["plaidAccountSubtype"] = plaidAccountSubtype
+        container["lastKnownBalance"] = lastKnownBalance.map { "\($0)" }
+        container["lastBalanceSyncAt"] = lastBalanceSyncAt
     }
 }
 

@@ -100,6 +100,24 @@ final class TransferReconcileTests: XCTestCase {
         XCTAssertEqual(fetch(inflow.id)?.transferPairId, pairId)
     }
 
+    /// The 2026-06 regression: an old matcher paired −500 (USD account) with
+    /// +500 (CAD account). Equal magnitude across currencies is the automatic
+    /// matcher's signature *and* provably wrong, so reconcile must unlink it.
+    func test_reconcile_unlinksEqualMagnitudeCrossCurrencyPair() {
+        let cadAccount = UUID()
+        try! container.accountRepo.save(
+            Account(id: cadAccount, createdAt: Date(), name: "TD Chequing",
+                    type: .chequing, currency: "CAD", openingBalance: 0))
+        let pairId = UUID()
+        let usdOut = saveTxn(amount: "-500.00", account: accountA, pairId: pairId,
+                             category: "TRANSFER_OUT_SAVINGS")
+        let cadIn = saveTxn(amount: "500.00", account: cadAccount, pairId: pairId,
+                            category: "TRANSFER_IN_ACCOUNT_TRANSFER")
+        engine.reconcileTransferPairs()
+        XCTAssertNil(fetch(usdOut.id)?.transferPairId)
+        XCTAssertNil(fetch(cadIn.id)?.transferPairId)
+    }
+
     /// Unequal magnitude is the manual matcher's fingerprint (cross-currency
     /// marks). Reconcile must never undo a deliberate manual pairing.
     func test_reconcile_preservesManualUnequalPair() {

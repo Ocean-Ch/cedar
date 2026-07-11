@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cedar": {
+      "command": "node",
+      "args": ["mcp/server.mjs"]
+    }
+  }
+}

@@ -28,3 +28,6 @@ buildServer.json
 buildServer.json.bak
 
 .claude/worktrees
+
+# MCP server
+mcp/node_modules/

@@ -22,11 +22,13 @@ import Foundation
 /// this pipeline leaves uncategorized.
 enum CategorizationPipeline {
 
-    /// Runs the pipeline over one transaction. `validCategoryIds` is the live
+    /// Runs the pipeline over one transaction. `categoriesById` is the live
     /// category set — both layers refuse to assign a category that no longer
     /// exists, so a deleted category degrades to "no suggestion", never a
-    /// dangling id. Returns the updated transaction plus tag ids accumulated
-    /// by rule `addTag` actions (the caller persists both).
+    /// dangling id. `accountTypesById` feeds the L2 sign guard (see
+    /// `mapIsSignCompatible`); an account missing from the map gets the
+    /// depository treatment. Returns the updated transaction plus tag ids
+    /// accumulated by rule `addTag` actions (the caller persists both).
     ///
     /// A transaction that arrives already categorized passes through with its
     /// category, source, and review flag untouched — rules may still rename
@@ -34,9 +36,11 @@ enum CategorizationPipeline {
     static func run(
         _ transaction: Transaction,
         rules: [Rule],
-        validCategoryIds: Set<UUID>
+        categoriesById: [UUID: Category],
+        accountTypesById: [UUID: AccountType]
     ) -> (transaction: Transaction, tagIdsToAdd: [UUID]) {
         let arrivedCategorized = transaction.categoryId != nil
+        let validCategoryIds = Set(categoriesById.keys)
         var (result, tagIds) = RuleEngine.apply(rules, to: transaction, validCategoryIds: validCategoryIds)
         guard !arrivedCategorized else { return (result, tagIds) }
 
@@ -44,11 +48,36 @@ enum CategorizationPipeline {
             result.categorySource = .rule
             result.needsReview = false
         } else if let mapped = PlaidCategoryMapper.cedarCategoryId(forPlaidDetailed: result.plaidCategory),
-                  validCategoryIds.contains(mapped) {
+                  let category = categoriesById[mapped],
+                  mapIsSignCompatible(
+                      amount: result.amount,
+                      kind: category.kind,
+                      accountType: accountTypesById[result.accountId]
+                  ) {
             result.categoryId = mapped
             result.categorySource = .plaid
             result.needsReview = false
         }
         return (result, tagIds)
+    }
+
+    /// The L2 sign guard: Plaid sometimes labels a deposit with a spending
+    /// PFC (a GST credit as `OTHER_OTHER`, a carbon rebate as
+    /// `GENERAL_MERCHANDISE_*`). Silently filing money-in under an
+    /// expense-kind category distorts both spending and income reports, so on
+    /// depository accounts a sign-mismatched mapping is refused — the row goes
+    /// to review instead. Credit accounts are exempt: a refund posts positive
+    /// against the expense category it nets against, which is exactly right.
+    /// User rules (L1) are never guarded — explicit intent wins.
+    static func mapIsSignCompatible(
+        amount: Decimal,
+        kind: CategoryKind,
+        accountType: AccountType?
+    ) -> Bool {
+        if accountType == .credit { return true }
+        switch kind {
+        case .expense: return amount <= 0
+        case .income: return amount >= 0
+        }
     }
 }

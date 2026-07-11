@@ -15,7 +15,8 @@ final class TransferPairingTests: XCTestCase {
         _ amount: String,
         account: UUID,
         dayOffset: Int = 0,
-        category: String? = "TRANSFER_OUT_ACCOUNT_TRANSFER"
+        category: String? = "TRANSFER_OUT_ACCOUNT_TRANSFER",
+        merchant: String = "test"
     ) -> Transaction {
         Transaction(
             id: UUID(),
@@ -23,7 +24,7 @@ final class TransferPairingTests: XCTestCase {
             accountId: account,
             amount: Decimal(string: amount)!,
             date: Calendar.current.date(byAdding: .day, value: dayOffset, to: base)!,
-            merchant: "test",
+            merchant: merchant,
             importSource: "plaid",
             plaidCategory: category
         )
@@ -112,6 +113,69 @@ final class TransferPairingTests: XCTestCase {
             txn("4.22", account: saving, dayOffset: -4),
         ], windowDays: 5)
         XCTAssertTrue(pairs.isEmpty)
+    }
+
+    // MARK: - Currency guard
+
+    /// The 2026-06 regression: a −500 USD Chase transfer paired against a
+    /// +500 CAD TD inflow three days away. Equal magnitude across different
+    /// currencies is never the same money.
+    func test_match_differentCurrencies_doesNotPair() {
+        let usd = UUID(), cad = UUID()
+        let pairs = PlaidSyncEngine.matchTransferPairs([
+            txn("-500.00", account: usd, dayOffset: 0),
+            txn("500.00", account: cad, dayOffset: 1),
+        ], windowDays: 5, currencyByAccount: [usd: "USD", cad: "CAD"])
+        XCTAssertTrue(pairs.isEmpty)
+    }
+
+    func test_match_sameCurrency_prefersCurrencyMatchOverNearerForeignLeg() {
+        let chaseChecking = UUID(), chaseSavings = UUID(), tdChequing = UUID()
+        let out = txn("-500.00", account: chaseChecking, dayOffset: 3)
+        let foreignNearer = txn("500.00", account: tdChequing, dayOffset: 0)
+        let domestic = txn("500.00", account: chaseSavings, dayOffset: 3)
+        let pairs = PlaidSyncEngine.matchTransferPairs(
+            [out, foreignNearer, domestic], windowDays: 5,
+            currencyByAccount: [chaseChecking: "USD", chaseSavings: "USD", tdChequing: "CAD"])
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(pairs[0].1.id, domestic.id, "must pair within the same currency")
+    }
+
+    // MARK: - Reference-token tiebreak
+
+    /// The 2026-06 regression a date tiebreak cannot fix: two same-day +5,000
+    /// inflows, one carrying the outflow's bank code ("RZ034"), one from an
+    /// external sender. The shared code wins.
+    func test_match_sameDayTie_brokenBySharedReferenceToken() {
+        let savings = UUID(), chequing = UUID()
+        let out = txn("-5000.00", account: savings, merchant: "RZ034 TFR-TO 6523638")
+        let external = txn("5000.00", account: chequing, merchant: "TFR-FR DONG K")
+        let internalLeg = txn("5000.00", account: chequing, merchant: "RZ034 TFR-FR 6408796")
+        let pairs = PlaidSyncEngine.matchTransferPairs([out, external, internalLeg], windowDays: 5)
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(pairs[0].1.id, internalLeg.id, "the leg sharing the bank code must win the tie")
+    }
+
+    func test_match_sharedReferenceToken_beatsNearerDate() {
+        let a = UUID(), b = UUID(), c = UUID()
+        let out = txn("-300.00", account: a, dayOffset: 0, merchant: "HO423 TFR-TO 6523638")
+        let nearerNoToken = txn("300.00", account: b, dayOffset: 0, merchant: "DEPOSIT")
+        let fartherWithToken = txn("300.00", account: c, dayOffset: 2, merchant: "HO423 TFR-FR 6408796")
+        let pairs = PlaidSyncEngine.matchTransferPairs([out, nearerNoToken, fartherWithToken], windowDays: 5)
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(pairs[0].1.id, fartherWithToken.id, "a shared reference code outranks date proximity")
+    }
+
+    func test_referenceTokens_extractsBankCodesNotNoise() {
+        // Mixed alphanumeric runs of 4+ qualify; digit-only runs need 5+.
+        XCTAssertEqual(PlaidSyncEngine.referenceTokens(in: "LU100 TFR-TO 6523638"), ["LU100", "6523638"])
+        XCTAssertTrue(PlaidSyncEngine.referenceTokens(
+            in: "Online Transfer to SAV ...8723 transaction#: 29748827423 06/25")
+            .contains("29748827423"))
+        // Years / last-4 fragments / short codes must not create affinity.
+        XCTAssertFalse(PlaidSyncEngine.referenceTokens(in: "FasTrak 2026").contains("2026"))
+        XCTAssertFalse(PlaidSyncEngine.referenceTokens(in: "to SAV ...8723").contains("8723"))
+        XCTAssertTrue(PlaidSyncEngine.referenceTokens(in: "PAYMENT - THANK YOU").isEmpty)
     }
 
     // MARK: - Category gate

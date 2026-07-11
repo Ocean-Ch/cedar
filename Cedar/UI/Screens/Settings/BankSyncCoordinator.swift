@@ -562,9 +562,10 @@ final class BankSyncCoordinator {
             }
             // Now that 24mo of history is in the ledger, adjust each new
             // account's openingBalance so its live balance equals what
-            // Plaid reported on the mapping card.
+            // Plaid reported on the mapping card. (The balance math lives on
+            // the engine so the Reconcile path and this one can't diverge.)
             for target in targets {
-                self.reconcileNewAccountBalance(
+                self.syncEngine.reconcileAccountBalance(
                     accountId: target.id,
                     signedTarget: target.signedTarget
                 )
@@ -573,46 +574,6 @@ final class BankSyncCoordinator {
                 self.phase = .idle
                 self.refreshConnections()
             }
-        }
-    }
-
-    /// Adjusts a newly-mapped account's `openingBalance` so that
-    /// `openingBalance + sum(plaid-imported transactions) == signedTarget`,
-    /// which matches the live balance the user saw on the mapping card.
-    ///
-    /// `signedTarget` is the *signed* live balance in Cedar's ledger —
-    /// negative for debts (credit cards, mapped loans). Callers own the sign:
-    /// the mapping seed is already signed, and the manual Reconcile path signs
-    /// the raw Plaid balance before calling. Re-signing here would double-flip
-    /// debts back to positive.
-    ///
-    /// Only Plaid-imported transactions are summed — any manual entries the
-    /// user added in the meantime are their own input and should not be eaten
-    /// by reconciliation.
-    ///
-    /// Pending rows are also excluded (see `Sequence.posted`): `signedTarget` is
-    /// the bank's posted balance (Plaid `balances.current`), so the sum it's
-    /// reconciled against must be posted-only too, or the opening balance would
-    /// absorb the pending amount and the account would read high once the
-    /// pending charge posts.
-    private func reconcileNewAccountBalance(accountId: UUID, signedTarget: Decimal) {
-        do {
-            guard var account = try accountsRepo.fetch(id: accountId) else { return }
-            let all = try transactionsRepo.fetchAll(
-                filter: TransactionFilter(accountId: accountId)
-            )
-            let plaidSum = all
-                .posted
-                .filter { $0.importSource == "plaid" }
-                .reduce(Decimal.zero) { $0 + $1.amount }
-            account.openingBalance = signedTarget - plaidSum
-            try accountsRepo.save(account)
-        } catch {
-            // Best-effort: if the adjustment fails the user can fix the
-            // opening balance manually from the Edit Account form.
-            #if DEBUG
-            print("[BankSync] reconcile failed for \(accountId): \(error)")
-            #endif
         }
     }
 
@@ -708,56 +669,22 @@ final class BankSyncCoordinator {
 
     private func performReconciliation(connection: PlaidConnection) async {
         // Reuse syncStatus so the existing row spinner / status dot reads
-        // correctly during reconciliation — no parallel UI state needed.
+        // correctly during reconciliation — no parallel UI state needed. The
+        // balance fetch + opening-balance math live on the sync engine.
         var working = connection
         working.syncStatus = .syncing
         working.lastErrorMessage = nil
         try? connectionsRepo.save(working)
 
-        guard let accessToken = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
+        if let errorMessage = await syncEngine.reconcileBalances(connection: connection) {
             working.syncStatus = .error
-            working.lastErrorMessage = "Missing access token in Keychain"
-            try? connectionsRepo.save(working)
-            return
-        }
-
-        do {
-            let response = try await api.getAccounts(accessToken: accessToken)
-            let links = try linksRepo.fetch(connectionId: connection.id)
-            for plaidAccount in response.accounts {
-                guard let link = links.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
-                      let rawBalance = plaidAccount.balances.current,
-                      let account = try? accountsRepo.fetch(id: link.cedarAccountId)
-                else { continue }
-                // Plaid reports a debt's balance as a positive "amount owed";
-                // sign it negative for credit-type accounts so the reconcile
-                // hits the correct signed live balance.
-                let plaidBalance = Self.decimalFromDouble(rawBalance)
-                let signedTarget = account.type == .credit ? -plaidBalance : plaidBalance
-                reconcileNewAccountBalance(
-                    accountId: link.cedarAccountId,
-                    signedTarget: signedTarget
-                )
-            }
+            working.lastErrorMessage = errorMessage
+        } else {
             working.syncStatus = .idle
             working.lastErrorMessage = nil
             working.lastSyncedAt = Date()
-            try? connectionsRepo.save(working)
-        } catch let apiErr as PlaidAPIError {
-            working.syncStatus = .error
-            working.lastErrorMessage = apiErr.errorDescription
-            try? connectionsRepo.save(working)
-        } catch {
-            working.syncStatus = .error
-            working.lastErrorMessage = error.localizedDescription
-            try? connectionsRepo.save(working)
         }
-    }
-
-    /// Round-trip a Plaid double through a 2dp string to avoid binary-FP
-    /// noise (12.34 → 12.3399999…). Mirrors PlaidSyncEngine.
-    private static func decimalFromDouble(_ d: Double) -> Decimal {
-        Decimal(string: String(format: "%.2f", d)) ?? Decimal(d)
+        try? connectionsRepo.save(working)
     }
 
     // MARK: - Disconnect
@@ -949,18 +876,16 @@ final class BankSyncCoordinator {
             availableAccountsByConnection[connection.id] = unmatched
 
             // Pull history, then reconcile each linked account to its live
-            // Plaid balance using the balances we already fetched (avoids a
-            // second /accounts/get and never rewrites the just-set cursor).
+            // Plaid balance. The sync itself snapshots signed bank balances
+            // onto the links (drift tracking), so reconciliation reads those
+            // instead of re-fetching or re-signing here.
             _ = await syncEngine.sync(connection: connection)
-            let linkedNames = Set(items.map { $0.plaidAccountName.lowercased() })
-            for acct in response.accounts where linkedNames.contains(acct.name.lowercased()) {
-                guard let cedarId = idByName[acct.name.lowercased()],
-                      let raw = acct.balances.current,
-                      let account = try? accountsRepo.fetch(id: cedarId)
+            for item in items {
+                guard let link = try? linksRepo.fetch(plaidAccountId: item.plaidAccountId),
+                      let signedTarget = link.lastKnownBalance
                 else { continue }
-                let plaidBalance = Self.decimalFromDouble(raw)
-                let signedTarget = account.type == .credit ? -plaidBalance : plaidBalance
-                reconcileNewAccountBalance(accountId: cedarId, signedTarget: signedTarget)
+                syncEngine.reconcileAccountBalance(
+                    accountId: link.cedarAccountId, signedTarget: signedTarget)
             }
             refreshConnections()
         } catch let apiErr as PlaidAPIError {

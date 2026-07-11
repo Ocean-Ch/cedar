@@ -11,6 +11,7 @@ final class SuggestCategoriesUseCaseTests: XCTestCase {
     private var categoriesRepo: MockCategoryRepository!
     private var rulesRepo: MockRuleRepository!
     private var tagsRepo: MockTagRepository!
+    private var accountsRepo: MockAccountRepository!
     private var sut: SuggestCategoriesUseCase!
 
     override func setUp() {
@@ -19,13 +20,15 @@ final class SuggestCategoriesUseCaseTests: XCTestCase {
         categoriesRepo = MockCategoryRepository()
         rulesRepo = MockRuleRepository()
         tagsRepo = MockTagRepository()
+        accountsRepo = MockAccountRepository()
         sut = SuggestCategoriesUseCase(
             transactions: transactionsRepo, categories: categoriesRepo,
-            rules: rulesRepo, tags: tagsRepo)
+            rules: rulesRepo, tags: tagsRepo, accounts: accountsRepo)
     }
 
     override func tearDown() {
-        transactionsRepo = nil; categoriesRepo = nil; rulesRepo = nil; tagsRepo = nil; sut = nil
+        transactionsRepo = nil; categoriesRepo = nil; rulesRepo = nil; tagsRepo = nil
+        accountsRepo = nil; sut = nil
         super.tearDown()
     }
 
