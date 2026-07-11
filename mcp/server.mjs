@@ -34,11 +34,11 @@ const server = new McpServer(
 
 async function call(method, path, { query, body } = {}) {
   const url = new URL(path, BASE_URL);
-  for (const [key, value] of Object.entries(query ?? {})) {
-    if (value !== undefined && value !== null && value !== "") {
-      url.searchParams.set(key, String(value));
-    }
-  }
+  // searchParams.set encodes spaces as '+'; the debug server only accepts %20.
+  const pairs = Object.entries(query ?? {})
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  if (pairs.length) url.search = "?" + pairs.join("&");
   let response;
   try {
     response = await fetch(url, {

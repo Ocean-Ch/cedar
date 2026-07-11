@@ -817,8 +817,8 @@ final class DebugServer: @unchecked Sendable {
         var result: [String: String] = [:]
         for pair in queryString.split(separator: "&") {
             let kv = pair.split(separator: "=", maxSplits: 1)
-            guard let key = kv.first.map(String.init)?.removingPercentEncoding, !key.isEmpty else { continue }
-            let value = kv.count > 1 ? (String(kv[1]).removingPercentEncoding ?? "") : ""
+            guard let key = kv.first.map(String.init)?.replacingOccurrences(of: "+", with: "%20").removingPercentEncoding, !key.isEmpty else { continue }
+            let value = kv.count > 1 ? (String(kv[1]).replacingOccurrences(of: "+", with: "%20").removingPercentEncoding ?? "") : ""
             result[key] = value
         }
         return result
