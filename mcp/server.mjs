@@ -76,7 +76,7 @@ function tool(name, description, shape, handler) {
 
 tool(
   "cedar_health",
-  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session.",
+  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session. mainActorResponsive: false means a long action or query is occupying the app and other endpoints will queue behind it — wait and re-check rather than retrying them.",
   {},
   () => call("GET", "/health")
 );

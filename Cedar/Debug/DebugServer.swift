@@ -14,12 +14,16 @@ import Darwin
 /// endpoints are read-only; every mutation goes through an existing use case
 /// or the sync engine, so an agent can never bypass domain invariants.
 ///
-/// Concurrency: a background `Thread` runs the blocking accept loop. All
+/// Concurrency: a background `Thread` runs the blocking accept loop and
+/// hands each connection to its own short-lived thread (with recv/send
+/// timeouts), so a slow or idle client never blocks other requests. All
 /// reads through the `DependencyContainer` hop to the main actor via
 /// `DispatchQueue.main.sync` + `MainActor.assumeIsolated`, matching the rest
-/// of the app's single-threaded data access. Async actions (sync/reconcile
-/// await Plaid) run as a main-actor `Task` while the socket thread parks on a
-/// semaphore. Only the resulting JSON string (Sendable) crosses back.
+/// of the app's single-threaded data access — so handlers still serialize
+/// there. Async actions (sync/reconcile await Plaid) run as a main-actor
+/// `Task` while the socket thread parks on a semaphore. Only the resulting
+/// JSON string (Sendable) crosses back. `/health` alone skips the main-actor
+/// hop, so it answers (and reports `mainActorResponsive`) even mid-action.
 final class DebugServer: @unchecked Sendable {
 
     static let defaultPort: UInt16 = 8722
@@ -79,6 +83,12 @@ final class DebugServer: @unchecked Sendable {
 
     // MARK: - Socket plumbing (background thread)
 
+    /// Each connection gets its own short-lived thread, so one slow request
+    /// (a long action, a heavy /db/query) or an idle socket (a browser
+    /// preconnect, a half-open connection left by an aborted client) can
+    /// never wedge the accept loop and starve every request behind it.
+    /// Handlers still serialize on the main actor for container access, so
+    /// concurrency here adds throughput only in the socket plumbing.
     private func acceptLoop(_ fd: Int32) {
         while true {
             let client = accept(fd, nil, nil)
@@ -88,7 +98,16 @@ final class DebugServer: @unchecked Sendable {
             }
             var on: Int32 = 1
             setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-            handleClient(client)
+            // A peer that stops sending mid-request gets dropped instead of
+            // pinning its handler thread forever. Does not affect long
+            // actions — those park on a semaphore, not on recv().
+            var timeout = timeval(tv_sec: 10, tv_usec: 0)
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+            let thread = Thread { [weak self] in self?.handleClient(client) }
+            thread.name = "com.oceanchen.Cedar.DebugServer.client"
+            thread.stackSize = 1 << 20
+            thread.start()
         }
     }
 
@@ -121,18 +140,43 @@ final class DebugServer: @unchecked Sendable {
                 box.semaphore.signal()
             }
             guard box.semaphore.wait(timeout: .now() + 300) == .success else {
-                return (504, Self.errorJSON("action timed out after 300s"))
+                NSLog("[DebugServer] %@ exceeded 300s — its task is still running on the main actor and will delay requests until it finishes", path)
+                return (504, Self.errorJSON(
+                    "action timed out after 300s (it may still be running — check /health for mainActorResponsive before retrying)"))
             }
             return box.value ?? (500, Self.errorJSON("internal error"))
         }
         guard method == "GET" else {
             return (405, Self.errorJSON("only GET (reads) and POST /actions/* are supported"))
         }
+        // Health never touches the container, so it answers even while a
+        // long action or query occupies the main actor — and reports that.
+        if path == "/" || path == "/health" {
+            return healthResponse()
+        }
         return DispatchQueue.main.sync {
             MainActor.assumeIsolated {
                 self.route(path: path, query: query)
             }
         }
+    }
+
+    /// Liveness probe served off the main actor. `mainActorResponsive` is
+    /// whether the main queue answered a ping within a second — false means
+    /// the app is busy (long sync, heavy query) and other endpoints will
+    /// queue behind it.
+    private func healthResponse() -> (Int, String) {
+        let ping = DispatchSemaphore(value: 0)
+        DispatchQueue.main.async { ping.signal() }
+        let responsive = ping.wait(timeout: .now() + 1) == .success
+        let dto = HealthDTO(
+            ok: true,
+            environment: PlaidEnvironment.current.name,
+            databaseFile: PlaidEnvironment.current.databaseFileName,
+            mainActorResponsive: responsive,
+            time: Date(),
+            routes: Self.routeList)
+        return (200, (try? Self.encodeJSON(dto)) ?? Self.errorJSON("internal error"))
     }
 
     /// Carries an async action's response from the main-actor task back to
@@ -149,8 +193,6 @@ final class DebugServer: @unchecked Sendable {
     private func route(path: String, query: [String: String]) -> (Int, String) {
         do {
             switch path {
-            case "/", "/health":
-                return (200, try Self.encodeJSON(healthDTO()))
             case "/screens/accounts":
                 return (200, try Self.encodeJSON(accountsDTO()))
             case "/screens/account-flows":
@@ -306,6 +348,10 @@ final class DebugServer: @unchecked Sendable {
 
     /// Resolves a category from an id param or, failing that, a
     /// case-insensitive name param — agents usually think in names.
+    /// Returns nil only when *neither* param was provided; a name that was
+    /// provided but matches nothing throws a message that says so (a bare
+    /// "categoryId or categoryName is required" reads as a caller bug when
+    /// the real problem is a stale or misspelled name).
     @MainActor
     private func resolveCategory(
         _ params: [String: Any], idKey: String = "categoryId", nameKey: String = "categoryName"
@@ -313,8 +359,12 @@ final class DebugServer: @unchecked Sendable {
         if let id = Self.uuid(params, idKey) { return id }
         guard let name = (params[nameKey] as? String)?
             .trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
-        return try container.categoryRepo.fetchAll()
-            .first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }?.id
+        guard let match = try container.categoryRepo.fetchAll()
+            .first(where: { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }) else {
+            throw AppError.validationFailed(
+                "no category named \"\(name)\" — list current names via /screens/categories")
+        }
+        return match.id
     }
 
     /// Parses an optional `kind` param; nil means the key was absent.
@@ -389,9 +439,11 @@ final class DebugServer: @unchecked Sendable {
     @MainActor
     private func deleteCategoryAction(_ params: [String: Any]) throws -> (Int, String) {
         let all = try container.categoryRepo.fetchAll()
-        guard let id = try resolveCategory(params),
-              let target = all.first(where: { $0.id == id }) else {
-            return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+        guard let id = try resolveCategory(params) else {
+            return (400, Self.errorJSON("categoryId (uuid) or categoryName is required"))
+        }
+        guard let target = all.first(where: { $0.id == id }) else {
+            return (400, Self.errorJSON("no category with id \(id.uuidString)"))
         }
         var reassignTo: UUID?
         if params["reassignToId"] != nil || params["reassignToName"] != nil {
@@ -478,17 +530,6 @@ final class DebugServer: @unchecked Sendable {
     }
 
     // MARK: - Screen builders (main actor)
-
-    @MainActor
-    private func healthDTO() -> HealthDTO {
-        HealthDTO(
-            ok: true,
-            environment: PlaidEnvironment.current.name,
-            databaseFile: PlaidEnvironment.current.databaseFileName,
-            time: Date(),
-            routes: Self.routeList
-        )
-    }
 
     @MainActor
     private func accountsDTO() throws -> AccountsResponseDTO {
@@ -943,6 +984,9 @@ private struct HealthDTO: Encodable {
     let ok: Bool
     let environment: String
     let databaseFile: String
+    /// False while a long action or query occupies the main actor — other
+    /// endpoints will queue behind it until this returns to true.
+    let mainActorResponsive: Bool
     let time: Date
     let routes: [String]
 }
