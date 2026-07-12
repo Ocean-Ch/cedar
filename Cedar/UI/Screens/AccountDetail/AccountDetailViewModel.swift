@@ -26,6 +26,14 @@ final class AccountDetailViewModel {
     var categoryMap: [UUID: Category] = [:]
     var accountMap: [UUID: Account] = [:]
     var scope: Scope = .all { didSet { resetPagination() } }
+    /// Window for the header stats (delta, sparkline, in/out). Scopes only
+    /// the header — the list below always shows the full ledger, narrowed by
+    /// `scope`, so "All" keeps meaning all.
+    var selectedRange: ChartRange = .oneMonth {
+        didSet { recomputePeriodStats() }
+    }
+    /// Header stats for the selected range. Nil until the first load.
+    private(set) var periodStats: AccountPeriodStats?
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -139,6 +147,7 @@ final class AccountDetailViewModel {
             categoryMap = Dictionary(uniqueKeysWithValues: cats.map { ($0.id, $0) })
             let accs = try getAccountsUseCase.execute()
             accountMap = Dictionary(uniqueKeysWithValues: accs.map { ($0.id, $0) })
+            recomputePeriodStats()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -152,6 +161,70 @@ final class AccountDetailViewModel {
 
     private func resetPagination() {
         loadedCount = pageSize
+    }
+
+    // MARK: - Header stats
+
+    /// Rebuild the header's stat block. Called after load and whenever
+    /// `selectedRange` changes — pure math over cached rows, no refetch.
+    private func recomputePeriodStats() {
+        let now = Date()
+        let windowStart = effectiveStartDate(for: selectedRange, referenceDate: now)
+        periodStats = AccountPeriodStatsCalculator.make(
+            liveBalance: liveBalance,
+            transactions: accountTransactions,
+            windowStart: windowStart,
+            referenceDate: now
+        )
+    }
+
+    /// Resolves the effective start of the window. For `.allTime` we clamp to
+    /// this account's earliest transaction so the sparkline shows real
+    /// history, not invented zeros before the first entry.
+    private func effectiveStartDate(for range: ChartRange, referenceDate: Date) -> Date {
+        if let floor = range.lowerBoundDate(from: referenceDate) {
+            return floor
+        }
+        return accountTransactions.map(\.date).min() ?? referenceDate
+    }
+
+    // MARK: - Header formatting
+
+    var sparklinePoints: [Double] { periodStats?.sparkline ?? [] }
+
+    /// Pre-formatted header figures, mirroring the account card's vocabulary
+    /// (same tuple shape as `AccountsViewModel.display`). Formats in the
+    /// account's own currency.
+    var headerDisplay: (
+        inflow: String?,
+        outflow: String?,
+        transfers: (amount: String, inbound: Bool)?,
+        delta: (label: String, isPositive: Bool)?
+    ) {
+        guard let stats = periodStats else { return (nil, nil, nil, nil) }
+        let inflow = formatCurrency(stats.inflow)
+        let outflow = formatCurrency(stats.outflow)
+        // Transfers surface only when there's a non-zero net move — an
+        // always-on $0 chip would be noise. Signed: inbound when positive.
+        let transfers: (String, Bool)?
+        if stats.transfersNet == 0 {
+            transfers = nil
+        } else {
+            transfers = (formatCurrency(abs(stats.transfersNet)), stats.transfersNet > 0)
+        }
+        let delta: (String, Bool)?
+        if let pct = stats.percentChange {
+            let sign = pct >= 0 ? "+" : ""
+            delta = ("\(sign)\(String(format: "%.1f", pct))%", pct >= 0)
+        } else {
+            delta = nil
+        }
+        return (inflow, outflow, transfers, delta)
+    }
+
+    private func formatCurrency(_ value: Decimal) -> String {
+        NSDecimalNumber(decimal: value).doubleValue
+            .formatted(.currency(code: account.currency).precision(.fractionLength(0)))
     }
 }
 
@@ -195,6 +268,10 @@ extension AccountDetailViewModel {
             ),
         ]
         vm.accountMap = [account.id: account]
+        vm.periodStats = AccountPeriodStats(
+            sparkline: [41_900, 42_150, 42_050, 42_400, 42_300, 42_600, 42_850],
+            inflow: 3_204, outflow: 5_213.50, transfersNet: -5_000, percentChange: 2.3
+        )
         return vm
     }
 }

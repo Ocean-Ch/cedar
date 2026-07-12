@@ -29,25 +29,6 @@ enum AccountGroup: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - AccountPeriodStats
-// Per-account stats scoped to the currently selected `ChartRange`. The view
-// model recomputes these as a unit whenever the range changes so the cards
-// can read everything from one source.
-
-struct AccountPeriodStats {
-    var sparkline: [Double]
-    var inflow: Decimal
-    var outflow: Decimal
-    /// Signed net of internal transfers in the window (money moved between the
-    /// user's own accounts). Shown as its own figure so IN/OUT keep meaning
-    /// real spending/income while the balance still reconciles. Defaults to 0
-    /// so preview fixtures need not supply it.
-    var transfersNet: Decimal = 0
-    /// Endpoint-to-endpoint % change across the window — nil when the start
-    /// balance is zero (no meaningful denominator).
-    var percentChange: Double?
-}
-
 // MARK: - AccountsViewModel
 
 @Observable
@@ -137,11 +118,6 @@ final class AccountsViewModel {
     /// one. View reads `bankSync?.connections` / `bankSync?.phase` to
     /// drive the Sync Banks button visibility + spinner.
     let bankSync: BankSyncCoordinator?
-
-    /// Soft cap on sparkline samples so a 5-year window doesn't render 1,800
-    /// micro-points. The card's sparkline frame is ~150pt wide; ~60 samples
-    /// keep the silhouette smooth without over-detailing.
-    private let maxSparklineSamples = 60
 
     // MARK: - Init
 
@@ -398,8 +374,7 @@ final class AccountsViewModel {
         periodStatsMap = accounts.reduce(into: [UUID: AccountPeriodStats]()) { dict, account in
             let live = balanceMap[account.id] ?? account.openingBalance
             let txs = transactionsByAccount[account.id] ?? []
-            dict[account.id] = makePeriodStats(
-                account: account,
+            dict[account.id] = AccountPeriodStatsCalculator.make(
                 liveBalance: live,
                 transactions: txs,
                 windowStart: windowStart,
@@ -421,92 +396,6 @@ final class AccountsViewModel {
             .map(\.date)
             .min()
         return earliest ?? referenceDate
-    }
-
-    /// Build the sparkline + inflow/outflow + percent change for a single
-    /// account inside `[windowStart, referenceDate]`. Sparkline samples are
-    /// taken at evenly spaced end-of-day cutoffs; balance at each cutoff is
-    /// the live balance minus transactions that landed after that cutoff.
-    private func makePeriodStats(
-        account: Account,
-        liveBalance: Decimal,
-        transactions: [Transaction],
-        windowStart: Date,
-        referenceDate: Date
-    ) -> AccountPeriodStats {
-        // Inflow / outflow over the window (posted only), the balance the
-        // account already held at the window start, and the net internal
-        // transfers. Transfers are always broken out on the card (hence
-        // `includeTransfersInFlows: false` regardless of the household setting)
-        // so IN/OUT read as real spending/income. Shared with the debug API so
-        // the card and the introspection endpoint never disagree.
-        let flows = AccountFlowsCalculator.flows(
-            liveBalance: liveBalance,
-            transactions: transactions,
-            windowStart: windowStart,
-            referenceDate: referenceDate,
-            includeTransfersInFlows: false
-        )
-        let inflow = flows.inflow
-        let outflow = flows.outflow
-        let startBalance = flows.startBalance
-
-        // Percent change endpoint-to-endpoint. Guard against zero-denominator
-        // edge cases (brand-new account, exactly-zero opening balance).
-        let percentChange: Double?
-        if startBalance == 0 {
-            percentChange = nil
-        } else {
-            let startD = NSDecimalNumber(decimal: startBalance).doubleValue
-            let liveD = NSDecimalNumber(decimal: liveBalance).doubleValue
-            let pct = (liveD - startD) / abs(startD) * 100
-            percentChange = pct.isFinite ? pct : nil
-        }
-
-        let sparkline = makeSparkline(
-            liveBalance: liveBalance,
-            transactions: transactions,
-            from: windowStart,
-            to: referenceDate
-        )
-
-        return AccountPeriodStats(
-            sparkline: sparkline,
-            inflow: inflow,
-            outflow: outflow,
-            transfersNet: flows.transfersNet,
-            percentChange: percentChange
-        )
-    }
-
-    /// Evenly sample `[windowStart, referenceDate]` and compute the balance
-    /// at each sample by reversing the ledger: live − sum(transactions after
-    /// the sample point). Capped at `maxSparklineSamples` so 5-year windows
-    /// stay smooth without over-rendering.
-    private func makeSparkline(
-        liveBalance: Decimal,
-        transactions: [Transaction],
-        from start: Date,
-        to end: Date
-    ) -> [Double] {
-        let totalSeconds = end.timeIntervalSince(start)
-        guard totalSeconds > 0 else { return [NSDecimalNumber(decimal: liveBalance).doubleValue] }
-
-        // Posted only, so the reversal lands on the same posted balance the card
-        // headline shows (pending would make the latest sample disagree with it).
-        let posted = transactions.posted
-        let sampleCount = min(maxSparklineSamples, max(2, Int(totalSeconds / 86_400) + 1))
-        let step = totalSeconds / Double(sampleCount - 1)
-
-        return (0..<sampleCount).map { i in
-            let t = start.addingTimeInterval(step * Double(i))
-            // Transactions strictly after this sample point are the ones we
-            // must subtract from the live balance to get the balance as of t.
-            let afterT = posted
-                .filter { $0.date > t }
-                .reduce(Decimal.zero) { $0 + $1.amount }
-            return NSDecimalNumber(decimal: liveBalance - afterT).doubleValue
-        }
     }
 
     // MARK: - Formatting helpers
