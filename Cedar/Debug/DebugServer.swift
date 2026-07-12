@@ -212,6 +212,9 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/mark-seen {ids: [uuid]}",
         "POST /actions/create-rule {merchantContains, categoryId | categoryName, name?}",
         "POST /actions/run-categorization {scope?: backlog|reapply}",
+        "POST /actions/create-category {name, kind?: expense|income, color?, icon?, parentCategoryId? | parentCategoryName?}",
+        "POST /actions/update-category {categoryId | categoryName, name?, kind?, color?, icon?}",
+        "POST /actions/delete-category {categoryId | categoryName, reassignToId? | reassignToName?}",
     ]
 
     // MARK: - Actions (main actor)
@@ -285,6 +288,12 @@ final class DebugServer: @unchecked Sendable {
                     "scanned": output.scanned,
                     "categorized": output.categorized,
                     "recategorized": output.recategorized]))
+            case "/actions/create-category":
+                return try createCategoryAction(params)
+            case "/actions/update-category":
+                return try updateCategoryAction(params)
+            case "/actions/delete-category":
+                return try deleteCategoryAction(params)
             default:
                 return (404, try Self.encodeJSON(NotFoundDTO(error: "unknown action", routes: Self.routeList)))
             }
@@ -295,15 +304,118 @@ final class DebugServer: @unchecked Sendable {
         }
     }
 
-    /// Resolves a category from `categoryId` or, failing that, a
-    /// case-insensitive `categoryName` — agents usually think in names.
+    /// Resolves a category from an id param or, failing that, a
+    /// case-insensitive name param — agents usually think in names.
     @MainActor
-    private func resolveCategory(_ params: [String: Any]) throws -> UUID? {
-        if let id = Self.uuid(params, "categoryId") { return id }
-        guard let name = (params["categoryName"] as? String)?
+    private func resolveCategory(
+        _ params: [String: Any], idKey: String = "categoryId", nameKey: String = "categoryName"
+    ) throws -> UUID? {
+        if let id = Self.uuid(params, idKey) { return id }
+        guard let name = (params[nameKey] as? String)?
             .trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
         return try container.categoryRepo.fetchAll()
             .first { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }?.id
+    }
+
+    /// Parses an optional `kind` param; nil means the key was absent.
+    private static func categoryKind(_ params: [String: Any]) throws -> CategoryKind? {
+        guard let raw = params["kind"] as? String else { return nil }
+        guard let kind = CategoryKind(rawValue: raw) else {
+            throw AppError.validationFailed("kind must be \"expense\" or \"income\"")
+        }
+        return kind
+    }
+
+    @MainActor
+    private func createCategoryAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let name = (params["name"] as? String)?
+            .trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+            return (400, Self.errorJSON("name (string) is required"))
+        }
+        // Name-based lookups (set-category, create-rule) assume names are
+        // unambiguous, so refuse duplicates here even though the use case
+        // allows them.
+        if let clash = try container.categoryRepo.fetchAll().first(where: {
+            $0.name.compare(name, options: .caseInsensitive) == .orderedSame
+        }) {
+            return (400, Self.errorJSON(
+                "a category named \"\(clash.name)\" already exists (\(clash.id.uuidString))"))
+        }
+        var parentId: UUID?
+        if params["parentCategoryId"] != nil || params["parentCategoryName"] != nil {
+            guard let resolved = try resolveCategory(
+                params, idKey: "parentCategoryId", nameKey: "parentCategoryName"),
+                try container.categoryRepo.fetch(id: resolved) != nil else {
+                return (400, Self.errorJSON("parent category not found"))
+            }
+            parentId = resolved
+        }
+        let kind = try Self.categoryKind(params)
+        let category = try container.createCategory.execute(.init(
+            name: name,
+            color: (params["color"] as? String) ?? "indigo",   // NewCategoryViewModel's defaults
+            icon: (params["icon"] as? String) ?? "tag.fill",
+            parentCategoryId: parentId,
+            kind: kind ?? .expense))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "categoryId": category.id.uuidString, "name": category.name]))
+    }
+
+    @MainActor
+    private func updateCategoryAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = try resolveCategory(params) else {
+            return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+        }
+        let kind = try Self.categoryKind(params)
+        let newName = (params["name"] as? String)?.trimmingCharacters(in: .whitespaces)
+        if let newName, !newName.isEmpty,
+           let clash = try container.categoryRepo.fetchAll().first(where: {
+               $0.id != id && $0.name.compare(newName, options: .caseInsensitive) == .orderedSame
+           }) {
+            return (400, Self.errorJSON(
+                "a category named \"\(clash.name)\" already exists (\(clash.id.uuidString))"))
+        }
+        let updated = try container.updateCategory.execute(.init(
+            id: id,
+            name: newName,
+            color: params["color"] as? String,
+            icon: params["icon"] as? String,
+            kind: kind))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "categoryId": updated.id.uuidString, "name": updated.name,
+            "kind": updated.kind.rawValue]))
+    }
+
+    @MainActor
+    private func deleteCategoryAction(_ params: [String: Any]) throws -> (Int, String) {
+        let all = try container.categoryRepo.fetchAll()
+        guard let id = try resolveCategory(params),
+              let target = all.first(where: { $0.id == id }) else {
+            return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+        }
+        var reassignTo: UUID?
+        if params["reassignToId"] != nil || params["reassignToName"] != nil {
+            guard let resolved = try resolveCategory(
+                params, idKey: "reassignToId", nameKey: "reassignToName"),
+                resolved != id,
+                all.contains(where: { $0.id == resolved }) else {
+                return (400, Self.errorJSON(
+                    "reassignToId/reassignToName must identify an existing category other than the one being deleted"))
+            }
+            reassignTo = resolved
+        }
+        // Counted before the delete so the response can report the blast
+        // radius (the use case reassigns/deactivates but returns nothing).
+        let transactionsAffected = try container.transactionRepo
+            .fetchAll(filter: TransactionFilter(categoryId: id)).count
+        let rulesAffected = try container.getRules.execute(.init(activeOnly: false))
+            .filter { $0.action == .setCategory(id) }.count
+        try container.deleteCategory.execute(.init(id: id, reassignTo: reassignTo))
+        return (200, try Self.encodeJSON(DeleteCategoryActionResponseDTO(
+            deleted: target.name,
+            reassignedTo: reassignTo.flatMap { rid in all.first { $0.id == rid }?.name },
+            transactionsAffected: transactionsAffected,
+            rulesAffected: rulesAffected)))
     }
 
     /// Connections named by `connectionId`, or all of them when absent.
@@ -1048,6 +1160,15 @@ private struct ReconcileActionResultDTO: Encodable {
 
 private struct ReconcileActionResponseDTO: Encodable {
     let results: [ReconcileActionResultDTO]
+}
+
+private struct DeleteCategoryActionResponseDTO: Encodable {
+    let deleted: String
+    /// Name of the category the transactions/rules moved to; nil means they
+    /// became uncategorized and re-entered the review queue.
+    let reassignedTo: String?
+    let transactionsAffected: Int
+    let rulesAffected: Int
 }
 
 private struct NotFoundDTO: Encodable {

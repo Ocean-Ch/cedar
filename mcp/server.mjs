@@ -233,6 +233,53 @@ tool(
   (args) => call("POST", "/actions/create-rule", { body: args })
 );
 
+// The color palette and default icon mirror the app's New Category sheet
+// (NewCategoryViewModel); unknown colors render as the app's fallback tint.
+const categoryColors = z.enum([
+  "indigo", "blue", "teal", "cyan", "green", "mint", "emerald", "yellow",
+  "orange", "red", "pink", "purple", "brown", "gray",
+]);
+
+tool(
+  "cedar_create_category",
+  "Create a new category. Names must be unique (case-insensitive) — creation fails on a duplicate. Defaults: kind expense, color indigo, icon tag.fill.",
+  {
+    name: z.string().describe('Category name, e.g. "Subscriptions"'),
+    kind: z.enum(["expense", "income"]).optional().describe("Default expense"),
+    color: categoryColors.optional(),
+    icon: z.string().optional().describe('SF Symbol name, e.g. "cart.fill"'),
+    parentCategoryId: z.string().uuid().optional().describe("Make this a subcategory of an existing category"),
+    parentCategoryName: z.string().optional().describe("Alternative to parentCategoryId"),
+  },
+  (args) => call("POST", "/actions/create-category", { body: args })
+);
+
+tool(
+  "cedar_update_category",
+  "Rename or restyle an existing category (name, kind, color, icon). Changing kind moves it between the expense and income reports. Identify the category by id or exact name (case-insensitive).",
+  {
+    categoryId: z.string().uuid().optional(),
+    categoryName: z.string().optional().describe("Alternative to categoryId"),
+    name: z.string().optional().describe("New name (must not collide with another category)"),
+    kind: z.enum(["expense", "income"]).optional(),
+    color: categoryColors.optional(),
+    icon: z.string().optional().describe('SF Symbol name, e.g. "cart.fill"'),
+  },
+  (args) => call("POST", "/actions/update-category", { body: args })
+);
+
+tool(
+  "cedar_delete_category",
+  "Delete a category — destructive, confirm with the user first. Its transactions move to the reassignTo category; with no reassignTo they become uncategorized and re-enter the review queue. Rules targeting it are retargeted (or deactivated when no reassignTo). The response reports how many transactions and rules were affected.",
+  {
+    categoryId: z.string().uuid().optional(),
+    categoryName: z.string().optional().describe("Alternative to categoryId"),
+    reassignToId: z.string().uuid().optional().describe("Category to move the deleted category's transactions and rules to"),
+    reassignToName: z.string().optional().describe("Alternative to reassignToId"),
+  },
+  (args) => call("POST", "/actions/delete-category", { body: args })
+);
+
 tool(
   "cedar_run_categorization",
   "Run the auto-categorization pipeline over existing rows. scope=backlog (default) fills only uncategorized rows; scope=reapply also re-derives rows categorized by automatic layers (never touches manual categorizations).",

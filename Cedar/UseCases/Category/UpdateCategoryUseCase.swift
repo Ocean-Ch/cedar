@@ -1,6 +1,6 @@
 import Foundation
 
-/// Updates a category. Cannot rename system categories.
+/// Updates a category's name, color, icon, or kind (system categories included).
 struct UpdateCategoryUseCase {
 
     struct Input {
