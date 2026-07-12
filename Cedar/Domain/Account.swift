@@ -1,6 +1,7 @@
 import Foundation
 
-struct Account: Equatable, Identifiable {
+// Hashable so an account can be a `navigationDestination(item:)` push value.
+struct Account: Equatable, Hashable, Identifiable {
     let id: UUID
     let createdAt: Date
     var name: String

@@ -13,6 +13,9 @@ import SwiftUI
 
 struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
+    /// Card tap → pushed per-account ledger (AccountDetailView). Editing is
+    /// reached via the card's hover pencil, not the tap.
+    @State private var detailAccount: Account?
     @State private var editingAccount: Account?
     @State private var pendingDelete: Account?
     @State private var editingTransaction: Transaction?
@@ -28,6 +31,14 @@ struct AccountsView: View {
     }
 
     var body: some View {
+        NavigationStack {
+            accountsContent
+        }
+    }
+
+    /// The Holdings page itself — root of the stack; account cards push
+    /// AccountDetailView on top of it.
+    var accountsContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 titleSection
@@ -52,6 +63,14 @@ struct AccountsView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        // Per-account ledger drill-in. Reload on pop so edits/deletes made
+        // inside the detail are reflected in cards and totals right away.
+        .navigationDestination(item: $detailAccount) { account in
+            AccountDetailView(viewModel: viewModel.makeAccountDetailViewModel(for: account))
+        }
+        .onChange(of: detailAccount) { _, account in
+            if account == nil { viewModel.load() }
+        }
         // Host the shared Bank Sync flow (credentials/Link/mapping sheets +
         // unlink/disconnect alerts) so the "Connect Bank" entry and the
         // per-card synced badge can drive the same container-owned coordinator.
@@ -333,7 +352,9 @@ private extension AccountsView {
                         onUnlinkSynced: synced == nil ? nil : { viewModel.requestUnlinkSynced(accountId: account.id) }
                     )
                     .frame(maxWidth: .infinity)
-                    .onTapGesture { editingAccount = account }
+                    // Tap opens the account's ledger; editing stays on the
+                    // hover pencil (onEdit above).
+                    .onTapGesture { detailAccount = account }
                 }
             }
         }

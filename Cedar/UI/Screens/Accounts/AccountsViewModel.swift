@@ -246,6 +246,16 @@ final class AccountsViewModel {
 
     // MARK: - Edit / Delete
 
+    /// Ledger drill-in for a tapped card. Seeds the live balance so the
+    /// pushed header renders without waiting for the detail's own load.
+    func makeAccountDetailViewModel(for account: Account) -> AccountDetailViewModel {
+        AccountDetailViewModel(
+            container: container,
+            account: account,
+            liveBalance: balanceMap[account.id] ?? account.openingBalance
+        )
+    }
+
     func makeEditViewModel(for account: Account) -> EditAccountViewModel {
         EditAccountViewModel(
             account: account,
