@@ -8,10 +8,12 @@ import SwiftUI
 //   2. Top Expenses / Top Income distribution panels
 //   3. Controls row: kind filter (left) + sort menu (right)
 //   4. Grid of CategoryTaxonomyCard + AddCategoryCard
+// Tapping a card opens CategoryTransactionsView — the category's transactions.
 
 struct CategoriesView: View {
     @State private var viewModel: CategoriesViewModel
     @State private var editingCategory: Category?
+    @State private var viewingCategory: Category?
     @State private var pendingDelete: Category?
     @State private var showRules = false
     var onAddCategory: (() -> Void)?
@@ -35,6 +37,9 @@ struct CategoriesView: View {
         .onAppear { viewModel.load() }
         .sheet(item: $editingCategory, onDismiss: { viewModel.load() }) { category in
             NewCategoryView(viewModel: viewModel.makeEditViewModel(for: category))
+        }
+        .sheet(item: $viewingCategory) { category in
+            CategoryTransactionsView(viewModel: viewModel.makeCategoryTransactionsViewModel(for: category))
         }
         .sheet(isPresented: $showRules, onDismiss: { viewModel.load() }) {
             RulesView(viewModel: viewModel.makeRulesViewModel())
@@ -225,6 +230,11 @@ private extension CategoriesView {
                     onEdit: category.isSystem ? nil : { editingCategory = category },
                     onDelete: { pendingDelete = category }
                 )
+                // Whole-card tap drills into the category's transactions. The
+                // hover edit/delete buttons sit above this gesture, so they
+                // still win when clicked directly.
+                .contentShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+                .onTapGesture { viewingCategory = category }
             }
         }
     }

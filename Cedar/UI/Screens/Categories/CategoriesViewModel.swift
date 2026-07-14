@@ -214,6 +214,12 @@ final class CategoriesViewModel {
         RulesViewModel(container: container)
     }
 
+    /// The drill-in sheet listing one category's transactions, opened by
+    /// tapping a grid card.
+    func makeCategoryTransactionsViewModel(for category: Category) -> CategoryTransactionsViewModel {
+        CategoryTransactionsViewModel(container: container, category: category)
+    }
+
     @MainActor
     func deleteCategory(_ id: UUID) {
         do {
