@@ -117,6 +117,25 @@ final class GRDBTransactionRepositoryTests: XCTestCase {
         XCTAssertEqual(all.count, 2)
     }
 
+    func test_fetchAll_filteredBySearchText_matchesMerchantSubstringCaseInsensitively() throws {
+        try repository.save(makeTransaction(merchant: "Hudson Coffee Roasters"))
+        try repository.save(makeTransaction(merchant: "Loblaws"))
+
+        let results = try repository.fetchAll(filter: TransactionFilter(searchText: "coffee"))
+
+        XCTAssertEqual(results.map(\.merchant), ["Hudson Coffee Roasters"])
+    }
+
+    func test_fetchAll_filteredBySearchText_treatsLikeWildcardsAsLiterals() throws {
+        try repository.save(makeTransaction(merchant: "100% Juice Co"))
+        try repository.save(makeTransaction(merchant: "100 Proof Distillery"))
+
+        // "%" must match only the literal character, not act as a wildcard.
+        let results = try repository.fetchAll(filter: TransactionFilter(searchText: "100%"))
+
+        XCTAssertEqual(results.map(\.merchant), ["100% Juice Co"])
+    }
+
     // MARK: - Helpers
 
     private func makeTransaction(

@@ -17,35 +17,69 @@ struct FilterPill: View {
         Button {
             action()
         } label: {
-            HStack(spacing: AppSpacing.xs) {
-                Text(label)
-                    .appLabelStyle()
-                    .foregroundStyle(
-                        isActive ? Color.appOnSurface : Color.appOnSurfaceVariant
-                    )
+            FilterPillLabel(label: label, isActive: isActive, showsChevron: showsChevron)
+        }
+        .buttonStyle(.plain)
+    }
+}
 
-                if showsChevron {
-                    Image(systemName: "chevron.down")
-                        .imageScale(.small)
-                        .fontWeight(.thin)
-                        .foregroundStyle(
-                            isActive ? Color.appOnSurface : Color.appOnSurfaceVariant.opacity(0.7)
-                        )
-                }
-            }
-            .padding(.horizontal, AppSpacing.md)
-            .padding(.vertical, AppSpacing.sm)
-            .background(isActive ? Color.appSurfaceContainerHigh : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
-            .overlay {
-                RoundedRectangle(cornerRadius: AppRadius.full)
-                    .stroke(
-                        isActive ? Color.clear : Color.appOutlineVariant.opacity(0.2),
-                        lineWidth: 1
+// MARK: - FilterPillMenu
+// Same pill visual, but tapping opens a dropdown menu instead of firing an
+// action — the date/category/tag pickers above the transaction list.
+
+struct FilterPillMenu<Content: View>: View {
+    let label: String
+    var isActive: Bool = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Menu {
+            content()
+        } label: {
+            FilterPillLabel(label: label, isActive: isActive, showsChevron: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+// MARK: - Shared pill label
+
+private struct FilterPillLabel: View {
+    let label: String
+    let isActive: Bool
+    let showsChevron: Bool
+
+    var body: some View {
+        HStack(spacing: AppSpacing.xs) {
+            Text(label)
+                .appLabelStyle()
+                .foregroundStyle(
+                    isActive ? Color.appOnSurface : Color.appOnSurfaceVariant
+                )
+
+            if showsChevron {
+                Image(systemName: "chevron.down")
+                    .imageScale(.small)
+                    .fontWeight(.thin)
+                    .foregroundStyle(
+                        isActive ? Color.appOnSurface : Color.appOnSurfaceVariant.opacity(0.7)
                     )
             }
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.vertical, AppSpacing.sm)
+        .background(isActive ? Color.appSurfaceContainerHigh : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
+        .overlay {
+            RoundedRectangle(cornerRadius: AppRadius.full)
+                .stroke(
+                    isActive ? Color.clear : Color.appOutlineVariant.opacity(0.2),
+                    lineWidth: 1
+                )
+        }
     }
 }
 

@@ -25,6 +25,11 @@ class MockTransactionRepository: TransactionRepositoryProtocol {
         if let isUncategorized = filter.isUncategorized {
             results = results.filter { ($0.categoryId == nil) == isUncategorized }
         }
+        if let searchText = filter.searchText, !searchText.isEmpty {
+            results = results.filter {
+                $0.merchant.range(of: searchText, options: .caseInsensitive) != nil
+            }
+        }
         return results
     }
 

@@ -14,6 +14,7 @@ struct TransactionsView: View {
     @State private var pendingDelete: Transaction?
     @State private var pairingSource: Transaction?
     @State private var ruleEditorViewModel: RuleEditorViewModel?
+    @FocusState private var searchFocused: Bool
 
     init(viewModel: TransactionsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -97,9 +98,15 @@ private extension TransactionsView {
 private extension TransactionsView {
     var filterRow: some View {
         HStack(spacing: AppSpacing.sm) {
-            FilterPill(label: "All Dates", isActive: viewModel.isDateFilterActive,     action: {})
-            FilterPill(label: "Category",  isActive: viewModel.isCategoryFilterActive, action: {})
-            FilterPill(label: "Tags",      isActive: viewModel.isTagFilterActive,      action: {})
+            FilterPillMenu(label: viewModel.dateFilterLabel, isActive: viewModel.isDateFilterActive) {
+                dateFilterPicker
+            }
+            FilterPillMenu(label: viewModel.categoryFilterLabel, isActive: viewModel.isCategoryFilterActive) {
+                categoryFilterPicker
+            }
+            FilterPillMenu(label: viewModel.tagFilterLabel, isActive: viewModel.isTagFilterActive) {
+                tagFilterPicker
+            }
 
             // The review entry point: every uncategorized, non-transfer row.
             // Hidden while there's nothing uncategorized; kept visible while
@@ -115,9 +122,89 @@ private extension TransactionsView {
 
             Spacer()
 
+            searchField
+
             Text("Showing \(viewModel.totalCount) Transactions")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
+        }
+    }
+
+    /// Live merchant search, styled as a wide sibling of the filter pills:
+    /// ghost with the outline border while empty, filled while active.
+    var searchField: some View {
+        PickerSearchRow(
+            query: Binding(
+                get: { viewModel.searchText },
+                set: { viewModel.setSearchText($0) }
+            ),
+            focused: $searchFocused,
+            placeholder: "Search merchants",
+            onSubmit: {}
+        )
+        .frame(width: 220)
+        .background(
+            viewModel.searchText.isEmpty ? Color.clear : Color.appSurfaceContainerHigh
+        )
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
+        .overlay {
+            RoundedRectangle(cornerRadius: AppRadius.full)
+                .stroke(
+                    viewModel.searchText.isEmpty
+                        ? Color.appOutlineVariant.opacity(0.2)
+                        : Color.clear,
+                    lineWidth: 1
+                )
+        }
+    }
+
+    // Inline pickers so the current choice carries a checkmark; the nil tag is
+    // the "clear filter" row at the top of each menu.
+
+    var dateFilterPicker: some View {
+        Picker("Date Range", selection: Binding(
+            get: { viewModel.filterDateOption },
+            set: { viewModel.selectDateFilter($0) }
+        )) {
+            Text("All Dates").tag(TransactionsViewModel.DateFilterOption?.none)
+            ForEach(TransactionsViewModel.DateFilterOption.allCases, id: \.self) { option in
+                Text(option.label).tag(Optional(option))
+            }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    var categoryFilterPicker: some View {
+        Picker("Category", selection: Binding(
+            get: { viewModel.filterCategoryId },
+            set: { viewModel.selectCategoryFilter($0) }
+        )) {
+            Text("All Categories").tag(UUID?.none)
+            ForEach(viewModel.sortedCategories) { category in
+                Text(category.name).tag(Optional(category.id))
+            }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    @ViewBuilder
+    var tagFilterPicker: some View {
+        if viewModel.sortedTags.isEmpty {
+            Text("No tags yet")
+        } else {
+            Picker("Tag", selection: Binding(
+                get: { viewModel.filterTagId },
+                set: { viewModel.selectTagFilter($0) }
+            )) {
+                Text("All Tags").tag(UUID?.none)
+                ForEach(viewModel.sortedTags) { tag in
+                    Text(tag.name).tag(Optional(tag.id))
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
         }
     }
 }

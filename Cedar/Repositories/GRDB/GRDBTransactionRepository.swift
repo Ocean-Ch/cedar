@@ -132,6 +132,17 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
                         .filter(Transaction.Columns.date >= interval.start)
                         .filter(Transaction.Columns.date <= interval.end)
                 }
+                if let searchText = filter.searchText, !searchText.isEmpty {
+                    // LIKE is case-insensitive for ASCII; escape its wildcards
+                    // so a literal "%" or "_" in the query matches itself.
+                    let escaped = searchText
+                        .replacingOccurrences(of: "\\", with: "\\\\")
+                        .replacingOccurrences(of: "%", with: "\\%")
+                        .replacingOccurrences(of: "_", with: "\\_")
+                    request = request.filter(
+                        Transaction.Columns.merchant.like("%\(escaped)%", escape: "\\")
+                    )
+                }
                 if let tagId = filter.tagId {
                     let tagged = try Row.fetchAll(
                         dbConn,

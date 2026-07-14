@@ -13,6 +13,7 @@ final class TransactionsViewModel {
     var allTransactions: [Transaction] = []   // unfiltered — used for stat cards
     var categoryMap: [UUID: Category] = [:]
     var accountMap: [UUID: Account] = [:]
+    var tags: [Tag] = []
     var isLoading = false
     var errorMessage: String? = nil
 
@@ -21,13 +22,103 @@ final class TransactionsViewModel {
     // anything else that reloads — row actions like mark-seen or categorize —
     // must keep the user's "Load More" depth, so `loadTransactions` never resets.
 
-    var filterInterval: DateInterval? = nil { didSet { resetPagination() } }
+    var filterDateOption: DateFilterOption? = nil { didSet { resetPagination() } }
     var filterCategoryId: UUID? = nil { didSet { resetPagination() } }
     var filterTagId: UUID? = nil { didSet { resetPagination() } }
+    var searchText: String = "" { didSet { resetPagination() } }
 
-    var isDateFilterActive: Bool { filterInterval != nil }
+    /// Whitespace-only input means "no search", not "match nothing".
+    private var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var isDateFilterActive: Bool { filterDateOption != nil }
     var isCategoryFilterActive: Bool { filterCategoryId != nil }
     var isTagFilterActive: Bool { filterTagId != nil }
+
+    var dateFilterLabel: String { filterDateOption?.label ?? "All Dates" }
+
+    var categoryFilterLabel: String {
+        guard let id = filterCategoryId, let category = categoryMap[id] else { return "Category" }
+        return category.name
+    }
+
+    var tagFilterLabel: String {
+        guard let id = filterTagId, let tag = tags.first(where: { $0.id == id }) else { return "Tags" }
+        return tag.name
+    }
+
+    // MARK: - Date filter presets
+
+    /// Preset ranges for the date pill. Month/year-anchored (not rolling
+    /// windows) so the label always names a period the user can point at on a
+    /// calendar. The interval is recomputed on every load, so an active
+    /// "This Month" filter stays correct across a month boundary.
+    enum DateFilterOption: CaseIterable, Hashable {
+        case thisMonth
+        case lastMonth
+        case lastThreeMonths
+        case thisYear
+
+        var label: String {
+            switch self {
+            case .thisMonth: "This Month"
+            case .lastMonth: "Last Month"
+            case .lastThreeMonths: "Last 3 Months"
+            case .thisYear: "This Year"
+            }
+        }
+
+        var interval: DateInterval? {
+            let calendar = Calendar.current
+            let now = Date()
+            switch self {
+            case .thisMonth:
+                return calendar.dateInterval(of: .month, for: now)
+            case .lastMonth:
+                guard let anchor = calendar.date(byAdding: .month, value: -1, to: now) else { return nil }
+                return calendar.dateInterval(of: .month, for: anchor)
+            case .lastThreeMonths:
+                guard let anchor = calendar.date(byAdding: .month, value: -2, to: now),
+                      let start = calendar.dateInterval(of: .month, for: anchor)?.start else { return nil }
+                return DateInterval(start: start, end: now)
+            case .thisYear:
+                return calendar.dateInterval(of: .year, for: now)
+            }
+        }
+    }
+
+    // MARK: - Filter selection
+
+    @MainActor
+    func selectDateFilter(_ option: DateFilterOption?) {
+        filterDateOption = option
+        load()
+    }
+
+    /// A specific category and the Uncategorized queue contradict each other
+    /// (queue rows have no category), so picking one turns the queue off.
+    @MainActor
+    func selectCategoryFilter(_ id: UUID?) {
+        if id != nil { isReviewFilterActive = false }
+        filterCategoryId = id
+        load()
+    }
+
+    @MainActor
+    func selectTagFilter(_ id: UUID?) {
+        filterTagId = id
+        load()
+    }
+
+    /// Live search — reloads on every keystroke. The query is local SQLite,
+    /// so no debounce is needed.
+    @MainActor
+    func setSearchText(_ text: String) {
+        guard text != searchText else { return }
+        searchText = text
+        load()
+    }
 
     // MARK: - Review queue (uncategorized transactions)
 
@@ -113,6 +204,7 @@ final class TransactionsViewModel {
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAccountsUseCase: GetAccountsUseCase
+    private let getTagsUseCase: GetTagsUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
     private let updateTransactionUseCase: UpdateTransactionUseCase
     private let markTransferUseCase: MarkTransferUseCase
@@ -127,6 +219,7 @@ final class TransactionsViewModel {
         self.getTransactionsUseCase = container.getTransactions
         self.getCategoriesUseCase = container.getCategories
         self.getAccountsUseCase = container.getAccounts
+        self.getTagsUseCase = container.getTags
         self.deleteTransactionUseCase = container.deleteTransaction
         self.updateTransactionUseCase = container.updateTransaction
         self.markTransferUseCase = container.markTransfer
@@ -163,10 +256,20 @@ final class TransactionsViewModel {
         categoryMap.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    /// All tags, alphabetical — the Tags filter pill menu.
+    var sortedTags: [Tag] {
+        tags.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     @MainActor
     func toggleReviewFilter() {
         isReviewFilterActive.toggle()
-        if isReviewFilterActive { normalizeReviewSegment() }
+        if isReviewFilterActive {
+            // Mirror of selectCategoryFilter: the queue and a specific
+            // category can't both match, so the queue wins.
+            filterCategoryId = nil
+            normalizeReviewSegment()
+        }
         load()
     }
 
@@ -175,6 +278,7 @@ final class TransactionsViewModel {
     @MainActor
     func activateReviewFilter() {
         isReviewFilterActive = true
+        filterCategoryId = nil
         load()
         normalizeReviewSegment()
         load()
@@ -285,6 +389,7 @@ final class TransactionsViewModel {
             try loadTransactions()
             try loadCategories()
             try loadAccounts()
+            try loadTags()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -308,9 +413,10 @@ final class TransactionsViewModel {
         let filter = TransactionFilter(
             categoryId: filterCategoryId,
             tagId: filterTagId,
-            interval: filterInterval,
+            interval: filterDateOption?.interval,
             needsReview: isReviewFilterActive ? (reviewSegment == .unseen) : nil,
-            isUncategorized: isReviewFilterActive ? true : nil
+            isUncategorized: isReviewFilterActive ? true : nil,
+            searchText: trimmedSearchText.isEmpty ? nil : trimmedSearchText
         )
         transactions = try getTransactionsUseCase.execute(filter: filter)
         if isReviewFilterActive {
@@ -330,6 +436,11 @@ final class TransactionsViewModel {
     private func loadAccounts() throws {
         let accs = try getAccountsUseCase.execute()
         accountMap = Dictionary(uniqueKeysWithValues: accs.map { ($0.id, $0) })
+    }
+
+    @MainActor
+    private func loadTags() throws {
+        tags = try getTagsUseCase.execute()
     }
 }
 

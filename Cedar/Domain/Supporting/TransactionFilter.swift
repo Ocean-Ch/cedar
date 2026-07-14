@@ -12,6 +12,8 @@ struct TransactionFilter {
     /// `false` → only categorized transactions; `nil` → no constraint. Distinct
     /// from `categoryId`, which filters *to* a specific category.
     var isUncategorized: Bool?
+    /// Case-insensitive substring match on the merchant name.
+    var searchText: String?
 
     init(
         accountId: UUID? = nil,
@@ -21,7 +23,8 @@ struct TransactionFilter {
         isPending: Bool? = nil,
         isRecurring: Bool? = nil,
         needsReview: Bool? = nil,
-        isUncategorized: Bool? = nil
+        isUncategorized: Bool? = nil,
+        searchText: String? = nil
     ) {
         self.accountId = accountId
         self.categoryId = categoryId
@@ -31,5 +34,6 @@ struct TransactionFilter {
         self.isRecurring = isRecurring
         self.needsReview = needsReview
         self.isUncategorized = isUncategorized
+        self.searchText = searchText
     }
 }
