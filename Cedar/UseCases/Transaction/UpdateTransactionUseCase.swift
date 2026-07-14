@@ -10,6 +10,10 @@ struct UpdateTransactionUseCase {
         var merchant: String?
         var note: String?
         var categoryId: UUID?
+        /// Explicitly uncategorize (a nil `categoryId` means "no change", so
+        /// clearing needs its own signal). The row re-enters the review queue,
+        /// mirroring what delete-category does to orphaned transactions.
+        var clearCategory: Bool = false
         var tagIds: [UUID]?
         var receiptImagePath: String?
         var isRecurring: Bool?
@@ -46,7 +50,14 @@ struct UpdateTransactionUseCase {
         if let note = input.note {
             transaction.note = note
         }
-        if let categoryId = input.categoryId {
+        if input.clearCategory {
+            guard input.categoryId == nil else {
+                throw AppError.validationFailed("Cannot both set and clear the category")
+            }
+            transaction.categoryId = nil
+            transaction.categorySource = nil
+            transaction.needsReview = true
+        } else if let categoryId = input.categoryId {
             transaction.categoryId = categoryId
             // A user-chosen category is direct intent: it outranks every auto
             // layer and resolves any pending review.

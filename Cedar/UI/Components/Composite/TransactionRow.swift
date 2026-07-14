@@ -91,7 +91,7 @@ struct TransactionRow: View {
     }
 
     private var iconColor: Color {
-        if let hex = categoryColor { return Color(hex: hex) }
+        if let categoryColor { return Color.from(categoryColor: categoryColor) }
         return Color.appSurfaceContainerHigh
     }
 

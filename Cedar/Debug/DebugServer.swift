@@ -30,6 +30,9 @@ final class DebugServer: @unchecked Sendable {
 
     private let container: DependencyContainer
     private var listenFD: Int32 = -1
+    /// When this server (process) came up — exposed via /health so a client
+    /// can tell a fresh relaunch from a stale instance still holding the port.
+    private let launchedAt = Date()
 
     init(container: DependencyContainer) {
         self.container = container
@@ -65,7 +68,17 @@ final class DebugServer: @unchecked Sendable {
             }
         }
         guard bound == 0 else {
-            NSLog("[DebugServer] bind() failed on port \(port) (errno \(errno))")
+            // EADDRINUSE almost always means an older Cedar instance is still
+            // running and serving the port — this build came up fine, but every
+            // API client is talking to the OLD one. Compare /health's
+            // launchedAt/pid to detect that from outside.
+            NSLog("""
+                [DebugServer] bind() failed on port \(port) (errno \(errno)\
+                \(errno == EADDRINUSE ? ", address in use" : "")). \
+                A previous Cedar instance is likely still serving this port — \
+                quit it (check /health launchedAt/pid) and relaunch, or API \
+                calls will keep hitting the stale build.
+                """)
             close(fd); return
         }
         guard Darwin.listen(fd, 8) == 0 else {
@@ -174,6 +187,8 @@ final class DebugServer: @unchecked Sendable {
             environment: PlaidEnvironment.current.name,
             databaseFile: PlaidEnvironment.current.databaseFileName,
             mainActorResponsive: responsive,
+            pid: ProcessInfo.processInfo.processIdentifier,
+            launchedAt: launchedAt,
             time: Date(),
             routes: Self.routeList)
         return (200, (try? Self.encodeJSON(dto)) ?? Self.errorJSON("internal error"))
@@ -250,7 +265,7 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/reconcile-balances {connectionId?}",
         "POST /actions/mark-transfer {firstId, secondId}",
         "POST /actions/unmark-transfer {id}",
-        "POST /actions/set-category {transactionId, categoryId | categoryName}",
+        "POST /actions/set-category {transactionId, categoryId | categoryName | clear:true}",
         "POST /actions/mark-seen {ids: [uuid]}",
         "POST /actions/create-rule {merchantContains, categoryId | categoryName, name?}",
         "POST /actions/run-categorization {scope?: backlog|reapply}",
@@ -292,8 +307,16 @@ final class DebugServer: @unchecked Sendable {
                 guard let transactionId = Self.uuid(params, "transactionId") else {
                     return (400, Self.errorJSON("transactionId (uuid) is required"))
                 }
+                if (params["clear"] as? Bool) == true {
+                    guard params["categoryId"] == nil, params["categoryName"] == nil else {
+                        return (400, Self.errorJSON("clear:true cannot be combined with categoryId/categoryName"))
+                    }
+                    _ = try container.updateTransaction.execute(
+                        .init(id: transactionId, clearCategory: true))
+                    return (200, try Self.encodeJSON(["ok": "true", "categoryId": ""]))
+                }
                 guard let categoryId = try resolveCategory(params) else {
-                    return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+                    return (400, Self.errorJSON("categoryId (uuid), categoryName (existing category), or clear:true is required"))
                 }
                 _ = try container.updateTransaction.execute(
                     .init(id: transactionId, categoryId: categoryId))
@@ -635,7 +658,8 @@ final class DebugServer: @unchecked Sendable {
                 categoryName: t.categoryId.flatMap { categoriesById[$0] },
                 isPending: t.isPending, needsReview: t.needsReview,
                 importSource: t.importSource, plaidTransactionId: t.plaidTransactionId, note: t.note,
-                transferPairId: t.transferPairId?.uuidString, plaidCategory: t.plaidCategory)
+                transferPairId: t.transferPairId?.uuidString,
+                transferSource: t.transferSource?.rawValue, plaidCategory: t.plaidCategory)
         }
         var echo: [String: String] = [:]
         for key in ["review", "pending", "accountId", "limit", "transfers"] where query[key] != nil { echo[key] = query[key] }
@@ -987,6 +1011,11 @@ private struct HealthDTO: Encodable {
     /// False while a long action or query occupies the main actor — other
     /// endpoints will queue behind it until this returns to true.
     let mainActorResponsive: Bool
+    /// Identify *which* instance answered: after a relaunch, an unchanged
+    /// pid/launchedAt means a stale instance still holds the port (its
+    /// replacement's bind() failed) and is serving an old build.
+    let pid: Int32
+    let launchedAt: Date
     let time: Date
     let routes: [String]
 }
@@ -1039,6 +1068,8 @@ private struct TransactionDTO: Encodable {
     let plaidTransactionId: String?
     let note: String?
     let transferPairId: String?
+    /// "manual" | "auto" — manual pairs survive sync's reconcile pass.
+    let transferSource: String?
     let plaidCategory: String?
 }
 

@@ -44,6 +44,10 @@ struct MarkTransferUseCase {
         let pairId = UUID()
         first.transferPairId = pairId
         second.transferPairId = pairId
+        // Direct user intent: the sync's reconcile pass never unlinks a
+        // manual pair, however much it resembles an automatic match.
+        first.transferSource = .manual
+        second.transferSource = .manual
         try transactions.saveAll([first, second])
     }
 }

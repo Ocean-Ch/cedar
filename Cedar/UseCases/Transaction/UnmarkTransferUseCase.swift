@@ -23,6 +23,7 @@ struct UnmarkTransferUseCase {
         let cleared = try transactions.fetchTransfer(pairId: pairId).map { leg -> Transaction in
             var updated = leg
             updated.transferPairId = nil
+            updated.transferSource = nil
             return updated
         }
         try transactions.saveAll(cleared)

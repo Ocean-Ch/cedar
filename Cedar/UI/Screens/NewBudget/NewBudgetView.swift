@@ -64,7 +64,7 @@ private extension NewBudgetView {
                 HStack(spacing: AppSpacing.sm) {
                     Image(systemName: selected.icon)
                         .imageScale(.small)
-                        .foregroundStyle(Color(hex: selected.color))
+                        .foregroundStyle(Color.from(categoryColor: selected.color))
                     Text(selected.name)
                         .font(.appBody)
                         .foregroundStyle(Color.appOnSurface)
@@ -78,7 +78,7 @@ private extension NewBudgetView {
                 label: "Category",
                 placeholder: "Select Category",
                 name: \.name,
-                icon: { ($0.icon, Color(hex: $0.color)) }
+                icon: { ($0.icon, Color.from(categoryColor: $0.color)) }
             )
         }
     }

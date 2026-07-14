@@ -266,6 +266,7 @@ final class PlaidSyncEngine {
                 if let pairId = existing.transferPairId {
                     for var leg in try transactions.fetchTransfer(pairId: pairId) where leg.id != existing.id {
                         leg.transferPairId = nil
+                        leg.transferSource = nil
                         try transactions.save(leg)
                     }
                 }
@@ -438,6 +439,8 @@ final class PlaidSyncEngine {
             var inLeg = inflow
             outLeg.transferPairId = pairId
             inLeg.transferPairId = pairId
+            outLeg.transferSource = .auto
+            inLeg.transferSource = .auto
             // A transfer is not spending: drop any auto-suggested category so
             // the leg can't pollute reports, and take it out of the review
             // queue — pairing *is* its classification. A manually categorized
@@ -466,23 +469,22 @@ final class PlaidSyncEngine {
     ///    removed by the bank, or deleted out-of-band). A lone "transfer" is
     ///    excluded from spending with nothing to net against, so it silently
     ///    hides real money movement. Always un-paired, whatever its source.
-    /// 2. **Rules that have since tightened** — a two-legged, equal-magnitude,
-    ///    all-Plaid pair (the automatic matcher's signature) whose categories no
-    ///    longer pass `isAutoPairable` — e.g. a Zelle send or wire the old,
-    ///    broader gate matched. Un-paired so it counts as spending again;
-    ///    `pairTransfers` won't re-pair it because the category is now excluded.
+    /// 2. **Rules that have since tightened** — an *auto-paired* pair (every
+    ///    leg carries `transferSource == .auto`) whose categories no longer
+    ///    pass `isAutoPairable` — e.g. a Zelle send or wire the old, broader
+    ///    gate matched — or whose legs sit in accounts of different currencies
+    ///    (a real transfer never moves the same number across two currencies;
+    ///    such a pair predates the matcher's same-currency guard). Un-paired so
+    ///    it counts as spending again; `pairTransfers` won't re-pair it because
+    ///    the gate now excludes it.
     ///
-    /// Deliberately conservative: unequal-magnitude pairs (cross-currency),
-    /// pairs with any non-Plaid leg, and pairs of three-plus legs are all left
-    /// untouched, so a deliberate manual `MarkTransferUseCase` pairing is never
-    /// second-guessed. Idempotent — a healthy pair is inspected and left as-is.
-    /// Internal (not private) so the reconciliation path can be unit-tested.
-    ///
-    /// One extra rule for the auto-matcher's signature (two legs, all-Plaid,
-    /// equal magnitude): if the legs sit in accounts of *different currencies*,
-    /// unlink. A real transfer never moves the same number across two
-    /// currencies, so such a pair can only be a false match from before the
-    /// matcher gained its same-currency guard.
+    /// Provenance decides rule 2: only pairs the matcher itself made are
+    /// re-examined. A `manual` pair — whatever its shape, including two
+    /// equal-magnitude Plaid legs — is direct user intent and is only ever
+    /// undone by an explicit unmark. (Migration 008 backfills pre-provenance
+    /// pairs as manual for the same reason.) Idempotent — a healthy pair is
+    /// inspected and left as-is. Internal (not private) so the reconciliation
+    /// path can be unit-tested.
     func reconcileTransferPairs() {
         let paired = ((try? transactions.fetchAll(filter: TransactionFilter())) ?? [])
             .filter { $0.transferPairId != nil }
@@ -493,18 +495,20 @@ final class PlaidSyncEngine {
             let unlink: Bool
             if legs.count < 2 {
                 unlink = true  // orphaned — broken regardless of how it was made
-            } else if legs.count == 2,
+            } else if legs.allSatisfy({ $0.transferSource == .auto }),
+                      legs.count == 2,
                       legs.allSatisfy({ $0.importSource == "plaid" }),
                       abs(legs[0].amount) == abs(legs[1].amount) {
                 let crossCurrency = Set(legs.compactMap { currencies[$0.accountId] }).count > 1
                 unlink = crossCurrency || !legs.allSatisfy { Self.isAutoPairable($0.plaidCategory) }
             } else {
-                unlink = false  // manual / cross-currency / multi-leg — leave alone
+                unlink = false  // manual (or legacy-unknown) — leave alone
             }
             guard unlink else { continue }
             for leg in legs {
                 var cleared = leg
                 cleared.transferPairId = nil
+                cleared.transferSource = nil
                 // The leg counts as spending again; if it has no category it
                 // re-enters the review backlog so the next backfill pass (or
                 // the user) can place it.

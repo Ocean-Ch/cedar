@@ -44,7 +44,8 @@ struct CreateTransferUseCase {
             isRecurring: false,
             recurrenceRule: nil,
             transferPairId: pairId,
-            isPending: false
+            isPending: false,
+            transferSource: .manual
         )
         let credit = Transaction(
             id: UUID(),
@@ -59,7 +60,8 @@ struct CreateTransferUseCase {
             isRecurring: false,
             recurrenceRule: nil,
             transferPairId: pairId,
-            isPending: false
+            isPending: false,
+            transferSource: .manual
         )
 
         try transactions.saveAll([debit, credit])

@@ -40,6 +40,9 @@ final class MarkTransferUseCaseTests: XCTestCase {
         let savedIn = try XCTUnwrap(repo.fetch(id: inflow.id))
         XCTAssertNotNil(savedOut.transferPairId)
         XCTAssertEqual(savedOut.transferPairId, savedIn.transferPairId)
+        XCTAssertEqual(savedOut.transferSource, .manual,
+                       "hand-made pairs must carry manual provenance so sync never unlinks them")
+        XCTAssertEqual(savedIn.transferSource, .manual)
     }
 
     func test_rejectsSameAccount() throws {
@@ -79,5 +82,7 @@ final class MarkTransferUseCaseTests: XCTestCase {
 
         XCTAssertNil(try XCTUnwrap(repo.fetch(id: out.id)).transferPairId)
         XCTAssertNil(try XCTUnwrap(repo.fetch(id: inflow.id)).transferPairId)
+        XCTAssertNil(try XCTUnwrap(repo.fetch(id: out.id)).transferSource)
+        XCTAssertNil(try XCTUnwrap(repo.fetch(id: inflow.id)).transferSource)
     }
 }

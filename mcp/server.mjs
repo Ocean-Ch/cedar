@@ -76,7 +76,7 @@ function tool(name, description, shape, handler) {
 
 tool(
   "cedar_health",
-  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session. mainActorResponsive: false means a long action or query is occupying the app and other endpoints will queue behind it — wait and re-check rather than retrying them.",
+  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session. mainActorResponsive: false means a long action or query is occupying the app and other endpoints will queue behind it — wait and re-check rather than retrying them. pid/launchedAt identify the serving instance: if they don't change after the user relaunches the app, a stale instance still holds the port — ask the user to quit ALL Cedar instances and relaunch.",
   {},
   () => call("GET", "/health")
 );
@@ -188,7 +188,7 @@ tool(
 
 tool(
   "cedar_mark_transfer",
-  "Pair two existing transactions as one internal transfer (one negative leg, one positive, different accounts; cross-currency legs with different magnitudes are fine). Paired transfers drop out of spending/income reports.",
+  "Pair two existing transactions as one internal transfer (one negative leg, one positive, different accounts; cross-currency legs with different magnitudes are fine). Paired transfers drop out of spending/income reports. The pair is stamped transferSource:'manual', so sync's automatic reconcile pass never unlinks it — only cedar_unmark_transfer does.",
   {
     firstId: z.string().uuid().describe("Transaction id of one leg"),
     secondId: z.string().uuid().describe("Transaction id of the other leg"),
@@ -205,11 +205,12 @@ tool(
 
 tool(
   "cedar_set_category",
-  "Categorize one transaction (stamps the category as user-intent 'manual' and clears its review flag). Identify the category by id or by exact name (case-insensitive).",
+  "Categorize one transaction (stamps the category as user-intent 'manual' and clears its review flag). Identify the category by id or by exact name (case-insensitive). Pass clear:true instead to uncategorize — the row re-enters the review queue (follow with cedar_mark_seen to acknowledge it).",
   {
     transactionId: z.string().uuid(),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId, e.g. \"Groceries\""),
+    clear: z.boolean().optional().describe("Remove the category instead (mutually exclusive with categoryId/categoryName)"),
   },
   (args) => call("POST", "/actions/set-category", { body: args })
 );

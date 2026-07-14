@@ -114,7 +114,7 @@ private extension NewTransactionView {
             label: "Category",
             placeholder: "Select Category",
             name: \.name,
-            icon: { (systemName: $0.icon, color: Color(hex: $0.color)) },
+            icon: { (systemName: $0.icon, color: Color.from(categoryColor: $0.color)) },
             includeNone: true
         )
     }

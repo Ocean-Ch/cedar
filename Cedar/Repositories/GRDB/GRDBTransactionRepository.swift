@@ -24,6 +24,7 @@ extension Transaction: FetchableRecord, PersistableRecord {
         static let needsReview = Column("needsReview")
         static let plaidCategory = Column("plaidCategory")
         static let categorySource = Column("categorySource")
+        static let transferSource = Column("transferSource")
     }
 
     init(row: Row) throws {
@@ -46,6 +47,7 @@ extension Transaction: FetchableRecord, PersistableRecord {
         let needsReview: Bool = row["needsReview"]
         let plaidCategory: String? = row["plaidCategory"]
         let categorySource = (row["categorySource"] as String?).flatMap(CategorySource.init(rawValue:))
+        let transferSource = (row["transferSource"] as String?).flatMap(TransferSource.init(rawValue:))
 
         self.init(
             id: id,
@@ -65,7 +67,8 @@ extension Transaction: FetchableRecord, PersistableRecord {
             importSource: importSource,
             needsReview: needsReview,
             plaidCategory: plaidCategory,
-            categorySource: categorySource
+            categorySource: categorySource,
+            transferSource: transferSource
         )
     }
 
@@ -88,6 +91,7 @@ extension Transaction: FetchableRecord, PersistableRecord {
         container["needsReview"] = needsReview
         container["plaidCategory"] = plaidCategory
         container["categorySource"] = categorySource?.rawValue
+        container["transferSource"] = transferSource?.rawValue
     }
 }
 

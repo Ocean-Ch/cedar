@@ -48,13 +48,15 @@ final class TransferReconcileTests: XCTestCase {
         pairId: UUID?,
         category: String? = "TRANSFER_OUT_ACCOUNT_TRANSFER",
         source: String = "plaid",
-        plaidId: String? = nil
+        plaidId: String? = nil,
+        transferSource: TransferSource? = nil
     ) -> Transaction {
         let txn = Transaction(
             id: UUID(), createdAt: Date(), accountId: account,
             amount: Decimal(string: amount)!, date: Date(), merchant: "test",
             transferPairId: pairId, plaidTransactionId: plaidId,
-            importSource: source, plaidCategory: category)
+            importSource: source, plaidCategory: category,
+            transferSource: transferSource)
         try! container.transactionRepo.save(txn)
         return txn
     }
@@ -83,18 +85,23 @@ final class TransferReconcileTests: XCTestCase {
 
     func test_reconcile_unlinksExcludedCategoryPair() {
         let pairId = UUID()
-        // A $3,000 wire coincidentally matched a $3,000 inflow under the old gate.
-        let wire = saveTxn(amount: "-3000.00", account: accountA, pairId: pairId, category: "TRANSFER_OUT_WIRE")
-        let inflow = saveTxn(amount: "3000.00", account: accountB, pairId: pairId, category: "TRANSFER_IN_OTHER_TRANSFER_IN")
+        // A $3,000 wire the old, broader auto-gate matched to a $3,000 inflow.
+        let wire = saveTxn(amount: "-3000.00", account: accountA, pairId: pairId,
+                           category: "TRANSFER_OUT_WIRE", transferSource: .auto)
+        let inflow = saveTxn(amount: "3000.00", account: accountB, pairId: pairId,
+                             category: "TRANSFER_IN_OTHER_TRANSFER_IN", transferSource: .auto)
         engine.reconcileTransferPairs()
         XCTAssertNil(fetch(wire.id)?.transferPairId)
         XCTAssertNil(fetch(inflow.id)?.transferPairId)
+        XCTAssertNil(fetch(wire.id)?.transferSource, "unlinking must clear provenance too")
     }
 
     func test_reconcile_keepsHealthyInternalPair() {
         let pairId = UUID()
-        let out = saveTxn(amount: "-500.00", account: accountA, pairId: pairId, category: "TRANSFER_OUT_SAVINGS")
-        let inflow = saveTxn(amount: "500.00", account: accountB, pairId: pairId, category: "TRANSFER_IN_ACCOUNT_TRANSFER")
+        let out = saveTxn(amount: "-500.00", account: accountA, pairId: pairId,
+                          category: "TRANSFER_OUT_SAVINGS", transferSource: .auto)
+        let inflow = saveTxn(amount: "500.00", account: accountB, pairId: pairId,
+                             category: "TRANSFER_IN_ACCOUNT_TRANSFER", transferSource: .auto)
         engine.reconcileTransferPairs()
         XCTAssertEqual(fetch(out.id)?.transferPairId, pairId, "a valid internal transfer must stay paired")
         XCTAssertEqual(fetch(inflow.id)?.transferPairId, pairId)
@@ -110,9 +117,9 @@ final class TransferReconcileTests: XCTestCase {
                     type: .chequing, currency: "CAD", openingBalance: 0))
         let pairId = UUID()
         let usdOut = saveTxn(amount: "-500.00", account: accountA, pairId: pairId,
-                             category: "TRANSFER_OUT_SAVINGS")
+                             category: "TRANSFER_OUT_SAVINGS", transferSource: .auto)
         let cadIn = saveTxn(amount: "500.00", account: cadAccount, pairId: pairId,
-                            category: "TRANSFER_IN_ACCOUNT_TRANSFER")
+                            category: "TRANSFER_IN_ACCOUNT_TRANSFER", transferSource: .auto)
         engine.reconcileTransferPairs()
         XCTAssertNil(fetch(usdOut.id)?.transferPairId)
         XCTAssertNil(fetch(cadIn.id)?.transferPairId)
@@ -122,11 +129,44 @@ final class TransferReconcileTests: XCTestCase {
     /// marks). Reconcile must never undo a deliberate manual pairing.
     func test_reconcile_preservesManualUnequalPair() {
         let pairId = UUID()
-        let income = saveTxn(amount: "1415.76", account: accountA, pairId: pairId, category: "INCOME_CONTRACTOR")
-        let out = saveTxn(amount: "-1000.00", account: accountB, pairId: pairId, category: "TRANSFER_OUT_ACCOUNT_TRANSFER")
+        let income = saveTxn(amount: "1415.76", account: accountA, pairId: pairId,
+                             category: "INCOME_CONTRACTOR", transferSource: .manual)
+        let out = saveTxn(amount: "-1000.00", account: accountB, pairId: pairId,
+                          category: "TRANSFER_OUT_ACCOUNT_TRANSFER", transferSource: .manual)
         engine.reconcileTransferPairs()
         XCTAssertEqual(fetch(income.id)?.transferPairId, pairId, "a manual cross-amount pair must be left alone")
         XCTAssertEqual(fetch(out.id)?.transferPairId, pairId)
+    }
+
+    /// The 2026-07 regression behind the MCP agent's "silent no-op": a manual
+    /// pairing of two equal-magnitude Plaid legs (a self-transfer whose inflow
+    /// Plaid mislabeled INCOME_CONTRACTOR) has the auto-matcher's exact shape,
+    /// and reconcile used to unlink it on the next sync. Provenance now
+    /// protects it: manual pairs are only undone by an explicit unmark.
+    func test_reconcile_preservesManualEqualMagnitudePlaidPair() {
+        let pairId = UUID()
+        let out = saveTxn(amount: "-3000.00", account: accountA, pairId: pairId,
+                          category: "TRANSFER_OUT_ACCOUNT_TRANSFER", transferSource: .manual)
+        let inflow = saveTxn(amount: "3000.00", account: accountB, pairId: pairId,
+                             category: "INCOME_CONTRACTOR", transferSource: .manual)
+        engine.reconcileTransferPairs()
+        XCTAssertEqual(fetch(out.id)?.transferPairId, pairId,
+                       "a manual pair must survive reconcile even in the auto-matcher's shape")
+        XCTAssertEqual(fetch(inflow.id)?.transferPairId, pairId)
+    }
+
+    /// Pre-provenance rows (nil transferSource) can't prove they were
+    /// auto-made, so rule 2 must leave them alone — migration 008 backfills
+    /// them as manual for the same reason. Only orphan cleanup still applies.
+    func test_reconcile_preservesLegacyPairWithoutProvenance() {
+        let pairId = UUID()
+        let out = saveTxn(amount: "-200.00", account: accountA, pairId: pairId,
+                          category: "TRANSFER_OUT_WIRE")
+        let inflow = saveTxn(amount: "200.00", account: accountB, pairId: pairId,
+                             category: "TRANSFER_IN_WIRE")
+        engine.reconcileTransferPairs()
+        XCTAssertEqual(fetch(out.id)?.transferPairId, pairId)
+        XCTAssertEqual(fetch(inflow.id)?.transferPairId, pairId)
     }
 
     // MARK: - Removed path: no new orphans
@@ -134,14 +174,17 @@ final class TransferReconcileTests: XCTestCase {
     func test_removed_unpairsSurvivingLeg() throws {
         let pairId = UUID()
         let survivor = saveTxn(amount: "-300.00", account: accountA, pairId: pairId,
-                               category: "TRANSFER_OUT_ACCOUNT_TRANSFER", plaidId: "keep")
+                               category: "TRANSFER_OUT_ACCOUNT_TRANSFER", plaidId: "keep",
+                               transferSource: .auto)
         let doomed = saveTxn(amount: "300.00", account: accountB, pairId: pairId,
-                             category: "TRANSFER_IN_ACCOUNT_TRANSFER", plaidId: "gone")
+                             category: "TRANSFER_IN_ACCOUNT_TRANSFER", plaidId: "gone",
+                             transferSource: .auto)
 
         _ = try engine.applyPage(page(removed: ["gone"]), rules: [])
 
         XCTAssertNil(fetch(doomed.id), "removed leg must be deleted")
         XCTAssertNotNil(fetch(survivor.id), "the other leg is real and must remain")
         XCTAssertNil(fetch(survivor.id)?.transferPairId, "survivor must be un-paired, not left orphaned")
+        XCTAssertNil(fetch(survivor.id)?.transferSource)
     }
 }

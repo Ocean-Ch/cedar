@@ -24,6 +24,10 @@ struct Transaction: Equatable, Identifiable {
     /// Which layer set `categoryId` (see `CategorySource`). `nil` when
     /// uncategorized. Auto sources are re-derivable; `manual` never is.
     var categorySource: CategorySource?
+    /// Who set `transferPairId` (see `TransferSource`). `nil` when unpaired.
+    /// `auto` pairs may be unlinked by the sync's reconcile pass; `manual`
+    /// pairs are only ever undone by an explicit unmark.
+    var transferSource: TransferSource?
 
     init(
         id: UUID,
@@ -43,7 +47,8 @@ struct Transaction: Equatable, Identifiable {
         importSource: String? = nil,
         needsReview: Bool = false,
         plaidCategory: String? = nil,
-        categorySource: CategorySource? = nil
+        categorySource: CategorySource? = nil,
+        transferSource: TransferSource? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -63,5 +68,6 @@ struct Transaction: Equatable, Identifiable {
         self.needsReview = needsReview
         self.plaidCategory = plaidCategory
         self.categorySource = categorySource
+        self.transferSource = transferSource
     }
 }
