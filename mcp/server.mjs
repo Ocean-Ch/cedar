@@ -24,10 +24,10 @@ const server = new McpServer(
       "CEDAR_DEBUG_API set). Call cedar_health first: it reports whether the app is up",
       "and — important — whether it is running against the PRODUCTION database",
       "(cedar.sqlite, the user's real finances) or a sandbox/mock one. Mutating tools",
-      "(sync, reconcile, mark_transfer, set_category, create_rule…) change real data in",
-      "production; prefer read tools for analysis and confirm with the user before bulk",
-      "mutations. cedar_query accepts arbitrary read-only SQL for anything the shaped",
-      "tools don't cover.",
+      "(sync, reconcile, mark_transfer, set_category, create_rule, account/transaction",
+      "CRUD…) change real data in production; prefer read tools for analysis and",
+      "confirm with the user before bulk mutations and any delete. cedar_query accepts",
+      "arbitrary read-only SQL for anything the shaped tools don't cover.",
     ].join(" "),
   }
 );
@@ -279,6 +279,79 @@ tool(
     reassignToName: z.string().optional().describe("Alternative to reassignToId"),
   },
   (args) => call("POST", "/actions/delete-category", { body: args })
+);
+
+// ---------- Account & transaction CRUD ----------
+
+const accountTypes = z.enum(["chequing", "savings", "credit", "investment", "cash"]);
+
+tool(
+  "cedar_create_account",
+  "Create a manual account. openingBalance is written once and can never be adjusted afterwards (live balance = openingBalance + transactions), so set it now if the account isn't starting from zero. Signed: a credit card carrying a balance starts negative.",
+  {
+    name: z.string().describe('Account name, e.g. "EQ Savings"'),
+    type: accountTypes,
+    currency: z.string().describe('ISO code, e.g. "CAD"'),
+    openingBalance: z.string().optional().describe('Signed decimal string, e.g. "1234.56" (default 0)'),
+  },
+  (args) => call("POST", "/actions/create-account", { body: args })
+);
+
+tool(
+  "cedar_update_account",
+  "Rename, retype, or (manual accounts only) change the currency of an account. Currency changes on Plaid-linked accounts are refused — balances and transfer matching assume the bank's currency.",
+  {
+    accountId: z.string().uuid(),
+    name: z.string().optional(),
+    type: accountTypes.optional(),
+    currency: z.string().optional().describe("ISO code — refused on Plaid-linked accounts"),
+  },
+  (args) => call("POST", "/actions/update-account", { body: args })
+);
+
+tool(
+  "cedar_delete_account",
+  "Delete a manual account AND all its transactions, including the partner leg of every transfer pair on OTHER accounts — highly destructive. Two-step: call without confirm for a dry-run that reports the blast radius (nothing is deleted), show it to the user and get their go-ahead, then repeat with confirm:true. Plaid-linked accounts are always refused — the user must unlink in Settings first.",
+  {
+    accountId: z.string().uuid(),
+    confirm: z.boolean().optional().describe("true = actually delete; omit for the dry-run preview"),
+  },
+  (args) => call("POST", "/actions/delete-account", { body: args })
+);
+
+tool(
+  "cedar_create_transaction",
+  "Record a manual transaction. Amount is a signed decimal string (negative = money out). Prefer manual accounts: on a Plaid-linked account the bank may later sync the same purchase as a second copy that cannot be deduplicated against this row (the response carries a warning when that risk exists).",
+  {
+    accountId: z.string().uuid(),
+    date: z.string().describe("YYYY-MM-DD"),
+    amount: z.string().describe('Signed decimal string, e.g. "-12.34" (negative = money out)'),
+    merchant: z.string(),
+    note: z.string().optional(),
+    categoryId: z.string().uuid().optional(),
+    categoryName: z.string().optional().describe("Alternative to categoryId, e.g. \"Groceries\""),
+  },
+  (args) => call("POST", "/actions/create-transaction", { body: args })
+);
+
+tool(
+  "cedar_update_transaction",
+  "Edit a transaction's amount, date, merchant, or note. On Plaid-imported rows the bank-owned facts (amount, date, merchant) are refused so Cedar never silently drifts from the bank — only note is editable there; use cedar_set_category for the category.",
+  {
+    transactionId: z.string().uuid(),
+    amount: z.string().optional().describe('Signed decimal string, e.g. "-12.34"'),
+    date: z.string().optional().describe("YYYY-MM-DD"),
+    merchant: z.string().optional(),
+    note: z.string().optional(),
+  },
+  (args) => call("POST", "/actions/update-transaction", { body: args })
+);
+
+tool(
+  "cedar_delete_transaction",
+  "Delete a transaction — destructive, confirm with the user first. If it is one leg of a transfer pair, BOTH legs are deleted (otherwise the surviving leg would mis-state the other account's balance). Deleting a Plaid-imported row makes Cedar's balance diverge from the bank; the response warns when so.",
+  { transactionId: z.string().uuid() },
+  ({ transactionId }) => call("POST", "/actions/delete-transaction", { body: { transactionId } })
 );
 
 tool(

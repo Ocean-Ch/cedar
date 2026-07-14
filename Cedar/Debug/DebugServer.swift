@@ -272,6 +272,12 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/create-category {name, kind?: expense|income, color?, icon?, parentCategoryId? | parentCategoryName?}",
         "POST /actions/update-category {categoryId | categoryName, name?, kind?, color?, icon?}",
         "POST /actions/delete-category {categoryId | categoryName, reassignToId? | reassignToName?}",
+        "POST /actions/create-account {name, type: chequing|savings|credit|investment|cash, currency, openingBalance?}",
+        "POST /actions/update-account {accountId, name?, type?, currency?}",
+        "POST /actions/delete-account {accountId, confirm?: true} — omit confirm for a dry-run preview; Plaid-linked accounts are refused",
+        "POST /actions/create-transaction {accountId, date: YYYY-MM-DD, amount, merchant, note?, categoryId? | categoryName?}",
+        "POST /actions/update-transaction {transactionId, amount?, date?, merchant?, note?}",
+        "POST /actions/delete-transaction {transactionId}",
     ]
 
     // MARK: - Actions (main actor)
@@ -359,6 +365,18 @@ final class DebugServer: @unchecked Sendable {
                 return try updateCategoryAction(params)
             case "/actions/delete-category":
                 return try deleteCategoryAction(params)
+            case "/actions/create-account":
+                return try createAccountAction(params)
+            case "/actions/update-account":
+                return try updateAccountAction(params)
+            case "/actions/delete-account":
+                return try deleteAccountAction(params)
+            case "/actions/create-transaction":
+                return try createTransactionAction(params)
+            case "/actions/update-transaction":
+                return try updateTransactionAction(params)
+            case "/actions/delete-transaction":
+                return try deleteTransactionAction(params)
             default:
                 return (404, try Self.encodeJSON(NotFoundDTO(error: "unknown action", routes: Self.routeList)))
             }
@@ -491,6 +509,234 @@ final class DebugServer: @unchecked Sendable {
             reassignedTo: reassignTo.flatMap { rid in all.first { $0.id == rid }?.name },
             transactionsAffected: transactionsAffected,
             rulesAffected: rulesAffected)))
+    }
+
+    // MARK: - Account / transaction CRUD actions (main actor)
+
+    /// The Plaid link for a Cedar account, if any — the gate that keeps this
+    /// API from deleting bank-synced accounts or editing bank-owned fields.
+    @MainActor
+    private func plaidLink(accountId: UUID) throws -> PlaidAccountLink? {
+        try container.plaidAccountLinkRepo.fetchAll().first { $0.cedarAccountId == accountId }
+    }
+
+    /// Parses an optional `type` param; nil means the key was absent.
+    private static func accountType(_ params: [String: Any]) throws -> AccountType? {
+        guard let raw = params["type"] as? String else { return nil }
+        guard let type = AccountType(rawValue: raw) else {
+            throw AppError.validationFailed(
+                "type must be one of \(AccountType.allCases.map(\.rawValue).joined(separator: "|"))")
+        }
+        return type
+    }
+
+    /// Parses a money param that may arrive as a JSON string ("-12.34",
+    /// preferred — survives the round-trip exactly) or a bare number
+    /// (stringified before the Decimal so binary-float noise never lands
+    /// in the ledger).
+    private static func decimal(_ params: [String: Any], _ key: String) -> Decimal? {
+        if let s = params[key] as? String {
+            return Decimal(string: s, locale: Locale(identifier: "en_US_POSIX"))
+        }
+        if let n = params[key] as? NSNumber {
+            return Decimal(string: "\(n)")
+        }
+        return nil
+    }
+
+    @MainActor
+    private func createAccountAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let name = params["name"] as? String else {
+            return (400, Self.errorJSON("name (string) is required"))
+        }
+        guard let type = try Self.accountType(params) else {
+            return (400, Self.errorJSON(
+                "type is required: \(AccountType.allCases.map(\.rawValue).joined(separator: "|"))"))
+        }
+        guard let currency = params["currency"] as? String else {
+            return (400, Self.errorJSON("currency (ISO code, e.g. \"CAD\") is required"))
+        }
+        var opening = Decimal.zero
+        if params["openingBalance"] != nil {
+            guard let parsed = Self.decimal(params, "openingBalance") else {
+                return (400, Self.errorJSON("openingBalance must be a decimal string like \"1234.56\""))
+            }
+            opening = parsed
+        }
+        let account = try container.createAccount.execute(.init(
+            name: name, type: type, currency: currency, openingBalance: opening))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "accountId": account.id.uuidString, "name": account.name,
+            "type": account.type.rawValue, "currency": account.currency,
+            "openingBalance": Self.money(account.openingBalance)]))
+    }
+
+    @MainActor
+    private func updateAccountAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = Self.uuid(params, "accountId") else {
+            return (400, Self.errorJSON("accountId (uuid) is required"))
+        }
+        // Balance history, drift math and transfer matching all assume a
+        // linked account stays in the bank's currency.
+        if params["currency"] != nil, let link = try plaidLink(accountId: id) {
+            return (400, Self.errorJSON(
+                "cannot change the currency of a Plaid-linked account (\(link.plaidAccountName)); name and type are editable"))
+        }
+        let updated = try container.updateAccount.execute(.init(
+            id: id,
+            name: params["name"] as? String,
+            type: try Self.accountType(params),
+            currency: params["currency"] as? String))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "accountId": updated.id.uuidString, "name": updated.name,
+            "type": updated.type.rawValue, "currency": updated.currency]))
+    }
+
+    /// Two-step delete: without `confirm:true` it only reports the blast
+    /// radius (the use case cascades to every transaction on the account
+    /// *plus* partner transfer legs on other accounts). Plaid-linked accounts
+    /// are refused outright — the dangling link would leave the next sync in
+    /// undefined territory; unlinking is a Settings flow.
+    @MainActor
+    private func deleteAccountAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = Self.uuid(params, "accountId") else {
+            return (400, Self.errorJSON("accountId (uuid) is required"))
+        }
+        guard let account = try container.accountRepo.fetch(id: id) else {
+            return (400, Self.errorJSON("no account with id \(id.uuidString)"))
+        }
+        if let link = try plaidLink(accountId: id) {
+            return (400, Self.errorJSON(
+                "\"\(account.name)\" is Plaid-linked (\(link.plaidAccountName)) — deleting it here is not allowed; unlink it in Settings first"))
+        }
+        let own = try container.transactionRepo.fetchAll(filter: TransactionFilter(accountId: id))
+        let partnerLegs = try own.compactMap(\.transferPairId).flatMap { pairId in
+            try container.transactionRepo.fetchTransfer(pairId: pairId).filter { $0.accountId != id }
+        }
+        guard (params["confirm"] as? Bool) == true else {
+            return (200, try Self.encodeJSON(DeleteAccountPreviewDTO(
+                requiresConfirm: true,
+                account: account.name,
+                transactionsToDelete: own.count,
+                partnerTransferLegsToDelete: partnerLegs.count,
+                hint: "Nothing was deleted. Confirm this blast radius with the user, then repeat with confirm:true.")))
+        }
+        try container.deleteAccount.execute(.init(id: id))
+        return (200, try Self.encodeJSON(DeleteAccountActionResponseDTO(
+            deleted: account.name,
+            transactionsDeleted: own.count,
+            partnerTransferLegsDeleted: partnerLegs.count)))
+    }
+
+    @MainActor
+    private func createTransactionAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let accountId = Self.uuid(params, "accountId") else {
+            return (400, Self.errorJSON("accountId (uuid) is required"))
+        }
+        guard let account = try container.accountRepo.fetch(id: accountId) else {
+            return (400, Self.errorJSON("no account with id \(accountId.uuidString)"))
+        }
+        guard let merchant = params["merchant"] as? String else {
+            return (400, Self.errorJSON("merchant (string) is required"))
+        }
+        guard let amount = Self.decimal(params, "amount") else {
+            return (400, Self.errorJSON(
+                "amount is required — a signed decimal string like \"-12.34\" (negative = money out)"))
+        }
+        guard let date = (params["date"] as? String).flatMap(Self.parseDate) else {
+            return (400, Self.errorJSON("date (YYYY-MM-DD) is required"))
+        }
+        let transaction = try container.createTransaction.execute(.init(
+            accountId: accountId,
+            amount: amount,
+            date: date,
+            merchant: merchant,
+            note: params["note"] as? String,
+            categoryId: try resolveCategory(params),
+            tagIds: [],
+            receiptImagePath: nil,
+            isRecurring: false,
+            recurrenceRule: nil))
+        // Manual rows have no plaidTransactionId, so sync can never
+        // deduplicate them against the bank's copy of the same purchase.
+        var warning: String?
+        if let link = try plaidLink(accountId: accountId) {
+            warning = "\"\(account.name)\" is Plaid-linked (\(link.plaidAccountName)); if the bank later reports this transaction, sync will import a second copy it cannot deduplicate against this manual row."
+        }
+        return (200, try Self.encodeJSON(CreateTransactionActionResponseDTO(
+            ok: true,
+            transactionId: transaction.id.uuidString,
+            amount: Self.money(transaction.amount),
+            warning: warning)))
+    }
+
+    @MainActor
+    private func updateTransactionAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = Self.uuid(params, "transactionId") else {
+            return (400, Self.errorJSON("transactionId (uuid) is required"))
+        }
+        guard let existing = try container.transactionRepo.fetch(id: id) else {
+            return (400, Self.errorJSON("no transaction with id \(id.uuidString)"))
+        }
+        // Plaid owns the ledger facts on synced rows; editing them here would
+        // silently drift Cedar away from the bank. Cedar-owned annotations
+        // stay editable (note here, category via /actions/set-category).
+        if existing.importSource == "plaid" {
+            let blocked = ["amount", "date", "merchant"].filter { params[$0] != nil }
+            if !blocked.isEmpty {
+                return (400, Self.errorJSON(
+                    "this transaction was imported from Plaid; bank-owned fields cannot be edited (rejected: \(blocked.joined(separator: ", "))) — note is editable, category via /actions/set-category"))
+            }
+        }
+        var amount: Decimal?
+        if params["amount"] != nil {
+            guard let parsed = Self.decimal(params, "amount") else {
+                return (400, Self.errorJSON("amount must be a signed decimal string like \"-12.34\""))
+            }
+            amount = parsed
+        }
+        var date: Date?
+        if params["date"] != nil {
+            guard let parsed = (params["date"] as? String).flatMap(Self.parseDate) else {
+                return (400, Self.errorJSON("date must be YYYY-MM-DD"))
+            }
+            date = parsed
+        }
+        let updated = try container.updateTransaction.execute(.init(
+            id: id,
+            amount: amount,
+            date: date,
+            merchant: params["merchant"] as? String,
+            note: params["note"] as? String))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "transactionId": updated.id.uuidString,
+            "merchant": updated.merchant, "amount": Self.money(updated.amount),
+            "date": ISO8601DateFormatter().string(from: updated.date)]))
+    }
+
+    @MainActor
+    private func deleteTransactionAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = Self.uuid(params, "transactionId") else {
+            return (400, Self.errorJSON("transactionId (uuid) is required"))
+        }
+        guard let existing = try container.transactionRepo.fetch(id: id) else {
+            return (400, Self.errorJSON("no transaction with id \(id.uuidString)"))
+        }
+        var legsDeleted = 1
+        if let pairId = existing.transferPairId {
+            legsDeleted = try container.transactionRepo.fetchTransfer(pairId: pairId).count
+        }
+        try container.deleteTransaction.execute(.init(id: id))
+        var warning: String?
+        if existing.importSource == "plaid" {
+            warning = "deleted a Plaid-imported row — Cedar's balance now diverges from what the bank reports until reconciled"
+        }
+        return (200, try Self.encodeJSON(DeleteTransactionActionResponseDTO(
+            ok: true,
+            merchant: existing.merchant,
+            amount: Self.money(existing.amount),
+            legsDeleted: legsDeleted,
+            warning: warning)))
     }
 
     /// Connections named by `connectionId`, or all of them when absent.
@@ -1235,6 +1481,41 @@ private struct ReconcileActionResultDTO: Encodable {
 
 private struct ReconcileActionResponseDTO: Encodable {
     let results: [ReconcileActionResultDTO]
+}
+
+/// Dry-run response for delete-account: the blast radius, nothing deleted.
+private struct DeleteAccountPreviewDTO: Encodable {
+    let requiresConfirm: Bool
+    let account: String
+    let transactionsToDelete: Int
+    /// Transfer legs on *other* accounts that go with them — the cascade the
+    /// caller is least likely to expect.
+    let partnerTransferLegsToDelete: Int
+    let hint: String
+}
+
+private struct DeleteAccountActionResponseDTO: Encodable {
+    let deleted: String
+    let transactionsDeleted: Int
+    let partnerTransferLegsDeleted: Int
+}
+
+private struct CreateTransactionActionResponseDTO: Encodable {
+    let ok: Bool
+    let transactionId: String
+    let amount: String
+    /// Set when the target account is Plaid-linked: the bank may later sync
+    /// the same purchase as a duplicate this manual row can't absorb.
+    let warning: String?
+}
+
+private struct DeleteTransactionActionResponseDTO: Encodable {
+    let ok: Bool
+    let merchant: String
+    let amount: String
+    /// 2 when the row was a transfer leg and its partner was deleted too.
+    let legsDeleted: Int
+    let warning: String?
 }
 
 private struct DeleteCategoryActionResponseDTO: Encodable {
