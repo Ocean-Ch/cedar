@@ -668,11 +668,15 @@ final class PlaidSyncEngine {
         return Decimal(string: s) ?? Decimal(double)
     }
 
+    /// Plaid dates are calendar days (YYYY-MM-DD). Anchor them to *local*
+    /// midnight: the UI formats dates in the local zone, so UTC-midnight
+    /// anchoring rendered every imported row one day early west of
+    /// Greenwich. Migration 010 re-anchored the rows stored before this fix.
     private static func parseDate(_ string: String?) -> Date? {
         guard let string, !string.isEmpty else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.date(from: string)
     }

@@ -33,6 +33,7 @@ class AppDatabase {
         Migration_007_PlaidLinkBalance.register(in: &migrator)
         Migration_008_TransactionTransferSource.register(in: &migrator)
         Migration_009_TransactionOriginalCurrency.register(in: &migrator)
+        Migration_010_LocalMidnightDates.register(in: &migrator)
         try migrator.migrate(queue)
     }
 }
