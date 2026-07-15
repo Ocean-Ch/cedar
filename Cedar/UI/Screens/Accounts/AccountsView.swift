@@ -344,8 +344,8 @@ private extension AccountsView {
                         periodContext: viewModel.selectedRange.contextLabel,
                         inflowFormatted: stats.inflow,
                         outflowFormatted: stats.outflow,
-                        transfersFormatted: stats.transfers?.amount,
-                        transfersInbound: stats.transfers?.inbound ?? true,
+                        transfersInFormatted: stats.transfersIn,
+                        transfersOutFormatted: stats.transfersOut,
                         onEdit: { editingAccount = account },
                         onDelete: { pendingDelete = account },
                         syncBadgeInstitution: synced?.institutionName,
@@ -388,6 +388,7 @@ private extension AccountsView {
                     let account = viewModel.accountMap[txn.accountId]
                     TransactionRow(
                         transaction: txn,
+                        currencyCode: account?.currency,
                         categoryName: nil,
                         categoryIcon: nil,
                         categoryColor: nil,

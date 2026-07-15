@@ -402,26 +402,28 @@ final class AccountsViewModel {
 
     /// Pre-formatted in/out / delta strings for the card. Returning a tuple
     /// keeps formatting logic out of the view and uses each account's own
-    /// currency so multi-currency setups render correctly per row.
+    /// currency so multi-currency setups render correctly per row. Chip
+    /// folding (credit counts inbound transfers as "paid") lives in
+    /// `AccountPeriodStats.chipValues`.
     func display(for account: Account) -> (
         inflow: String?,
         outflow: String?,
-        transfers: (amount: String, inbound: Bool)?,
+        transfersIn: String?,
+        transfersOut: String?,
         delta: (label: String, isPositive: Bool)?
     ) {
-        guard let stats = periodStatsMap[account.id] else { return (nil, nil, nil, nil) }
+        guard let stats = periodStatsMap[account.id] else { return (nil, nil, nil, nil, nil) }
+        let chips = stats.chipValues(for: account.type)
         // Always return formatted values (even $0) so every card renders the
         // flow row and keeps a consistent height across the grid.
-        let inflow = formatCurrency(stats.inflow, code: account.currency)
-        let outflow = formatCurrency(stats.outflow, code: account.currency)
-        // Transfers surface only when there's a non-zero net move — an extra
-        // chip on every card would be noise. Signed: inbound when positive.
-        let transfers: (String, Bool)?
-        if stats.transfersNet == 0 {
-            transfers = nil
-        } else {
-            transfers = (formatCurrency(abs(stats.transfersNet), code: account.currency), stats.transfersNet > 0)
-        }
+        let inflow = formatCurrency(chips.inflow, code: account.currency)
+        let outflow = formatCurrency(chips.outflow, code: account.currency)
+        // Transfer chips surface only when non-zero — an extra chip on every
+        // card would be noise. Gross per direction, never netted.
+        let transfersIn = chips.transfersIn == 0
+            ? nil : formatCurrency(chips.transfersIn, code: account.currency)
+        let transfersOut = chips.transfersOut == 0
+            ? nil : formatCurrency(chips.transfersOut, code: account.currency)
         let delta: (String, Bool)?
         if let pct = stats.percentChange {
             let sign = pct >= 0 ? "+" : ""
@@ -429,7 +431,7 @@ final class AccountsViewModel {
         } else {
             delta = nil
         }
-        return (inflow, outflow, transfers, delta)
+        return (inflow, outflow, transfersIn, transfersOut, delta)
     }
 
     private func formatCurrency(_ value: Decimal, code: String) -> String {

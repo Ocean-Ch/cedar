@@ -194,24 +194,23 @@ final class AccountDetailViewModel {
 
     /// Pre-formatted header figures, mirroring the account card's vocabulary
     /// (same tuple shape as `AccountsViewModel.display`). Formats in the
-    /// account's own currency.
+    /// account's own currency. Chip folding (credit counts inbound transfers
+    /// as "paid") lives in `AccountPeriodStats.chipValues`.
     var headerDisplay: (
         inflow: String?,
         outflow: String?,
-        transfers: (amount: String, inbound: Bool)?,
+        transfersIn: String?,
+        transfersOut: String?,
         delta: (label: String, isPositive: Bool)?
     ) {
-        guard let stats = periodStats else { return (nil, nil, nil, nil) }
-        let inflow = formatCurrency(stats.inflow)
-        let outflow = formatCurrency(stats.outflow)
-        // Transfers surface only when there's a non-zero net move — an
-        // always-on $0 chip would be noise. Signed: inbound when positive.
-        let transfers: (String, Bool)?
-        if stats.transfersNet == 0 {
-            transfers = nil
-        } else {
-            transfers = (formatCurrency(abs(stats.transfersNet)), stats.transfersNet > 0)
-        }
+        guard let stats = periodStats else { return (nil, nil, nil, nil, nil) }
+        let chips = stats.chipValues(for: account.type)
+        let inflow = formatCurrency(chips.inflow)
+        let outflow = formatCurrency(chips.outflow)
+        // Transfer chips surface only when non-zero — an always-on $0 chip
+        // would be noise. Gross per direction, never netted.
+        let transfersIn = chips.transfersIn == 0 ? nil : formatCurrency(chips.transfersIn)
+        let transfersOut = chips.transfersOut == 0 ? nil : formatCurrency(chips.transfersOut)
         let delta: (String, Bool)?
         if let pct = stats.percentChange {
             let sign = pct >= 0 ? "+" : ""
@@ -219,7 +218,7 @@ final class AccountDetailViewModel {
         } else {
             delta = nil
         }
-        return (inflow, outflow, transfers, delta)
+        return (inflow, outflow, transfersIn, transfersOut, delta)
     }
 
     private func formatCurrency(_ value: Decimal) -> String {
@@ -270,7 +269,7 @@ extension AccountDetailViewModel {
         vm.accountMap = [account.id: account]
         vm.periodStats = AccountPeriodStats(
             sparkline: [41_900, 42_150, 42_050, 42_400, 42_300, 42_600, 42_850],
-            inflow: 3_204, outflow: 5_213.50, transfersNet: -5_000, percentChange: 2.3
+            inflow: 3_204, outflow: 5_213.50, transfersOut: 5_000, percentChange: 2.3
         )
         return vm
     }

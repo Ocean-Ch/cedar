@@ -5,7 +5,15 @@ struct UpdateTransactionUseCase {
 
     struct Input {
         var id: UUID
+        /// Signed. Denominated in `currency` when that is set, otherwise in
+        /// the account's own currency.
         var amount: Decimal?
+        /// ISO code `amount` is denominated in — converted into the account's
+        /// currency on save, preserving the entered figure as the row's
+        /// original denomination (see `CurrencyDenomination`). Only
+        /// meaningful alongside `amount`; a re-authored amount without a
+        /// currency clears any previous original denomination.
+        var currency: String? = nil
         var date: Date?
         var merchant: String?
         var note: String?
@@ -21,10 +29,16 @@ struct UpdateTransactionUseCase {
     }
 
     private let transactions: TransactionRepositoryProtocol
+    private let accounts: AccountRepositoryProtocol
     private let tags: TagRepositoryProtocol
 
-    init(transactions: TransactionRepositoryProtocol, tags: TagRepositoryProtocol) {
+    init(
+        transactions: TransactionRepositoryProtocol,
+        accounts: AccountRepositoryProtocol,
+        tags: TagRepositoryProtocol
+    ) {
         self.transactions = transactions
+        self.accounts = accounts
         self.tags = tags
     }
 
@@ -32,11 +46,24 @@ struct UpdateTransactionUseCase {
         guard var transaction = try transactions.fetch(id: input.id) else {
             throw AppError.notFound
         }
+        if input.currency != nil && input.amount == nil {
+            throw AppError.validationFailed("currency requires an amount to apply to")
+        }
         if let amount = input.amount {
             guard amount != 0 else {
                 throw AppError.validationFailed("Amount cannot be zero")
             }
-            transaction.amount = amount
+            guard let account = try accounts.fetch(id: transaction.accountId) else {
+                throw AppError.notFound
+            }
+            let denomination = try CurrencyDenomination.resolve(
+                amount: amount, currency: input.currency, account: account)
+            transaction.amount = denomination.amount
+            // A re-authored amount replaces the row's denomination story
+            // wholesale — clearing any previous original when the new entry
+            // is in the account's own currency.
+            transaction.originalAmount = denomination.originalAmount
+            transaction.originalCurrency = denomination.originalCurrency
         }
         if let date = input.date {
             transaction.date = date

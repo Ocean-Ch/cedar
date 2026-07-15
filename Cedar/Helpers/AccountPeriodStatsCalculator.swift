@@ -10,14 +10,51 @@ struct AccountPeriodStats {
     var sparkline: [Double]
     var inflow: Decimal
     var outflow: Decimal
-    /// Signed net of internal transfers in the window (money moved between the
-    /// user's own accounts). Shown as its own figure so IN/OUT keep meaning
-    /// real spending/income while the balance still reconciles. Defaults to 0
-    /// so preview fixtures need not supply it.
-    var transfersNet: Decimal = 0
+    /// Gross internal transfers in the window (money moved between the user's
+    /// own accounts), split by direction as positive magnitudes. Shown as
+    /// their own figures so IN/OUT keep meaning real spending/income while
+    /// the balance still reconciles. Gross, not netted: a window holding an
+    /// $8k inbound and a $5k outbound must not read as a single "$3k in".
+    /// Default 0 so preview fixtures need not supply them.
+    var transfersIn: Decimal = 0
+    var transfersOut: Decimal = 0
+    var transfersNet: Decimal { transfersIn - transfersOut }
     /// Endpoint-to-endpoint % change across the window — nil when the start
     /// balance is zero (no meaningful denominator).
     var percentChange: Double?
+}
+
+// MARK: - Chip values
+// The per-type folding rule behind the flow chips on account cards and the
+// account detail header. Lives next to the stats so both surfaces derive
+// chips from one place and never tell two stories.
+
+struct AccountFlowChipValues: Equatable {
+    /// The "in" / "paid" chip. For credit accounts this includes inbound
+    /// transfer legs: a card is paid *by* moving money from another of the
+    /// user's accounts, so excluding transfers would pin PAID at $0 forever.
+    let inflow: Decimal
+    /// The "out" / "charged" chip.
+    let outflow: Decimal
+    /// Gross inbound internal transfers still shown as their own ⇄ chip.
+    /// Zero for credit accounts (folded into `inflow` above).
+    let transfersIn: Decimal
+    /// Gross outbound internal transfers (⇄ chip): draws and cash advances
+    /// on credit, ordinary moves elsewhere.
+    let transfersOut: Decimal
+}
+
+extension AccountPeriodStats {
+    func chipValues(for type: AccountType) -> AccountFlowChipValues {
+        if type == .credit {
+            return AccountFlowChipValues(
+                inflow: inflow + transfersIn, outflow: outflow,
+                transfersIn: 0, transfersOut: transfersOut)
+        }
+        return AccountFlowChipValues(
+            inflow: inflow, outflow: outflow,
+            transfersIn: transfersIn, transfersOut: transfersOut)
+    }
 }
 
 // MARK: - AccountPeriodStatsCalculator
@@ -83,7 +120,8 @@ enum AccountPeriodStatsCalculator {
             sparkline: sparkline,
             inflow: flows.inflow,
             outflow: flows.outflow,
-            transfersNet: flows.transfersNet,
+            transfersIn: flows.transfersIn,
+            transfersOut: flows.transfersOut,
             percentChange: percentChange
         )
     }

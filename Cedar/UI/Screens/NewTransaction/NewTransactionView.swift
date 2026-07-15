@@ -79,7 +79,26 @@ private extension NewTransactionView {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            HeroAmountField(mode: .editable(text: $viewModel.amountText))
+            HStack(alignment: .center, spacing: AppSpacing.md) {
+                HeroAmountField(mode: .editable(text: $viewModel.amountText))
+                // Entry denomination — defaults to the account's currency;
+                // picking another converts on save (rate hint below).
+                InlineDropdownPicker(
+                    items: AppPreferences.supportedCurrencies.map(\.code),
+                    selection: Binding(
+                        get: { viewModel.effectiveCurrency },
+                        set: { viewModel.setEnteredCurrency($0) }
+                    ),
+                    id: \.self,
+                    display: { $0 }
+                )
+            }
+
+            if let preview = viewModel.conversionPreview {
+                Text(preview)
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
 
             Rectangle()
                 .fill(Color.appOutlineVariant.opacity(0.6))

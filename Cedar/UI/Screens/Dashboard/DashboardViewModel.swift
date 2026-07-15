@@ -59,6 +59,9 @@ final class DashboardViewModel {
     var isDeltaPositive: Bool = true
     var recentTransactions: [Transaction] = []
     var categoryMap: [UUID: Category] = [:]
+    /// Resolves each recent row's account so its amount formats in the
+    /// account's own currency (amounts are denominated per account).
+    var accountMap: [UUID: Account] = [:]
     /// Distribution slices for screens that read "where money goes." Retained
     /// on the view model in case future surfaces need it; the dashboard's own
     /// Budget Health card now uses `budgetUtilizationSlices` instead.
@@ -217,6 +220,8 @@ final class DashboardViewModel {
     private func loadRecentTransactions() throws {
         let all = try getTransactionsUseCase.execute(filter: TransactionFilter())
         recentTransactions = Array(all.prefix(5))
+        let accounts = try getAccountsUseCase.execute()
+        accountMap = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
         // Transfers are excluded from the review queue end-to-end, so the
         // nudge count matches the Transactions filter's New bucket.
         unseenUncategorizedCount = all.count {

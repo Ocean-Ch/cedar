@@ -90,7 +90,7 @@ tool(
 
 tool(
   "cedar_account_flows",
-  "Per-account cash-flow decomposition over a window — the IN/OUT numbers on account cards plus the hidden terms (startBalance, transfersNet) satisfying liveBalance == startBalance + inflow − outflow + transfersNet.",
+  "Per-account cash-flow decomposition over a window — the IN/OUT numbers on account cards plus the hidden terms (startBalance, gross transfersIn/transfersOut and their difference transfersNet) satisfying liveBalance == startBalance + inflow − outflow + transfersNet.",
   { range: z.enum(["1M", "3M", "1Y", "5Y", "all"]).optional().describe("Window (default 1M)") },
   ({ range }) => call("GET", "/screens/account-flows", { query: { range } })
 );
@@ -321,7 +321,7 @@ tool(
 
 tool(
   "cedar_create_transaction",
-  "Record a manual transaction. Amount is a signed decimal string (negative = money out). Prefer manual accounts: on a Plaid-linked account the bank may later sync the same purchase as a second copy that cannot be deduplicated against this row (the response carries a warning when that risk exists).",
+  "Record a manual transaction. Amount is a signed decimal string (negative = money out), denominated in `currency` when given (converted into the account's currency at the cached rate; the entered figure is preserved as the row's original denomination) or in the account's own currency otherwise. Prefer manual accounts: on a Plaid-linked account the bank may later sync the same purchase as a second copy that cannot be deduplicated against this row (the response carries a warning when that risk exists).",
   {
     accountId: z.string().uuid(),
     date: z.string().describe("YYYY-MM-DD"),
@@ -330,6 +330,7 @@ tool(
     note: z.string().optional(),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId, e.g. \"Groceries\""),
+    currency: z.string().optional().describe('ISO code the amount is denominated in, e.g. "USD" on a CAD account; omit when entering in the account\'s own currency'),
   },
   (args) => call("POST", "/actions/create-transaction", { body: args })
 );
@@ -340,6 +341,7 @@ tool(
   {
     transactionId: z.string().uuid(),
     amount: z.string().optional().describe('Signed decimal string, e.g. "-12.34"'),
+    currency: z.string().optional().describe("ISO code the amount is denominated in; converted into the account's currency, entered figure preserved. Requires amount."),
     date: z.string().optional().describe("YYYY-MM-DD"),
     merchant: z.string().optional(),
     note: z.string().optional(),

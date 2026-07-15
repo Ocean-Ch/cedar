@@ -275,8 +275,8 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/create-account {name, type: chequing|savings|credit|investment|cash, currency, openingBalance?}",
         "POST /actions/update-account {accountId, name?, type?, currency?}",
         "POST /actions/delete-account {accountId, confirm?: true} — omit confirm for a dry-run preview; Plaid-linked accounts are refused",
-        "POST /actions/create-transaction {accountId, date: YYYY-MM-DD, amount, merchant, note?, categoryId? | categoryName?}",
-        "POST /actions/update-transaction {transactionId, amount?, date?, merchant?, note?}",
+        "POST /actions/create-transaction {accountId, date: YYYY-MM-DD, amount, merchant, note?, categoryId? | categoryName?, currency?: ISO code the amount is denominated in — converted into the account's currency, original preserved}",
+        "POST /actions/update-transaction {transactionId, amount?, currency?, date?, merchant?, note?}",
         "POST /actions/delete-transaction {transactionId}",
     ]
 
@@ -646,6 +646,12 @@ final class DebugServer: @unchecked Sendable {
         guard let date = (params["date"] as? String).flatMap(Self.parseDate) else {
             return (400, Self.errorJSON("date (YYYY-MM-DD) is required"))
         }
+        let currency = params["currency"] as? String
+        if let currency, currency.uppercased() != account.currency.uppercased(),
+           !CurrencyConverter.shared.canConvert(from: currency, to: account.currency) {
+            return (400, Self.errorJSON(
+                "no exchange rate available for \(currency.uppercased()) → \(account.currency); refresh rates in the app first"))
+        }
         let transaction = try container.createTransaction.execute(.init(
             accountId: accountId,
             amount: amount,
@@ -656,7 +662,8 @@ final class DebugServer: @unchecked Sendable {
             tagIds: [],
             receiptImagePath: nil,
             isRecurring: false,
-            recurrenceRule: nil))
+            recurrenceRule: nil,
+            currency: currency))
         // Manual rows have no plaidTransactionId, so sync can never
         // deduplicate them against the bank's copy of the same purchase.
         var warning: String?
@@ -667,6 +674,9 @@ final class DebugServer: @unchecked Sendable {
             ok: true,
             transactionId: transaction.id.uuidString,
             amount: Self.money(transaction.amount),
+            currency: account.currency,
+            originalAmount: transaction.originalAmount.map(Self.money),
+            originalCurrency: transaction.originalCurrency,
             warning: warning)))
     }
 
@@ -702,9 +712,20 @@ final class DebugServer: @unchecked Sendable {
             }
             date = parsed
         }
+        let currency = params["currency"] as? String
+        if currency != nil && amount == nil {
+            return (400, Self.errorJSON("currency requires an amount to apply to"))
+        }
+        if let currency, let account = try container.accountRepo.fetch(id: existing.accountId),
+           currency.uppercased() != account.currency.uppercased(),
+           !CurrencyConverter.shared.canConvert(from: currency, to: account.currency) {
+            return (400, Self.errorJSON(
+                "no exchange rate available for \(currency.uppercased()) → \(account.currency); refresh rates in the app first"))
+        }
         let updated = try container.updateTransaction.execute(.init(
             id: id,
             amount: amount,
+            currency: currency,
             date: date,
             merchant: params["merchant"] as? String,
             note: params["note"] as? String))
@@ -847,6 +868,8 @@ final class DebugServer: @unchecked Sendable {
                 startBalance: Self.money(flows.startBalance),
                 inflow: Self.money(flows.inflow),
                 outflow: Self.money(flows.outflow),
+                transfersIn: Self.money(flows.transfersIn),
+                transfersOut: Self.money(flows.transfersOut),
                 transfersNet: Self.money(flows.transfersNet),
                 netChange: Self.money(flows.netChange))
         }
@@ -905,7 +928,9 @@ final class DebugServer: @unchecked Sendable {
                 isPending: t.isPending, needsReview: t.needsReview,
                 importSource: t.importSource, plaidTransactionId: t.plaidTransactionId, note: t.note,
                 transferPairId: t.transferPairId?.uuidString,
-                transferSource: t.transferSource?.rawValue, plaidCategory: t.plaidCategory)
+                transferSource: t.transferSource?.rawValue, plaidCategory: t.plaidCategory,
+                originalAmount: t.originalAmount.map(Self.money),
+                originalCurrency: t.originalCurrency)
         }
         var echo: [String: String] = [:]
         for key in ["review", "pending", "accountId", "limit", "transfers"] where query[key] != nil { echo[key] = query[key] }
@@ -1144,10 +1169,13 @@ final class DebugServer: @unchecked Sendable {
 
     private static func isTrue(_ s: String?) -> Bool { s == "true" || s == "1" }
 
+    /// Local start-of-day, not UTC: the UI formats dates in the local zone,
+    /// so a UTC-midnight row renders one day early everywhere west of
+    /// Greenwich. Local parsing keeps agent-created rows on the day asked for.
     private static func parseDate(_ s: String) -> Date? {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.timeZone = .current
         f.dateFormat = "yyyy-MM-dd"
         return f.date(from: s)
     }
@@ -1287,6 +1315,10 @@ private struct AccountFlowsDTO: Encodable {
     let startBalance: String
     let inflow: String
     let outflow: String
+    /// Gross per-direction transfer legs (positive magnitudes); their
+    /// difference is `transfersNet`, kept for the balance identity.
+    let transfersIn: String
+    let transfersOut: String
     let transfersNet: String
     let netChange: String
 }
@@ -1317,6 +1349,10 @@ private struct TransactionDTO: Encodable {
     /// "manual" | "auto" — manual pairs survive sync's reconcile pass.
     let transferSource: String?
     let plaidCategory: String?
+    /// What the user entered when the row was denominated in another
+    /// currency; `amount` is always the converted, account-currency figure.
+    let originalAmount: String?
+    let originalCurrency: String?
 }
 
 private struct TransactionsResponseDTO: Encodable {
@@ -1503,7 +1539,13 @@ private struct DeleteAccountActionResponseDTO: Encodable {
 private struct CreateTransactionActionResponseDTO: Encodable {
     let ok: Bool
     let transactionId: String
+    /// Stored amount, always in the account's currency (`currency`).
     let amount: String
+    let currency: String
+    /// Echo of the entered figure when it was denominated in another
+    /// currency and converted on save.
+    let originalAmount: String?
+    let originalCurrency: String?
     /// Set when the target account is Plaid-linked: the bank may later sync
     /// the same purchase as a duplicate this manual row can't absorb.
     let warning: String?

@@ -25,6 +25,8 @@ extension Transaction: FetchableRecord, PersistableRecord {
         static let plaidCategory = Column("plaidCategory")
         static let categorySource = Column("categorySource")
         static let transferSource = Column("transferSource")
+        static let originalAmount = Column("originalAmount")
+        static let originalCurrency = Column("originalCurrency")
     }
 
     init(row: Row) throws {
@@ -48,6 +50,8 @@ extension Transaction: FetchableRecord, PersistableRecord {
         let plaidCategory: String? = row["plaidCategory"]
         let categorySource = (row["categorySource"] as String?).flatMap(CategorySource.init(rawValue:))
         let transferSource = (row["transferSource"] as String?).flatMap(TransferSource.init(rawValue:))
+        let originalAmount = (row["originalAmount"] as String?).flatMap { Decimal(string: $0) }
+        let originalCurrency: String? = row["originalCurrency"]
 
         self.init(
             id: id,
@@ -68,7 +72,9 @@ extension Transaction: FetchableRecord, PersistableRecord {
             needsReview: needsReview,
             plaidCategory: plaidCategory,
             categorySource: categorySource,
-            transferSource: transferSource
+            transferSource: transferSource,
+            originalAmount: originalAmount,
+            originalCurrency: originalCurrency
         )
     }
 
@@ -92,6 +98,8 @@ extension Transaction: FetchableRecord, PersistableRecord {
         container["plaidCategory"] = plaidCategory
         container["categorySource"] = categorySource?.rawValue
         container["transferSource"] = transferSource?.rawValue
+        container["originalAmount"] = originalAmount.map { "\($0)" }
+        container["originalCurrency"] = originalCurrency
     }
 }
 

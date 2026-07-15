@@ -145,7 +145,7 @@ private extension AccountDetailView {
     }
 
     func flowChipsRow(
-        _ display: (inflow: String?, outflow: String?, transfers: (amount: String, inbound: Bool)?, delta: (label: String, isPositive: Bool)?),
+        _ display: (inflow: String?, outflow: String?, transfersIn: String?, transfersOut: String?, delta: (label: String, isPositive: Bool)?),
         positiveLabel: String, positiveArrow: String,
         negativeLabel: String, negativeArrow: String
     ) -> some View {
@@ -159,13 +159,26 @@ private extension AccountDetailView {
             if let outflow = display.outflow {
                 flowChip(amount: outflow, label: negativeLabel, arrow: negativeArrow, arrowTint: Color.appOnSecondaryContainer.opacity(0.7))
             }
-            if let transfers = display.transfers {
+            // Transfers: one ⇄ chip per direction, gross — a window holding
+            // both an inbound and an outbound move shows both, never a net.
+            if let transfersIn = display.transfersIn {
                 if display.inflow != nil || display.outflow != nil {
                     chipSeparator
                 }
                 flowChip(
-                    amount: transfers.amount,
-                    label: transfers.inbound ? "in" : "out",
+                    amount: transfersIn,
+                    label: "in",
+                    arrow: "arrow.left.arrow.right",
+                    arrowTint: Color.appOnSurfaceVariant.opacity(0.6)
+                )
+            }
+            if let transfersOut = display.transfersOut {
+                if display.inflow != nil || display.outflow != nil || display.transfersIn != nil {
+                    chipSeparator
+                }
+                flowChip(
+                    amount: transfersOut,
+                    label: "out",
                     arrow: "arrow.left.arrow.right",
                     arrowTint: Color.appOnSurfaceVariant.opacity(0.6)
                 )
@@ -236,6 +249,7 @@ private extension AccountDetailView {
                         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                         TransactionRow(
                             transaction: txn,
+                            currencyCode: viewModel.account.currency,
                             categoryName: category?.name,
                             categoryIcon: category?.icon,
                             categoryColor: category?.color,

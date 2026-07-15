@@ -482,6 +482,7 @@ private extension DashboardView {
                         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                         TransactionRow(
                             transaction: txn,
+                            currencyCode: viewModel.accountMap[txn.accountId]?.currency,
                             categoryName: category?.name,
                             categoryIcon: category?.icon,
                             categoryColor: category?.color,

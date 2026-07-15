@@ -22,9 +22,16 @@ struct AccountFlows: Equatable {
     /// Windowed spending as a positive magnitude. Internal transfers excluded
     /// unless the user opts in via Settings.
     let outflow: Decimal
+    /// Inbound internal transfer legs in the window, as a positive magnitude.
+    /// Kept gross (not netted against outbound) so a window with both
+    /// directions never collapses into a single misleading figure.
+    let transfersIn: Decimal
+    /// Outbound internal transfer legs in the window, as a positive magnitude.
+    let transfersOut: Decimal
+
     /// Signed sum of internal transfer legs in the window. Reported separately
     /// because it moves the balance but is kept out of inflow/outflow.
-    let transfersNet: Decimal
+    var transfersNet: Decimal { transfersIn - transfersOut }
 
     /// Net posted movement across the window. Equals `liveBalance − startBalance`
     /// when transfers are excluded from inflow/outflow (the default).
@@ -55,10 +62,14 @@ enum AccountFlowsCalculator {
 
         var inflow = Decimal.zero
         var outflow = Decimal.zero
-        var transfersNet = Decimal.zero
+        var transfersIn = Decimal.zero
+        var transfersOut = Decimal.zero
         for tx in inWindow {
             let isTransfer = tx.transferPairId != nil
-            if isTransfer { transfersNet += tx.amount }
+            if isTransfer {
+                if tx.amount > 0 { transfersIn += tx.amount }
+                else if tx.amount < 0 { transfersOut += -tx.amount }
+            }
             if isTransfer, !includeTransfersInFlows { continue }
             if tx.amount > 0 { inflow += tx.amount }
             else if tx.amount < 0 { outflow += -tx.amount }
@@ -69,7 +80,8 @@ enum AccountFlowsCalculator {
             startBalance: liveBalance - netInWindow,
             inflow: inflow,
             outflow: outflow,
-            transfersNet: transfersNet
+            transfersIn: transfersIn,
+            transfersOut: transfersOut
         )
     }
 }

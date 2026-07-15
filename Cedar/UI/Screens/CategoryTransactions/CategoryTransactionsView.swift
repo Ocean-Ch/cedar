@@ -104,6 +104,7 @@ private extension CategoryTransactionsView {
                         // name is the distinguishing context.
                         TransactionRow(
                             transaction: txn,
+                            currencyCode: viewModel.accountMap[txn.accountId]?.currency,
                             categoryIcon: viewModel.category.icon,
                             categoryColor: viewModel.category.color,
                             accountName: viewModel.accountMap[txn.accountId]?.name

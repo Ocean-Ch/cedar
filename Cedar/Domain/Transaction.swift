@@ -28,6 +28,13 @@ struct Transaction: Equatable, Identifiable {
     /// `auto` pairs may be unlinked by the sync's reconcile pass; `manual`
     /// pairs are only ever undone by an explicit unmark.
     var transferSource: TransferSource?
+    /// What the user actually entered when the row was denominated in a
+    /// currency other than the account's. `amount` is always the converted
+    /// figure in the account's currency; this pair is display provenance
+    /// only and never participates in balances or flows. Both nil for
+    /// same-currency rows.
+    var originalAmount: Decimal?
+    var originalCurrency: String?
 
     init(
         id: UUID,
@@ -48,7 +55,9 @@ struct Transaction: Equatable, Identifiable {
         needsReview: Bool = false,
         plaidCategory: String? = nil,
         categorySource: CategorySource? = nil,
-        transferSource: TransferSource? = nil
+        transferSource: TransferSource? = nil,
+        originalAmount: Decimal? = nil,
+        originalCurrency: String? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -69,5 +78,7 @@ struct Transaction: Equatable, Identifiable {
         self.plaidCategory = plaidCategory
         self.categorySource = categorySource
         self.transferSource = transferSource
+        self.originalAmount = originalAmount
+        self.originalCurrency = originalCurrency
     }
 }

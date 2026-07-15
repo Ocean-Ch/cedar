@@ -68,6 +68,46 @@ final class AccountFlowsCalculatorTests: XCTestCase {
         XCTAssertEqual(f.startBalance, 600, "the −400 is baked into the start balance")
     }
 
+    /// The Loan-from-Parents shape: repayments in, a draw out, purchases
+    /// charged. Directions must stay gross — netting +8064.78 against −5000
+    /// into a single "3064.78 in" is exactly the confusion this guards.
+    func test_mixedDirectionTransfers_keptGrossPerDirection() {
+        let txs = [
+            tx("8064.78", daysAgo: 3, transfer: true),
+            tx("-5000", daysAgo: 5, transfer: true),
+            tx("-11702.24", daysAgo: 6),
+        ]
+        let f = AccountFlowsCalculator.flows(
+            liveBalance: Decimal(string: "-8637.46")!, transactions: txs,
+            windowStart: windowStart(), referenceDate: now,
+            includeTransfersInFlows: false)
+        XCTAssertEqual(f.transfersIn, Decimal(string: "8064.78")!)
+        XCTAssertEqual(f.transfersOut, 5000)
+        XCTAssertEqual(f.transfersNet, Decimal(string: "3064.78")!)
+        XCTAssertEqual(f.startBalance + f.inflow - f.outflow + f.transfersNet, Decimal(string: "-8637.46")!)
+    }
+
+    /// Credit accounts fold inbound transfers into the "paid" chip — card
+    /// payments are transfers from the user's own accounts, so excluding
+    /// them would pin PAID at $0 forever. Outbound legs keep their own chip.
+    func test_chipValues_creditFoldsInboundTransfersIntoPaid() {
+        let stats = AccountPeriodStats(
+            sparkline: [], inflow: 0, outflow: Decimal(string: "11702.24")!,
+            transfersIn: Decimal(string: "8064.78")!, transfersOut: 5000,
+            percentChange: nil)
+
+        let credit = stats.chipValues(for: .credit)
+        XCTAssertEqual(credit.inflow, Decimal(string: "8064.78")!, "repayments read as PAID")
+        XCTAssertEqual(credit.outflow, Decimal(string: "11702.24")!)
+        XCTAssertEqual(credit.transfersIn, 0, "folded into paid — no duplicate chip")
+        XCTAssertEqual(credit.transfersOut, 5000, "the draw stays visible as ⇄ out")
+
+        let chequing = stats.chipValues(for: .chequing)
+        XCTAssertEqual(chequing.inflow, 0)
+        XCTAssertEqual(chequing.transfersIn, Decimal(string: "8064.78")!)
+        XCTAssertEqual(chequing.transfersOut, 5000)
+    }
+
     func test_includeTransfersMode_foldsTransfersIntoFlows() {
         let txs = [tx("500", daysAgo: 2, transfer: true), tx("-50", daysAgo: 1)]
         let f = AccountFlowsCalculator.flows(

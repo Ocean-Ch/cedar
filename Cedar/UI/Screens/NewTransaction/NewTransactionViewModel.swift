@@ -16,6 +16,11 @@ final class NewTransactionViewModel {
     // MARK: - Form state
 
     var amountText: String = ""
+    /// ISO code the amount is being entered in. Nil = the selected account's
+    /// own currency (the overwhelming default). When set to something else,
+    /// the amount is converted on save and the entered figure is preserved
+    /// as the row's original denomination.
+    var selectedCurrency: String? = nil
     var isExpense: Bool = true {
         didSet {
             // A category from the other kind would silently invert meaning on
@@ -97,6 +102,37 @@ final class NewTransactionViewModel {
 
     var currentKind: CategoryKind { isExpense ? .expense : .income }
 
+    // MARK: - Entry currency
+
+    /// The code shown on the picker beside the amount field.
+    var effectiveCurrency: String {
+        selectedCurrency ?? selectedAccount?.currency ?? AppPreferences.displayCurrencyCode
+    }
+
+    /// Normalizes the picker: choosing the account's own currency clears the
+    /// override so same-currency entries never store a redundant original.
+    func setEnteredCurrency(_ code: String) {
+        if code.uppercased() == selectedAccount?.currency.uppercased() {
+            selectedCurrency = nil
+        } else {
+            selectedCurrency = code
+        }
+    }
+
+    /// "≈ CA$1,367.20" hint under the amount when entering in a currency
+    /// other than the account's. Nil when same-currency, unparsable, or no
+    /// cached rate (save-time validation explains a missing rate).
+    var conversionPreview: String? {
+        guard let account = selectedAccount,
+              effectiveCurrency.uppercased() != account.currency.uppercased(),
+              let amount = parsedAmount else { return nil }
+        let converter = CurrencyConverter.shared
+        guard converter.canConvert(from: effectiveCurrency, to: account.currency) else { return nil }
+        let converted = converter.convert(abs(amount), from: effectiveCurrency, to: account.currency)
+        return "≈ " + NSDecimalNumber(decimal: converted).doubleValue
+            .formatted(.currency(code: account.currency))
+    }
+
     /// Label that appears above the merchant input. "Source" reads more
     /// honestly when logging income (a paycheck has a payer, not a payee).
     var merchantFieldLabel: String { isExpense ? "Payee" : "Source" }
@@ -158,8 +194,16 @@ final class NewTransactionViewModel {
 
     @MainActor
     private func applySeed(_ txn: Transaction) {
-        let absAmount = abs(NSDecimalNumber(decimal: txn.amount).doubleValue)
-        amountText = String(format: "%.2f", absAmount)
+        // Rows entered in a foreign currency re-open in that denomination —
+        // editing the converted figure would silently re-author the entry.
+        if let originalAmount = txn.originalAmount, let originalCurrency = txn.originalCurrency {
+            amountText = String(format: "%.2f", abs(NSDecimalNumber(decimal: originalAmount).doubleValue))
+            selectedCurrency = originalCurrency
+        } else {
+            let absAmount = abs(NSDecimalNumber(decimal: txn.amount).doubleValue)
+            amountText = String(format: "%.2f", absAmount)
+            selectedCurrency = nil
+        }
         isExpense = txn.amount < 0
         date = txn.date
         selectedAccountId = txn.accountId
@@ -229,12 +273,14 @@ final class NewTransactionViewModel {
                     tagIds: selectedTagIds,
                     receiptImagePath: nil,
                     isRecurring: isRepeating,
-                    recurrenceRule: rule
+                    recurrenceRule: rule,
+                    currency: selectedCurrency
                 ))
             case .edit(let id):
                 _ = try updateTransactionUseCase.execute(.init(
                     id: id,
                     amount: amount,
+                    currency: selectedCurrency,
                     date: date,
                     merchant: merchant,
                     note: memo.isEmpty ? nil : memo,
@@ -282,6 +328,7 @@ final class NewTransactionViewModel {
     @MainActor
     func reset() {
         amountText = ""
+        selectedCurrency = nil
         isExpense = true
         date = Date()
         selectedAccountId = accounts.first?.id

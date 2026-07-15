@@ -53,6 +53,12 @@ extension TransferLegDisplay {
 struct TransactionRow: View {
     let transaction: Transaction
 
+    /// The owning account's currency — `transaction.amount` is denominated in
+    /// it, so formatting in anything else mislabels the figure (a CAD row is
+    /// not "US$1,278"). Callers resolve it via their account map; the display
+    /// currency is only a last-resort fallback for contexts with no account.
+    var currencyCode: String? = nil
+
     // Optional display context — pass category/account names resolved by the ViewModel.
     var categoryName: String?
     var categoryIcon: String?
@@ -81,8 +87,18 @@ struct TransactionRow: View {
 
     private var formattedAmount: String {
         let value = NSDecimalNumber(decimal: transaction.amount).doubleValue
-        let formatted = abs(value).formatted(.currency(code: AppPreferences.displayCurrencyCode))
+        let formatted = abs(value).formatted(.currency(code: currencyCode ?? AppPreferences.displayCurrencyCode))
         return isIncome ? "+\(formatted)" : "-\(formatted)"
+    }
+
+    /// What the user actually entered when the row was denominated in a
+    /// currency other than the account's — e.g. "US$993.18" under the
+    /// converted CAD figure. Nil for same-currency rows.
+    private var originalDenomination: String? {
+        guard let originalAmount = transaction.originalAmount,
+              let code = transaction.originalCurrency else { return nil }
+        return abs(NSDecimalNumber(decimal: originalAmount).doubleValue)
+            .formatted(.currency(code: code))
     }
 
     private var formattedDate: String {
@@ -168,10 +184,17 @@ struct TransactionRow: View {
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
-            Text(formattedAmount)
-                .font(.appBody)
-                .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
-                .frame(minWidth: 110, alignment: .trailing)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(formattedAmount)
+                    .font(.appBody)
+                    .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
+                if let original = originalDenomination {
+                    Text(original)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
+                }
+            }
+            .frame(minWidth: 110, alignment: .trailing)
         }
         .padding(.vertical, AppSpacing.sm)
         .hoverActions(

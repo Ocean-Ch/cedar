@@ -264,6 +264,7 @@ private extension TransactionsView {
                         HStack(spacing: AppSpacing.sm) {
                             TransactionRow(
                                 transaction: txn,
+                                currencyCode: account?.currency,
                                 categoryName: category?.name,
                                 categoryIcon: category?.icon,
                                 categoryColor: category?.color,
