@@ -18,7 +18,14 @@ struct MoneyAmountText: View {
     var body: some View {
         parts.enumerated().reduce(Text("")) { line, entry in
             let (index, part) = entry
-            var segment = Text(part.prefix)
+            // Sign renders at prefix scale but in the numeral's tone — full
+            // numeral size it dwarfs the prefix into a floating dash, muted
+            // prefix tone it disappears; small-but-bright reads as the
+            // number's sign.
+            var segment = Text(part.sign)
+                .font(prefixFont)
+                .foregroundStyle(numeralColor)
+            + Text(part.prefix)
                 .font(prefixFont)
                 .foregroundStyle(prefixColor)
             + Text(part.numeral)
@@ -42,6 +49,11 @@ struct MoneyAmountText: View {
     VStack(alignment: .leading, spacing: AppSpacing.xl) {
         MoneyAmountText(
             parts: [MoneyFormat.singleParts(236765, currency: "USD")],
+            numeralFont: .appDisplayXl,
+            prefixFont: .appHeadlineSm
+        )
+        MoneyAmountText(
+            parts: [MoneyFormat.singleParts(-799, currency: "USD")],
             numeralFont: .appDisplayXl,
             prefixFont: .appHeadlineSm
         )

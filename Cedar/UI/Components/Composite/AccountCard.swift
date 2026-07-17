@@ -248,7 +248,18 @@ struct AccountCard: View {
         }
     }
 
+    /// Even with compact amounts, four chips can overflow a grid-width card.
+    /// Degrade by dropping the transfer chips — the account detail header
+    /// always shows all four — rather than truncating digits or wrapping to
+    /// a second line, which would make card heights uneven across the grid.
     private func flowRow(_ flow: FlowDisplay) -> some View {
+        ViewThatFits(in: .horizontal) {
+            flowChips(flow, includeTransfers: true)
+            flowChips(flow, includeTransfers: false)
+        }
+    }
+
+    private func flowChips(_ flow: FlowDisplay, includeTransfers: Bool) -> some View {
         HStack(spacing: AppSpacing.sm) {
             if let amount = flow.positiveAmount {
                 flowItem(
@@ -274,7 +285,7 @@ struct AccountCard: View {
             // Internal transfers as distinct, neutral chips — money moved
             // between the user's own accounts, kept out of IN/OUT but shown so
             // the balance change is explained. One chip per direction.
-            if let transfersIn = transfersInFormatted {
+            if includeTransfers, let transfersIn = transfersInFormatted {
                 if flow.positiveAmount != nil || flow.negativeAmount != nil {
                     Text("·")
                         .appLabelStyle()
@@ -287,7 +298,7 @@ struct AccountCard: View {
                     arrowTint: Color.appOnSurfaceVariant.opacity(0.6)
                 )
             }
-            if let transfersOut = transfersOutFormatted {
+            if includeTransfers, let transfersOut = transfersOutFormatted {
                 if flow.positiveAmount != nil || flow.negativeAmount != nil || transfersInFormatted != nil {
                     Text("·")
                         .appLabelStyle()
@@ -312,6 +323,7 @@ struct AccountCard: View {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
                 .monospacedDigit()
+                .lineLimit(1)
             Text(label)
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))

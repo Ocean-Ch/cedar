@@ -3,7 +3,11 @@ import SwiftUI
 // MARK: - Sidebar
 
 struct SidebarView: View {
-    @Binding var selection: SidebarDestination
+    let selection: SidebarDestination
+    /// Fires on every nav item click — including the already-selected one —
+    /// so the shell can pop an open drill-in even when the selection value
+    /// itself won't change.
+    let onSelect: (SidebarDestination) -> Void
 
     // Top-level nav items
     private let primaryItems: [SidebarDestination] = [
@@ -60,7 +64,7 @@ struct SidebarView: View {
             icon: destination.icon,
             label: destination.label,
             isActive: selection == destination,
-            action: { selection = destination }
+            action: { onSelect(destination) }
         )
     }
 
@@ -106,6 +110,6 @@ struct SidebarView: View {
 #Preview {
     @Previewable @State var selection: SidebarDestination = .dashboard
 
-    SidebarView(selection: $selection)
+    SidebarView(selection: selection, onSelect: { selection = $0 })
         .frame(width: 240, height: 700)
 }

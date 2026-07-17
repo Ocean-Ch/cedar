@@ -26,6 +26,12 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.Cedar
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
+        # Real Apple Development signing (not ad-hoc) so the Keychain ACL
+        # matches on team + bundle id — stable across rebuilds. Without this,
+        # every debug rebuild re-triggers password prompts for each Plaid
+        # Keychain item at launch.
+        DEVELOPMENT_TEAM: BL28B363Z5
+        CODE_SIGN_STYLE: Automatic
 
   CedarTests:
     type: bundle.unit-test

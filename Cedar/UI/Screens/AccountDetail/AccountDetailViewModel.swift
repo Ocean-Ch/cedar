@@ -2,8 +2,9 @@ import SwiftUI
 
 // MARK: - AccountDetailViewModel
 // Backs the per-account ledger screen: every transaction on one account,
-// scoped by a segment (all / spending & income / transfers), with the same
-// row actions the Transactions screen offers (edit, delete, unmark transfer).
+// scoped by a segment (all / spending & income / in / out / transfers), with
+// the same row actions the Transactions screen offers (edit, delete, unmark
+// transfer).
 
 @Observable
 final class AccountDetailViewModel {
@@ -11,10 +12,11 @@ final class AccountDetailViewModel {
     // MARK: - Scope
 
     /// Which slice of the account's ledger is on screen. `regular` is real
-    /// spending/income (unpaired rows); `transfers` is the paired legs of
-    /// internal moves between the user's own accounts.
+    /// spending/income (unpaired rows); `inflows`/`outflows` split it by
+    /// direction; `transfers` is the paired legs of internal moves between
+    /// the user's own accounts.
     enum Scope: Hashable {
-        case all, regular, transfers
+        case all, regular, inflows, outflows, transfers
     }
 
     // MARK: - State
@@ -48,13 +50,20 @@ final class AccountDetailViewModel {
     var allCount: Int { accountTransactions.count }
     var transferCount: Int { accountTransactions.count { $0.transferPairId != nil } }
     var regularCount: Int { allCount - transferCount }
+    var inflowCount: Int { accountTransactions.count { $0.transferPairId == nil && $0.amount > 0 } }
+    var outflowCount: Int { accountTransactions.count { $0.transferPairId == nil && $0.amount < 0 } }
 
     /// The account's rows narrowed to the active scope — pagination reads
     /// from this, so counts and "Showing X of Y" always agree with the pills.
+    /// In/Out slice by raw amount sign over unpaired rows only — they are
+    /// sub-slices of `regular`, so on a credit account "In" means refunds and
+    /// non-transfer payments, not the transfer legs the PAID chip folds in.
     var scopedTransactions: [Transaction] {
         switch scope {
         case .all:       accountTransactions
         case .regular:   accountTransactions.filter { $0.transferPairId == nil }
+        case .inflows:   accountTransactions.filter { $0.transferPairId == nil && $0.amount > 0 }
+        case .outflows:  accountTransactions.filter { $0.transferPairId == nil && $0.amount < 0 }
         case .transfers: accountTransactions.filter { $0.transferPairId != nil }
         }
     }

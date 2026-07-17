@@ -13,31 +13,34 @@ import SwiftUI
 
 struct AccountsView: View {
     @State private var viewModel: AccountsViewModel
-    /// Card tap → pushed per-account ledger (AccountDetailView). Editing is
-    /// reached via the card's hover pencil, not the tap.
-    @State private var detailAccount: Account?
     @State private var editingAccount: Account?
     @State private var pendingDelete: Account?
     @State private var editingTransaction: Transaction?
     @State private var pendingDeleteTransaction: Transaction?
     var onAddAccount: (() -> Void)?
+    /// Card tap → per-account ledger (AccountDetailView), pushed on the
+    /// *shell's* navigation stack (ContentView owns it — a stack nested here
+    /// wasn't torn down reliably when the sidebar switched screens while a
+    /// detail was pushed). Editing is reached via the card's hover pencil,
+    /// not the tap.
+    var onOpenAccount: ((Account) -> Void)?
 
     init(
         viewModel: AccountsViewModel,
-        onAddAccount: (() -> Void)? = nil
+        onAddAccount: (() -> Void)? = nil,
+        onOpenAccount: ((Account) -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         self.onAddAccount = onAddAccount
+        self.onOpenAccount = onOpenAccount
     }
 
     var body: some View {
-        NavigationStack {
-            accountsContent
-        }
+        accountsContent
     }
 
-    /// The Holdings page itself — root of the stack; account cards push
-    /// AccountDetailView on top of it.
+    /// The Holdings page itself; account cards hand off to `onOpenAccount`
+    /// so the shell can push AccountDetailView on top of it.
     var accountsContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
@@ -63,14 +66,6 @@ struct AccountsView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
-        // Per-account ledger drill-in. Reload on pop so edits/deletes made
-        // inside the detail are reflected in cards and totals right away.
-        .navigationDestination(item: $detailAccount) { account in
-            AccountDetailView(viewModel: viewModel.makeAccountDetailViewModel(for: account))
-        }
-        .onChange(of: detailAccount) { _, account in
-            if account == nil { viewModel.load() }
-        }
         // Host the shared Bank Sync flow (credentials/Link/mapping sheets +
         // unlink/disconnect alerts) so the "Connect Bank" entry and the
         // per-card synced badge can drive the same container-owned coordinator.
@@ -354,7 +349,7 @@ private extension AccountsView {
                     .frame(maxWidth: .infinity)
                     // Tap opens the account's ledger; editing stays on the
                     // hover pencil (onEdit above).
-                    .onTapGesture { detailAccount = account }
+                    .onTapGesture { onOpenAccount?(account) }
                 }
             }
         }

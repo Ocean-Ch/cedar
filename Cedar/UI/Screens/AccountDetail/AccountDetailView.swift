@@ -225,6 +225,8 @@ private extension AccountDetailView {
                 segments: [
                     .init(label: "All (\(viewModel.allCount))",                value: .all),
                     .init(label: "Transactions (\(viewModel.regularCount))",   value: .regular),
+                    .init(label: "In (\(viewModel.inflowCount))",              value: .inflows),
+                    .init(label: "Out (\(viewModel.outflowCount))",            value: .outflows),
                     .init(label: "Transfers (\(viewModel.transferCount))",     value: .transfers),
                 ],
                 selection: $viewModel.scope
@@ -303,6 +305,8 @@ private extension AccountDetailView {
         switch viewModel.scope {
         case .all:       "No transactions on this account yet."
         case .regular:   "No spending or income on this account yet."
+        case .inflows:   "No money has come into this account yet."
+        case .outflows:  "No money has left this account yet."
         case .transfers: "No transfers touch this account."
         }
     }

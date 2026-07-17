@@ -40,6 +40,11 @@ enum SidebarDestination: String, CaseIterable, Hashable {
 
 struct ContentView: View {
     @State private var selection: SidebarDestination = .dashboard
+    /// Pushed per-account ledger. Lives on the shell so the drill-in sits on
+    /// the shell's own NavigationStack — a stack nested inside AccountsView
+    /// wasn't torn down reliably (macOS) when the sidebar switched screens
+    /// while a detail was pushed, leaving the old screen on top.
+    @State private var detailAccount: Account?
     @State private var showNewTransaction = false
     @State private var showNewAccount = false
     @State private var showNewCategory = false
@@ -85,28 +90,47 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            SidebarView(selection: $selection)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
-                .id(themeManager.current.id)
+            // Every sidebar click pops an open account drill-in before (or
+            // instead of) switching screens — including a click on the
+            // already-selected section, which a selection binding would no-op.
+            SidebarView(selection: selection, onSelect: { destination in
+                detailAccount = nil
+                selection = destination
+            })
+            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
+            .id(themeManager.current.id)
         } detail: {
-            detailView(for: selection)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.appSurface)
-                .id(themeManager.current.id)
-                .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        PillButton(
-                            label: "New Transaction",
-                            style: .primary,
-                            action: { showNewTransaction = true }
+            NavigationStack {
+                detailView(for: selection)
+                    // Account drill-in, pushed on the shell's stack (see
+                    // `detailAccount`). Reload on pop so edits/deletes made
+                    // inside the detail show in cards and totals right away.
+                    .navigationDestination(item: $detailAccount) { account in
+                        AccountDetailView(
+                            viewModel: accountsViewModel.makeAccountDetailViewModel(for: account)
                         )
                     }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.appSurface)
+            .id(themeManager.current.id)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    PillButton(
+                        label: "New Transaction",
+                        style: .primary,
+                        action: { showNewTransaction = true }
+                    )
                 }
-                #if os(macOS)
-                .toolbarBackground(Color.appSurface, for: .windowToolbar)
-                #endif
+            }
+            #if os(macOS)
+            .toolbarBackground(Color.appSurface, for: .windowToolbar)
+            #endif
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: detailAccount) { _, account in
+            if account == nil { accountsViewModel.load() }
+        }
         // Single grain overlay spans both panes — Arc-style. The overlay is
         // pure render, no hit-testing, so toolbars and controls underneath
         // remain interactive.
@@ -201,7 +225,8 @@ struct ContentView: View {
         case .accounts:
             AccountsView(
                 viewModel: accountsViewModel,
-                onAddAccount: { showNewAccount = true }
+                onAddAccount: { showNewAccount = true },
+                onOpenAccount: { detailAccount = $0 }
             )
         case .transactions:
             TransactionsView(viewModel: transactionsViewModel)

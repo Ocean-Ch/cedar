@@ -185,9 +185,16 @@ final class DashboardViewModel {
         nonAccountNetWorth = output.assetsTotal - output.liabilitiesTotal
     }
 
+    /// Above this magnitude a percent change stops reading as information —
+    /// it only happens when the prior-month baseline was pocket change, so
+    /// the pill shows the absolute move instead.
+    private static let percentDeltaCap: Double = 500
+
     /// MTD = (net worth today − net worth at end of prior month) ÷ prior baseline.
     /// Falls back to the earliest snapshot when the ledger started this month, so
-    /// new users still get a meaningful number rather than a dash.
+    /// new users still get a meaningful number rather than a dash. When the
+    /// baseline is near zero the percentage is meaningless (a $4 → −$799 month
+    /// reads as −21,775%), so the pill falls back to the absolute dollar move.
     @MainActor
     private func computeMonthToDateDelta() {
         let calendar = Calendar.current
@@ -205,15 +212,28 @@ final class DashboardViewModel {
         let current = history.last?.amount
             ?? NSDecimalNumber(decimal: netWorth).doubleValue
 
-        guard let baseline, abs(baseline) > 0.005 else {
+        guard let baseline else {
             netWorthDelta = ""
             isDeltaPositive = true
             return
         }
-        let pct = (current - baseline) / abs(baseline) * 100
-        isDeltaPositive = pct >= 0
-        let sign = pct >= 0 ? "+" : ""
-        netWorthDelta = "\(sign)\(String(format: "%.1f", pct))%"
+        let delta = current - baseline
+        isDeltaPositive = delta >= 0
+        let sign = delta >= 0 ? "+" : ""
+
+        if abs(baseline) > 0.005 {
+            let pct = delta / abs(baseline) * 100
+            if abs(pct) < Self.percentDeltaCap {
+                netWorthDelta = "\(sign)\(String(format: "%.1f", pct))%"
+                return
+            }
+        }
+        let absolute = MoneyFormat.single(
+            Decimal(delta),
+            currency: AppPreferences.displayCurrencyCode,
+            fractionDigits: 0
+        )
+        netWorthDelta = delta < 0 ? absolute : sign + absolute
     }
 
     @MainActor

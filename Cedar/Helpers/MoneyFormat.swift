@@ -8,11 +8,15 @@ import Foundation
 /// card, a transaction row) don't go through here — they format directly.
 enum MoneyFormat {
 
-    /// A currency amount split into its symbol/code prefix and bare numeral,
-    /// so a view can style them differently (smaller, muted prefix next to a
-    /// full-size numeral) instead of rendering one opaque string.
+    /// A currency amount split into sign, symbol/code prefix, and bare
+    /// numeral, so a view can style them differently (smaller, muted prefix
+    /// next to a full-size numeral) instead of rendering one opaque string.
+    /// The sign is its own segment — rendered at prefix scale it reads as a
+    /// stray dash, so views draw it at numeral scale ("−US$799", big minus).
     struct MoneyParts: Equatable, Identifiable {
         let currency: String
+        /// "−" (typographic minus, U+2212) for negative amounts, else empty.
+        var sign: String = ""
         let prefix: String
         let numeral: String
         var id: String { currency }
@@ -54,19 +58,26 @@ enum MoneyFormat {
     }
 
     /// Same amount as `single(_:currency:fractionDigits:)`, split into
-    /// (prefix, numeral) parts. A leading minus sign stays attached to the
-    /// numeral so the prefix always reads as pure currency identification.
+    /// (sign, prefix, numeral) parts. Foundation's leading hyphen becomes a
+    /// standalone typographic minus so it renders before the prefix at
+    /// numeral scale ("−US$799") — kept on the numeral it read "US$-799",
+    /// and folded into the prefix it shrank to a stray dash.
     static func singleParts(
         _ amount: Decimal,
         currency: String,
         fractionDigits: Int? = nil
     ) -> MoneyParts {
         let composed = single(amount, currency: currency, fractionDigits: fractionDigits)
-        let prefix = symbol(for: currency)
-        let numeral = composed
-            .replacingOccurrences(of: prefix, with: "")
+        let symbol = symbol(for: currency)
+        var numeral = composed
+            .replacingOccurrences(of: symbol, with: "")
             .trimmingCharacters(in: .whitespaces)
-        return MoneyParts(currency: currency, prefix: prefix, numeral: numeral)
+        var sign = ""
+        if numeral.hasPrefix("-") {
+            numeral.removeFirst()
+            sign = "−"
+        }
+        return MoneyParts(currency: currency, sign: sign, prefix: symbol, numeral: numeral)
     }
 
     /// Format a per-currency breakdown honouring the aggregation mode:
@@ -81,7 +92,7 @@ enum MoneyFormat {
         mode: CurrencyAggregationMode = AppPreferences.currencyAggregation
     ) -> String {
         aggregateParts(breakdown, fractionDigits: fractionDigits, display: display, mode: mode)
-            .map { $0.prefix + $0.numeral }
+            .map { $0.sign + $0.prefix + $0.numeral }
             .joined(separator: " · ")
     }
 

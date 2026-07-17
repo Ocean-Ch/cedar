@@ -434,9 +434,16 @@ final class AccountsViewModel {
         return (inflow, outflow, transfersIn, transfersOut, delta)
     }
 
+    /// Card chips compact to "US$14.6K" so four of them fit one row at grid
+    /// width; the account detail header keeps full amounts. Values under 1K
+    /// are unaffected by compact notation.
     private func formatCurrency(_ value: Decimal, code: String) -> String {
         NSDecimalNumber(decimal: value).doubleValue
-            .formatted(.currency(code: code).precision(.fractionLength(0)))
+            .formatted(
+                .currency(code: code)
+                .notation(.compactName)
+                .precision(.fractionLength(0...1))
+            )
     }
 
     // MARK: - Relative timestamp
