@@ -38,7 +38,7 @@ struct CategoriesView: View {
         .sheet(item: $editingCategory, onDismiss: { viewModel.load() }) { category in
             NewCategoryView(viewModel: viewModel.makeEditViewModel(for: category))
         }
-        .sheet(item: $viewingCategory) { category in
+        .sheet(item: $viewingCategory, onDismiss: { viewModel.load() }) { category in
             CategoryTransactionsView(viewModel: viewModel.makeCategoryTransactionsViewModel(for: category))
         }
         .sheet(isPresented: $showRules, onDismiss: { viewModel.load() }) {

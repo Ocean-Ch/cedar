@@ -59,6 +59,18 @@ extension View {
     }
 }
 
+// MARK: - HoverActionItem
+
+/// One hover-revealed icon button. Rows with bespoke actions (beyond
+/// edit/delete) build these directly and pass them to `hoverActions(items:)`.
+struct HoverActionItem: Identifiable {
+    var id: String { systemImage }
+    let systemImage: String
+    var tint: Color = Color.appOnSurfaceVariant
+    let label: String
+    let action: () -> Void
+}
+
 // MARK: - Inner reveal modifier
 
 private struct HoverActionsModifier: ViewModifier {
@@ -66,12 +78,7 @@ private struct HoverActionsModifier: ViewModifier {
 
     let alignment: Alignment
     let actionsWidth: CGFloat
-    let onEdit: (() -> Void)?
-    let onDelete: (() -> Void)?
-    let editLabel: String
-    let deleteLabel: String
-
-    private var hasActions: Bool { onEdit != nil || onDelete != nil }
+    let items: [HoverActionItem]
 
     private var scaleAnchor: UnitPoint {
         alignment == .topTrailing ? .topTrailing : .trailing
@@ -79,19 +86,14 @@ private struct HoverActionsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.trailing, hasActions && isHovered ? actionsWidth : 0)
+            .padding(.trailing, !items.isEmpty && isHovered ? actionsWidth : 0)
             .overlay(alignment: alignment) {
-                if hasActions {
-                    RowActionIcons(
-                        onEdit: onEdit,
-                        onDelete: onDelete,
-                        editLabel: editLabel,
-                        deleteLabel: deleteLabel
-                    )
-                    .opacity(isHovered ? 1 : 0)
-                    .scaleEffect(isHovered ? 1 : 0.92, anchor: scaleAnchor)
-                    .offset(x: isHovered ? 0 : 6)
-                    .allowsHitTesting(isHovered)
+                if !items.isEmpty {
+                    RowActionIcons(items: items)
+                        .opacity(isHovered ? 1 : 0)
+                        .scaleEffect(isHovered ? 1 : 0.92, anchor: scaleAnchor)
+                        .offset(x: isHovered ? 0 : 6)
+                        .allowsHitTesting(isHovered)
                 }
             }
     }
@@ -109,43 +111,46 @@ extension View {
         editLabel: String = "Edit",
         deleteLabel: String = "Delete"
     ) -> some View {
+        var items: [HoverActionItem] = []
+        if let onEdit {
+            items.append(HoverActionItem(systemImage: "pencil", label: editLabel, action: onEdit))
+        }
+        if let onDelete {
+            items.append(HoverActionItem(
+                systemImage: "trash", tint: Color.appError, label: deleteLabel, action: onDelete
+            ))
+        }
+        return hoverActions(alignment: alignment, actionsWidth: actionsWidth, items: items)
+    }
+
+    /// Fully custom variant: any set of icon actions, revealed on hover.
+    func hoverActions(
+        alignment: Alignment = .trailing,
+        actionsWidth: CGFloat = 72,
+        items: [HoverActionItem]
+    ) -> some View {
         modifier(HoverActionsModifier(
             alignment: alignment,
             actionsWidth: actionsWidth,
-            onEdit: onEdit,
-            onDelete: onDelete,
-            editLabel: editLabel,
-            deleteLabel: deleteLabel
+            items: items
         ))
     }
 }
 
 // MARK: - RowActionIcons
 
-/// Pencil + trash cluster used by `.hoverActions(...)`. Each button is omitted
-/// when its closure is nil.
+/// Icon-button cluster used by `.hoverActions(...)`.
 struct RowActionIcons: View {
-    var onEdit: (() -> Void)? = nil
-    var onDelete: (() -> Void)? = nil
-    var editLabel: String = "Edit"
-    var deleteLabel: String = "Delete"
+    let items: [HoverActionItem]
 
     var body: some View {
         HStack(spacing: AppSpacing.xs) {
-            if let onEdit {
+            ForEach(items) { item in
                 actionButton(
-                    systemImage: "pencil",
-                    tint: Color.appOnSurfaceVariant,
-                    accessibilityLabel: editLabel,
-                    action: onEdit
-                )
-            }
-            if let onDelete {
-                actionButton(
-                    systemImage: "trash",
-                    tint: Color.appError,
-                    accessibilityLabel: deleteLabel,
-                    action: onDelete
+                    systemImage: item.systemImage,
+                    tint: item.tint,
+                    accessibilityLabel: item.label,
+                    action: item.action
                 )
             }
         }
