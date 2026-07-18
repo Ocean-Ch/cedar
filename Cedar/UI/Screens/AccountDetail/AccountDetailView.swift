@@ -151,21 +151,21 @@ private extension AccountDetailView {
     ) -> some View {
         HStack(spacing: AppSpacing.sm) {
             if let inflow = display.inflow {
-                flowChip(amount: inflow, label: positiveLabel, arrow: positiveArrow, arrowTint: Color.appPrimary.opacity(0.7))
+                FlowChip(amount: inflow, label: positiveLabel, arrow: positiveArrow, arrowTint: Color.appPrimary.opacity(0.7))
             }
             if display.inflow != nil && display.outflow != nil {
-                chipSeparator
+                FlowChip.Separator()
             }
             if let outflow = display.outflow {
-                flowChip(amount: outflow, label: negativeLabel, arrow: negativeArrow, arrowTint: Color.appOnSecondaryContainer.opacity(0.7))
+                FlowChip(amount: outflow, label: negativeLabel, arrow: negativeArrow, arrowTint: Color.appOnSecondaryContainer.opacity(0.7))
             }
             // Transfers: one ⇄ chip per direction, gross — a window holding
             // both an inbound and an outbound move shows both, never a net.
             if let transfersIn = display.transfersIn {
                 if display.inflow != nil || display.outflow != nil {
-                    chipSeparator
+                    FlowChip.Separator()
                 }
-                flowChip(
+                FlowChip(
                     amount: transfersIn,
                     label: "in",
                     arrow: "arrow.left.arrow.right",
@@ -174,36 +174,15 @@ private extension AccountDetailView {
             }
             if let transfersOut = display.transfersOut {
                 if display.inflow != nil || display.outflow != nil || display.transfersIn != nil {
-                    chipSeparator
+                    FlowChip.Separator()
                 }
-                flowChip(
+                FlowChip(
                     amount: transfersOut,
                     label: "out",
                     arrow: "arrow.left.arrow.right",
                     arrowTint: Color.appOnSurfaceVariant.opacity(0.6)
                 )
             }
-        }
-    }
-
-    var chipSeparator: some View {
-        Text("·")
-            .appLabelStyle()
-            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.4))
-    }
-
-    func flowChip(amount: String, label: String, arrow: String, arrowTint: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: arrow)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(arrowTint)
-            Text(amount)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .monospacedDigit()
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
         }
     }
 }
