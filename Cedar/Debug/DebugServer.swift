@@ -268,6 +268,8 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/set-category {transactionId, categoryId | categoryName | clear:true}",
         "POST /actions/mark-seen {ids: [uuid]}",
         "POST /actions/create-rule {merchantContains, categoryId | categoryName, name?}",
+        "POST /actions/update-rule {ruleId, name?, merchantContains?, categoryId? | categoryName?, active?}",
+        "POST /actions/delete-rule {ruleId}",
         "POST /actions/run-categorization {scope?: backlog|reapply}",
         "POST /actions/create-category {name, kind?: expense|income, color?, icon?, parentCategoryId? | parentCategoryName?}",
         "POST /actions/update-category {categoryId | categoryName, name?, kind?, color?, icon?}",
@@ -351,6 +353,10 @@ final class DebugServer: @unchecked Sendable {
                     action: .setCategory(categoryId),
                     priority: nil))
                 return (200, try Self.encodeJSON(["ok": "true", "ruleId": rule.id.uuidString]))
+            case "/actions/update-rule":
+                return try updateRuleAction(params)
+            case "/actions/delete-rule":
+                return try deleteRuleAction(params)
             case "/actions/run-categorization":
                 let scope: SuggestCategoriesUseCase.Scope =
                     (params["scope"] as? String) == "reapply" ? .reapplyToAutoCategorized : .backlog
@@ -509,6 +515,64 @@ final class DebugServer: @unchecked Sendable {
             reassignedTo: reassignTo.flatMap { rid in all.first { $0.id == rid }?.name },
             transactionsAffected: transactionsAffected,
             rulesAffected: rulesAffected)))
+    }
+
+    // MARK: - Rule actions (main actor)
+
+    /// Edits a rule in place. Only the fields present in `params` change.
+    /// The MCP vocabulary mirrors create-rule — a merchant substring matched
+    /// to a category — so `merchantContains` replaces the whole condition and
+    /// `category*` replaces the whole action (a way to flatten a compound rule
+    /// the UI built into the simple form this surface speaks). `active`
+    /// toggles the rule without deleting it. Echoes the same DTO the rules
+    /// list returns.
+    @MainActor
+    private func updateRuleAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = Self.uuid(params, "ruleId") else {
+            return (400, Self.errorJSON("ruleId (uuid) is required"))
+        }
+        guard try container.ruleRepo.fetch(id: id) != nil else {
+            return (400, Self.errorJSON("no rule with id \(id.uuidString) — list current rules via /screens/rules"))
+        }
+        var action: RuleAction?
+        if params["categoryId"] != nil || params["categoryName"] != nil {
+            guard let categoryId = try resolveCategory(params) else {
+                return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+            }
+            action = .setCategory(categoryId)
+        }
+        var condition: RuleCondition?
+        if let merchant = params["merchantContains"] as? String {
+            guard !merchant.trimmingCharacters(in: .whitespaces).isEmpty else {
+                return (400, Self.errorJSON("merchantContains cannot be empty"))
+            }
+            condition = .merchantContains(merchant)
+        }
+        let updated = try container.updateRule.execute(.init(
+            id: id,
+            name: params["name"] as? String,
+            condition: condition,
+            action: action,
+            isActive: params["active"] as? Bool))
+        let categoriesById = Dictionary(uniqueKeysWithValues:
+            try container.categoryRepo.fetchAll().map { ($0.id, $0.name) })
+        return (200, try Self.encodeJSON(Self.ruleDTO(updated, categoriesById: categoriesById)))
+    }
+
+    /// Removes a rule. Far lighter than deleting a category or account — it
+    /// only drops the automation; rows it already categorized keep their
+    /// categories, so there is no cascade to preview.
+    @MainActor
+    private func deleteRuleAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = Self.uuid(params, "ruleId") else {
+            return (400, Self.errorJSON("ruleId (uuid) is required"))
+        }
+        guard let rule = try container.ruleRepo.fetch(id: id) else {
+            return (400, Self.errorJSON("no rule with id \(id.uuidString) — list current rules via /screens/rules"))
+        }
+        try container.deleteRule.execute(.init(id: id))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "deleted": rule.name, "ruleId": id.uuidString]))
     }
 
     // MARK: - Account / transaction CRUD actions (main actor)
@@ -958,18 +1022,22 @@ final class DebugServer: @unchecked Sendable {
         let rules = try container.getRules.execute(.init(activeOnly: false))
         let categoriesById = Dictionary(uniqueKeysWithValues:
             try container.categoryRepo.fetchAll().map { ($0.id, $0.name) })
-        let dtos = rules.map { r -> RuleDTO in
-            let action: String
-            switch r.action {
-            case .setCategory(let id): action = "setCategory(\(categoriesById[id] ?? id.uuidString))"
-            case .addTag(let id): action = "addTag(\(id.uuidString))"
-            case .setMerchantName(let name): action = "setMerchantName(\(name))"
-            }
-            return RuleDTO(
-                id: r.id.uuidString, name: r.name, condition: Self.describe(r.condition),
-                action: action, priority: r.priority, isActive: r.isActive)
-        }
+        let dtos = rules.map { Self.ruleDTO($0, categoriesById: categoriesById) }
         return RulesResponseDTO(count: dtos.count, rules: dtos)
+    }
+
+    /// One rule → its readable DTO. Shared by the rules screen and the
+    /// update action so an action's echo matches the list verbatim.
+    private static func ruleDTO(_ rule: Rule, categoriesById: [UUID: String]) -> RuleDTO {
+        let action: String
+        switch rule.action {
+        case .setCategory(let id): action = "setCategory(\(categoriesById[id] ?? id.uuidString))"
+        case .addTag(let id): action = "addTag(\(id.uuidString))"
+        case .setMerchantName(let name): action = "setMerchantName(\(name))"
+        }
+        return RuleDTO(
+            id: rule.id.uuidString, name: rule.name, condition: Self.describe(rule.condition),
+            action: action, priority: rule.priority, isActive: rule.isActive)
     }
 
     private static func describe(_ condition: RuleCondition) -> String {

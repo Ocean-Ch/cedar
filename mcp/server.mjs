@@ -234,6 +234,27 @@ tool(
   (args) => call("POST", "/actions/create-rule", { body: args })
 );
 
+tool(
+  "cedar_update_rule",
+  "Edit an existing categorization rule (get its id from cedar_rules): rename it, change the merchant substring it matches, retarget its category, or activate/deactivate it. Only the fields you pass change. merchantContains replaces the whole match condition with a single merchant-substring test, and category* replaces the whole action — a way to flatten a compound rule (allOf/amount/etc. built in the app) down to the simple form. Run cedar_run_categorization afterwards to re-apply to existing rows.",
+  {
+    ruleId: z.string().uuid(),
+    name: z.string().optional().describe("Rename the rule"),
+    merchantContains: z.string().optional().describe("Replace the match condition with this case-insensitive merchant substring"),
+    categoryId: z.string().uuid().optional(),
+    categoryName: z.string().optional().describe("Alternative to categoryId — retarget the rule to this category"),
+    active: z.boolean().optional().describe("Enable (true) or disable (false) the rule without deleting it"),
+  },
+  (args) => call("POST", "/actions/update-rule", { body: args })
+);
+
+tool(
+  "cedar_delete_rule",
+  "Delete a categorization rule (get its id from cedar_rules) — destructive, confirm with the user first. Only the automation is removed: transactions it already categorized keep their categories; future imports simply stop matching it. To keep a rule but stop it firing, prefer cedar_update_rule with active:false.",
+  { ruleId: z.string().uuid() },
+  ({ ruleId }) => call("POST", "/actions/delete-rule", { body: { ruleId } })
+);
+
 // The color palette and default icon mirror the app's New Category sheet
 // (NewCategoryViewModel); unknown colors render as the app's fallback tint.
 const categoryColors = z.enum([
