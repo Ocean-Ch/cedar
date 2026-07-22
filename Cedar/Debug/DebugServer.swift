@@ -146,18 +146,24 @@ final class DebugServer: @unchecked Sendable {
             guard method == "POST" else {
                 return (405, Self.errorJSON("actions require POST"))
             }
-            let box = ResultBox()
-            Task { @MainActor [weak self] in
-                box.value = await self?.routeAction(path: path, body: body)
-                    ?? (500, Self.errorJSON("server is gone"))
-                box.semaphore.signal()
+            // Only sync/reconcile await Plaid; they need the async hop and a
+            // long budget. Every other mutation is synchronous, so run it on
+            // the main actor the exact way GET reads do — a `DispatchQueue.main`
+            // .sync block — instead of a `Task { @MainActor }`. An async
+            // main-actor Task can be scheduled differently from a main.sync
+            // block when the app's own main-actor work is heavy (live SwiftUI +
+            // ValueObservation recompute on every change), which showed up as a
+            // synchronous mutation hanging for the full client timeout while
+            // reads on either side of it returned instantly. Same hop as reads
+            // = no worse than a read under load.
+            if Self.plaidActionPaths.contains(path) {
+                return awaitPlaidAction(path: path, body: body)
             }
-            guard box.semaphore.wait(timeout: .now() + 300) == .success else {
-                NSLog("[DebugServer] %@ exceeded 300s — its task is still running on the main actor and will delay requests until it finishes", path)
-                return (504, Self.errorJSON(
-                    "action timed out after 300s (it may still be running — check /health for mainActorResponsive before retrying)"))
+            return DispatchQueue.main.sync {
+                MainActor.assumeIsolated {
+                    self.routeSyncAction(path: path, body: body)
+                }
             }
-            return box.value ?? (500, Self.errorJSON("internal error"))
         }
         guard method == "GET" else {
             return (405, Self.errorJSON("only GET (reads) and POST /actions/* are supported"))
@@ -284,9 +290,35 @@ final class DebugServer: @unchecked Sendable {
 
     // MARK: - Actions (main actor)
 
-    /// Dispatches `POST /actions/*`. Every mutation goes through the same use
-    /// case or engine entry point the UI uses — the debug surface adds no
-    /// second write path to the ledger.
+    /// The only actions that `await` (Plaid network). They alone take the
+    /// async main-actor Task + semaphore hop in `computeResponse`; every other
+    /// mutation is synchronous and takes the same `main.sync` hop as reads.
+    private static let plaidActionPaths: Set<String> = [
+        "/actions/sync", "/actions/reconcile-balances",
+    ]
+
+    /// Runs a Plaid-backed action as a main-actor `Task` while the socket
+    /// thread parks on a semaphore (generous 300s budget — a first sync pages
+    /// through months of history). Reserved for the two paths that actually
+    /// await; synchronous mutations never come here (see `computeResponse`).
+    private func awaitPlaidAction(path: String, body: Data) -> (Int, String) {
+        let box = ResultBox()
+        Task { @MainActor [weak self] in
+            box.value = await self?.routeAction(path: path, body: body)
+                ?? (500, Self.errorJSON("server is gone"))
+            box.semaphore.signal()
+        }
+        guard box.semaphore.wait(timeout: .now() + 300) == .success else {
+            NSLog("[DebugServer] %@ exceeded 300s — its task is still running on the main actor and will delay requests until it finishes", path)
+            return (504, Self.errorJSON(
+                "action timed out after 300s (it may still be running — check /health for mainActorResponsive before retrying)"))
+        }
+        return box.value ?? (500, Self.errorJSON("internal error"))
+    }
+
+    /// Dispatches the two Plaid-backed actions (sync/reconcile) that await the
+    /// network. Every mutation goes through the same use case or engine entry
+    /// point the UI uses — the debug surface adds no second write path.
     @MainActor
     private func routeAction(path: String, body: Data) async -> (Int, String) {
         let params = Self.jsonBody(body)
@@ -296,6 +328,26 @@ final class DebugServer: @unchecked Sendable {
                 return (200, try Self.encodeJSON(await syncAction(params)))
             case "/actions/reconcile-balances":
                 return (200, try Self.encodeJSON(await reconcileAction(params)))
+            default:
+                return (404, try Self.encodeJSON(NotFoundDTO(error: "unknown action", routes: Self.routeList)))
+            }
+        } catch let appError as AppError {
+            return (400, Self.errorJSON((appError as NSError).localizedDescription))
+        } catch {
+            return (500, Self.errorJSON((error as NSError).localizedDescription))
+        }
+    }
+
+    /// Dispatches every synchronous `POST /actions/*` (all mutations except
+    /// Plaid sync/reconcile). Runs on the main actor via the same `main.sync`
+    /// hop as GET reads, so a mutation is scheduled — and is no less reliable —
+    /// than a read under main-actor load. Same invariant: goes through the
+    /// UI's own use cases, no second write path to the ledger.
+    @MainActor
+    private func routeSyncAction(path: String, body: Data) -> (Int, String) {
+        let params = Self.jsonBody(body)
+        do {
+            switch path {
             case "/actions/mark-transfer":
                 guard let first = Self.uuid(params, "firstId"),
                       let second = Self.uuid(params, "secondId") else {
