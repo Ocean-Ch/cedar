@@ -76,7 +76,7 @@ function tool(name, description, shape, handler) {
 
 tool(
   "cedar_health",
-  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session. mainActorResponsive: false means a long action or query is occupying the app and other endpoints will queue behind it — wait and re-check rather than retrying them. pid/launchedAt identify the serving instance: if they don't change after the user relaunches the app, a stale instance still holds the port — ask the user to quit ALL Cedar instances and relaunch.",
+  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session. mainActorResponsive: false means a long action or query is occupying the app and other endpoints will queue behind it — wait and re-check rather than retrying them. pid/launchedAt identify the serving instance: if they don't change after the user relaunches the app, a stale instance still holds the port — ask the user to quit ALL Cedar instances and relaunch. builtAt is the running executable's build time (bumps every rebuild): use it to confirm a code fix is actually deployed to this instance — if builtAt predates the fix, the instance is a stale build even if the routes look current.",
   {},
   () => call("GET", "/health")
 );

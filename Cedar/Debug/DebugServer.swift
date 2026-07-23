@@ -28,6 +28,18 @@ final class DebugServer: @unchecked Sendable {
 
     static let defaultPort: UInt16 = 8722
 
+    /// The Cedar executable's modification time — bumps on every rebuild, so
+    /// /health can prove *which build* an instance is running. The route list
+    /// alone can't: it only changes when routes are added/removed, not when
+    /// dispatch internals change, so an old build serving new-looking routes is
+    /// indistinguishable without this. Compare against a known commit/build
+    /// time to tell whether a fix is actually deployed to a given instance.
+    private static let builtAt: Date? = {
+        guard let path = Bundle.main.executablePath,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+        return attrs[.modificationDate] as? Date
+    }()
+
     private let container: DependencyContainer
     private var listenFD: Int32 = -1
     /// When this server (process) came up — exposed via /health so a client
@@ -195,6 +207,7 @@ final class DebugServer: @unchecked Sendable {
             mainActorResponsive: responsive,
             pid: ProcessInfo.processInfo.processIdentifier,
             launchedAt: launchedAt,
+            builtAt: Self.builtAt,
             time: Date(),
             routes: Self.routeList)
         return (200, (try? Self.encodeJSON(dto)) ?? Self.errorJSON("internal error"))
@@ -1410,6 +1423,10 @@ private struct HealthDTO: Encodable {
     /// replacement's bind() failed) and is serving an old build.
     let pid: Int32
     let launchedAt: Date
+    /// The running executable's build time (mtime). Changes every rebuild, so
+    /// a client can verify a fix is actually deployed: if `builtAt` predates
+    /// the fix's commit, this instance is a stale build regardless of routes.
+    let builtAt: Date?
     let time: Date
     let routes: [String]
 }
