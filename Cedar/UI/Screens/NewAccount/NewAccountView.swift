@@ -70,6 +70,7 @@ private extension NewAccountView {
             label: "Currency",
             placeholder: "Select Currency",
             name: { $0 },
+            secondary: { AppPreferences.currencyName(for: $0) },
             searchable: true
         )
     }

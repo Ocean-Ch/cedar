@@ -13,6 +13,10 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
     @Binding var selection: ID
     let id: KeyPath<Item, ID>
     let display: (Item) -> String
+    /// Optional muted second column, shown in the list only — the trigger
+    /// pill keeps `display` alone so a long secondary never inflates it.
+    /// Also widens the search: a query matches either column.
+    var secondary: (Item) -> String? = { _ in nil }
     var placeholder: String = "—"
     var searchable: Bool = true
     var panelWidth: CGFloat = 220
@@ -28,7 +32,10 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
 
     private var matches: [Item] {
         guard searchable, !query.isEmpty else { return items }
-        return items.filter { display($0).localizedCaseInsensitiveContains(query) }
+        return items.filter { item in
+            display(item).localizedCaseInsensitiveContains(query)
+                || secondary(item)?.localizedCaseInsensitiveContains(query) == true
+        }
     }
 
     var body: some View {
@@ -90,9 +97,7 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
                                 isSelected: item[keyPath: id] == selection,
                                 action: { commit(item[keyPath: id]) }
                             ) {
-                                Text(display(item))
-                                    .font(.appBody)
-                                    .foregroundStyle(Color.appOnSurface)
+                                rowContent(item)
                             }
                         }
                     }
@@ -113,6 +118,31 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
         .shadow(color: Color.black.opacity(0.18), radius: 18, x: 0, y: 8)
+    }
+
+    /// One or two columns depending on whether the caller supplied a
+    /// `secondary`. The primary gets a floor width so the second column lines
+    /// up down the list (uniform-length codes hit it exactly); the secondary
+    /// truncates rather than wraps, keeping every row one line tall.
+    @ViewBuilder
+    private func rowContent(_ item: Item) -> some View {
+        if let detail = secondary(item) {
+            HStack(spacing: AppSpacing.sm) {
+                Text(display(item))
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                    .frame(minWidth: 34, alignment: .leading)
+                Text(detail)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        } else {
+            Text(display(item))
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+        }
     }
 
     // MARK: Actions
@@ -234,7 +264,10 @@ extension View {
                             ZStack(alignment: .bottom) {
                                 Color.clear
                                 p.panel
-                                    .frame(maxHeight: max(120, availableHeight))
+                                    .frame(
+                                        maxHeight: max(120, availableHeight),
+                                        alignment: .bottom
+                                    )
                             }
                             .frame(
                                 width: panelWidth,
@@ -247,7 +280,20 @@ extension View {
                                     width: panelWidth,
                                     alignment: .topLeading
                                 )
-                                .frame(maxHeight: max(120, availableHeight))
+                                // `alignment` is load-bearing, not cosmetic: a
+                                // `maxHeight` frame resolves to the *clamped
+                                // proposal* (the whole space below the
+                                // trigger), not to the panel's own height, so
+                                // the default .center alignment floated the
+                                // panel down by half the leftover room — the
+                                // "dropdown opens way below the pill" bug.
+                                // Pinning .top makes the frame's top edge the
+                                // panel's top edge, which is what the offset
+                                // below positions.
+                                .frame(
+                                    maxHeight: max(120, availableHeight),
+                                    alignment: .top
+                                )
                                 .offset(
                                     x: max(0, originX),
                                     y: triggerFrame.maxY + gap

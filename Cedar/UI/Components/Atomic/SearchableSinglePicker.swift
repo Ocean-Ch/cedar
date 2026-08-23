@@ -24,6 +24,9 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
     let label: String
     let placeholder: String
     let name: (Item) -> String
+    /// Optional muted second column, shown in the list only — the closed
+    /// field keeps `name` alone. A search query matches either column.
+    var secondary: (Item) -> String? = { _ in nil }
     var icon: (Item) -> (systemName: String, color: Color)? = { _ in nil }
     var includeNone: Bool = false
     var noneLabel: String = "None"
@@ -39,7 +42,10 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
 
     private var matches: [Item] {
         guard searchable, !query.isEmpty else { return items }
-        return items.filter { name($0).localizedCaseInsensitiveContains(query) }
+        return items.filter { item in
+            name(item).localizedCaseInsensitiveContains(query)
+                || secondary(item)?.localizedCaseInsensitiveContains(query) == true
+        }
     }
 
     var body: some View {
@@ -155,6 +161,17 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
                             Text(name(item))
                                 .font(.appBody)
                                 .foregroundStyle(Color.appOnSurface)
+                                .frame(
+                                    minWidth: secondary(item) == nil ? nil : 34,
+                                    alignment: .leading
+                                )
+                            if let detail = secondary(item) {
+                                Text(detail)
+                                    .font(.appBody)
+                                    .foregroundStyle(Color.appOnSurfaceVariant)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
                         }
                     }
                 }
@@ -210,6 +227,7 @@ extension SearchableSinglePicker {
         label: String,
         placeholder: String,
         name: @escaping (Item) -> String,
+        secondary: @escaping (Item) -> String? = { _ in nil },
         icon: @escaping (Item) -> (systemName: String, color: Color)? = { _ in nil },
         searchable: Bool = true
     ) {
@@ -223,6 +241,7 @@ extension SearchableSinglePicker {
             label: label,
             placeholder: placeholder,
             name: name,
+            secondary: secondary,
             icon: icon,
             includeNone: false,
             searchable: searchable

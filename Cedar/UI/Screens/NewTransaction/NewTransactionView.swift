@@ -90,7 +90,9 @@ private extension NewTransactionView {
                         set: { viewModel.setEnteredCurrency($0) }
                     ),
                     id: \.self,
-                    display: { $0 }
+                    display: { $0 },
+                    secondary: { AppPreferences.currencyName(for: $0) },
+                    panelWidth: 240
                 )
             }
 
