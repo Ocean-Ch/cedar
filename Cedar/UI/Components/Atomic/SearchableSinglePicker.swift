@@ -63,7 +63,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
                 return FloatingPickerPresentation(
                     anchor: anchor,
                     layout: .matchTrigger,
-                    panel: AnyView(floatingPanel),
+                    panel: { AnyView(floatingPanel(maxHeight: $0)) },
                     dismiss: close
                 )
             }
@@ -74,7 +74,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
     // — bordered, surface-tinted, and shadowed so it reads as a discrete
     // surface hovering over the form.
 
-    private var floatingPanel: some View {
+    private func floatingPanel(maxHeight budget: CGFloat) -> some View {
         VStack(spacing: 0) {
             if searchable {
                 PickerSearchRow(query: $query, focused: $searchFocused) {
@@ -82,7 +82,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
                 }
                 Divider().overlay(Color.appOutlineVariant.opacity(0.5))
             }
-            resultsList
+            resultsList(maxHeight: budget)
         }
         .background(Color.appSurfaceContainerLowest)
         .overlay {
@@ -134,7 +134,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
 
     // MARK: Results
 
-    private var resultsList: some View {
+    private func resultsList(maxHeight budget: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
                 if includeNone, query.isEmpty {
@@ -182,7 +182,11 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
         // .frame(maxHeight:) is unreliable when wrapped in a VStack whose
         // parent proposes a larger height — the ScrollView happily fills
         // the proposed space. Fixed height = predictable panel.
-        .frame(height: 240)
+        .frame(height: FloatingPickerMetrics.listHeight(
+            budget: budget,
+            searchable: searchable,
+            preferred: 240
+        ))
     }
 
     // MARK: Actions

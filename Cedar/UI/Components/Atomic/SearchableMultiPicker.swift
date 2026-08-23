@@ -44,7 +44,7 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
                 return FloatingPickerPresentation(
                     anchor: anchor,
                     layout: .matchTrigger,
-                    panel: AnyView(floatingPanel),
+                    panel: { AnyView(floatingPanel(maxHeight: $0)) },
                     dismiss: close
                 )
             }
@@ -52,13 +52,13 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
 
     // MARK: Floating panel
 
-    private var floatingPanel: some View {
+    private func floatingPanel(maxHeight budget: CGFloat) -> some View {
         VStack(spacing: 0) {
             PickerSearchRow(query: $query, focused: $searchFocused) {
                 if let first = matches.first { toggle(first.id) }
             }
             Divider().overlay(Color.appOutlineVariant.opacity(0.5))
-            resultsList
+            resultsList(maxHeight: budget)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .background(Color.appSurfaceContainerLowest)
@@ -106,7 +106,7 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
 
     // MARK: Results
 
-    private var resultsList: some View {
+    private func resultsList(maxHeight budget: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
                 if items.isEmpty {
@@ -128,7 +128,11 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
             }
             .padding(AppSpacing.xs)
         }
-        .frame(maxHeight: 240)
+        .frame(maxHeight: FloatingPickerMetrics.listHeight(
+            budget: budget,
+            searchable: true,
+            preferred: 240
+        ))
     }
 
     // MARK: Actions

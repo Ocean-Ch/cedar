@@ -48,7 +48,7 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
                 return FloatingPickerPresentation(
                     anchor: anchor,
                     layout: .fixed(width: panelWidth, alignment: .trailing),
-                    panel: AnyView(panel),
+                    panel: { AnyView(panel(maxHeight: $0)) },
                     dismiss: closePanel
                 )
             }
@@ -79,7 +79,7 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
 
     // MARK: Panel
 
-    private var panel: some View {
+    private func panel(maxHeight budget: CGFloat) -> some View {
         VStack(spacing: 0) {
             if searchable {
                 PickerSearchRow(query: $query, focused: $searchFocused) {
@@ -108,7 +108,11 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
             // .frame(maxHeight:) is unreliable when wrapped in a VStack whose
             // parent proposes a larger height — the ScrollView happily fills
             // the proposed space. Fixed height = predictable panel.
-            .frame(height: panelMaxHeight)
+            .frame(height: FloatingPickerMetrics.listHeight(
+                budget: budget,
+                searchable: searchable,
+                preferred: panelMaxHeight
+            ))
         }
         .frame(width: panelWidth)
         .background(Color.appSurfaceContainerLowest)
@@ -182,7 +186,11 @@ struct InlineDropdownPicker<Item, ID: Hashable>: View {
 struct FloatingPickerPresentation {
     let anchor: Anchor<CGRect>
     let layout: Layout
-    let panel: AnyView
+    /// Built with the vertical room the host can actually offer, so the picker
+    /// shrinks its own list to fit instead of being clipped. This is what lets
+    /// the host keep the panel *below* the trigger in merely-tight space and
+    /// reserve the flip for when there is no usable room at all.
+    let panel: (CGFloat) -> AnyView
     let dismiss: () -> Void
 
     enum Layout {
@@ -193,6 +201,30 @@ struct FloatingPickerPresentation {
         /// for full-width form-field pickers, so the panel reads as the
         /// trigger expanding downward.
         case matchTrigger
+    }
+}
+
+/// Sizing rules shared by both pickers and the host, kept in one place so the
+/// host's flip decision and the panels' self-sizing can't drift apart.
+enum FloatingPickerMetrics {
+    /// Search field + its hairline divider. Measures 38pt; rounded up so the
+    /// panel always lands a hair *under* the budget it was handed — erring the
+    /// other way would clip the panel's bottom border against the host edge.
+    static let searchChromeHeight: CGFloat = 39
+
+    /// Below this much room, a dropdown is too squeezed to be worth keeping
+    /// under its trigger — roughly the search row plus four list rows.
+    static let minimumUsableHeight: CGFloat = 200
+
+    /// List height for a given vertical budget: never taller than the
+    /// picker's preferred size, never so short it collapses to a sliver.
+    static func listHeight(
+        budget: CGFloat,
+        searchable: Bool,
+        preferred: CGFloat
+    ) -> CGFloat {
+        let chrome = searchable ? searchChromeHeight : 0
+        return min(preferred, max(80, budget - chrome))
     }
 }
 
@@ -237,11 +269,15 @@ extension View {
                     let gap = AppSpacing.xs
                     let spaceBelow = max(0, proxy.size.height - triggerFrame.maxY - gap)
                     let spaceAbove = max(0, triggerFrame.minY - gap)
-                    // Typical searchable panel: search row + a few rows ≈
-                    // 250–280pt. Flip when below can't comfortably hold
-                    // that AND above has more headroom.
-                    let preferredHeight: CGFloat = 280
-                    let flipUp = spaceBelow < preferredHeight && spaceAbove > spaceBelow
+                    // Downward is the default reading direction, and flipping
+                    // up throws the panel over whatever the user was just
+                    // looking at — so flip only when below is too cramped to
+                    // be *usable*, never merely because it can't hold the
+                    // panel's full preferred height. Since the panel now sizes
+                    // its list to the budget it's handed, tight-but-workable
+                    // space yields a shorter dropdown rather than a flip.
+                    let flipUp = spaceBelow < FloatingPickerMetrics.minimumUsableHeight
+                        && spaceAbove > spaceBelow
                     let availableHeight = flipUp ? spaceAbove : spaceBelow
 
                     ZStack(alignment: .topLeading) {
@@ -263,7 +299,7 @@ extension View {
                             // — VStack + Spacer is not.
                             ZStack(alignment: .bottom) {
                                 Color.clear
-                                p.panel
+                                p.panel(availableHeight)
                                     .frame(
                                         maxHeight: max(120, availableHeight),
                                         alignment: .bottom
@@ -275,7 +311,7 @@ extension View {
                             )
                             .offset(x: max(0, originX), y: 0)
                         } else {
-                            p.panel
+                            p.panel(availableHeight)
                                 .frame(
                                     width: panelWidth,
                                     alignment: .topLeading
