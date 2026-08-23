@@ -81,6 +81,12 @@ final class BankSyncCoordinator {
         let institutionName: String
         let plaidAccountName: String
         let detail: String
+        /// When this account was linked. A freshly linked account legitimately
+        /// has an empty ledger for a while — Plaid re-runs its transaction
+        /// pull when an Item's account selection changes, and the history only
+        /// arrives on a later sync. Lets the UI say "still arriving" instead
+        /// of showing a bare "no transactions".
+        let linkedAt: Date
     }
 
     // MARK: - Public state
@@ -233,7 +239,8 @@ final class BankSyncCoordinator {
                     connectionId: connection.id,
                     institutionName: connection.institutionName,
                     plaidAccountName: link.plaidAccountName,
-                    detail: Self.linkDetail(for: link)
+                    detail: Self.linkDetail(for: link),
+                    linkedAt: link.createdAt
                 )
             }
         }
@@ -853,8 +860,9 @@ final class BankSyncCoordinator {
     func startRelink(connection: PlaidConnection) {
         guard relinkingConnectionId == nil else { return }
         errorMessage = nil
-        guard let token = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
-            errorMessage = "Missing access token in Keychain"
+        let lookup = keychain.accessTokenLookup(keychainTag: connection.keychainTag)
+        guard case .found(let token) = lookup else {
+            errorMessage = lookup.failureMessage
             return
         }
         relinkingConnectionId = connection.id
@@ -925,8 +933,9 @@ final class BankSyncCoordinator {
 
     private func performRefreshAvailableAccounts(connection: PlaidConnection, silent: Bool) async {
         defer { checkingForNewAccounts.remove(connection.id) }
-        guard let token = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
-            if !silent { errorMessage = "Missing access token in Keychain" }
+        let lookup = keychain.accessTokenLookup(keychainTag: connection.keychainTag)
+        guard case .found(let token) = lookup else {
+            if !silent { errorMessage = lookup.failureMessage }
             return
         }
         do {

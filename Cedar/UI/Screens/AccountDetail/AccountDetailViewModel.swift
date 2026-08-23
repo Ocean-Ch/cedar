@@ -142,6 +142,30 @@ final class AccountDetailViewModel {
         }
     }
 
+    // MARK: - Backfill notice
+
+    /// Explanation for a bank-linked account whose ledger is empty, or nil
+    /// when there's nothing to explain (manual account, or rows already
+    /// present).
+    ///
+    /// An account linked to an existing connection starts out with a correct
+    /// balance and no transactions: Plaid re-runs its transaction pull when an
+    /// Item's account selection changes, and that history only lands on a
+    /// later sync. Drift reads as zero throughout, because the opening balance
+    /// was seeded from the bank's figure — so nothing else on screen hints
+    /// that data is still coming. Without this the page just looks wrong.
+    @MainActor
+    var backfillNotice: String? {
+        guard accountTransactions.isEmpty,
+              let info = container.bankSyncCoordinator.syncedAccountInfoByCedarId[account.id]
+        else { return nil }
+
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        let linked = formatter.localizedString(for: info.linkedAt, relativeTo: Date())
+        return "Linked to \(info.institutionName) \(linked). \(info.institutionName) hasn't sent this account's history yet — newly linked accounts can take a while to backfill, and it arrives on a later sync. The balance above is already up to date."
+    }
+
     // MARK: - Reconcile
 
     /// What a reconcile launched from this account would actually touch.

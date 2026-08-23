@@ -279,10 +279,21 @@ private extension AccountDetailView {
     var ledgerTable: some View {
         VStack(alignment: .leading, spacing: 0) {
             if viewModel.displayedTransactions.isEmpty {
-                Text(emptyStateMessage)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .padding(AppSpacing.md)
+                // A bank-linked account still waiting on its first backfill
+                // gets the explanation instead of the generic "no transactions
+                // yet", which would read as "you have never used this card".
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    Text(viewModel.backfillNotice ?? emptyStateMessage)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if viewModel.backfillNotice != nil {
+                        Text("Waiting on the bank")
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
+                    }
+                }
+                .padding(AppSpacing.md)
             } else {
                 VStack(spacing: AppSpacing.sm) {
                     ForEach(viewModel.displayedTransactions) { txn in
