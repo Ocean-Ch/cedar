@@ -21,6 +21,8 @@ struct SettingsView: View {
     @State private var showRestartNotice = false
     @State private var showDuplicateReview = false
     @State private var expandedConnections: Set<UUID> = []
+    @State private var showSyncActionGuide = false
+    @State private var pendingReconcile: PlaidConnection?
 
     init(viewModel: SettingsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -67,6 +69,26 @@ struct SettingsView: View {
             Button("OK") { NSApp.terminate(nil) }
         } message: {
             Text("Your data has been cleared. Cedar will quit so the next launch starts from a clean ledger.")
+        }
+        // Reconcile rewrites opening balances for every account on the
+        // connection, including ones whose opening balance was typed in by
+        // hand — so it confirms first, the same way the per-account entry
+        // point in AccountDetailView does.
+        .alert(
+            "Reconcile balances with \(pendingReconcile?.institutionName ?? "this bank")?",
+            isPresented: Binding(
+                get: { pendingReconcile != nil },
+                set: { if !$0 { pendingReconcile = nil } }
+            ),
+            presenting: pendingReconcile
+        ) { connection in
+            Button("Reconcile") {
+                viewModel.bankSync.reconcileBalances(connection: connection)
+                pendingReconcile = nil
+            }
+            Button("Cancel", role: .cancel) { pendingReconcile = nil }
+        } message: { connection in
+            Text(reconcileMessage(for: connection))
         }
         // Credentials/Link/mapping sheets + disconnect/unlink alerts, hosted
         // by the shared modifier so Accounts can drive the same coordinator.
@@ -248,7 +270,9 @@ private extension SettingsView {
                 set: { viewModel.setDisplayCurrency($0) }
             ),
             id: \.self,
-            display: { $0 }
+            display: { $0 },
+            secondary: { AppPreferences.currencyName(for: $0) },
+            panelWidth: 240
         )
     }
 }
@@ -280,7 +304,7 @@ private extension SettingsView {
                     .padding(.top, AppSpacing.sm)
                 }
 
-                oauthSetupHint
+                bankSyncHintBar
 
                 if !viewModel.bankSync.orphanedTokenTags.isEmpty {
                     recoverableConnectionsSection
@@ -306,20 +330,98 @@ private extension SettingsView {
         }
     }
 
-    /// Quiet, always-present pointer to the Plaid setup guide so first-time users
-    /// find the account + API-key steps before they hit a connect error.
-    var oauthSetupHint: some View {
-        Button(action: { viewModel.bankSync.showPlaidSetup() }) {
+    /// Quiet footer strip for the card: the always-present pointer to the Plaid
+    /// setup guide (so first-time users find the account + API-key steps before
+    /// they hit a connect error), plus — once there is a connection to act on —
+    /// a toggle for the per-action guide. Low-contrast links rather than pills,
+    /// so they read as annotation instead of two more things to press.
+    var bankSyncHintBar: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(spacing: AppSpacing.md) {
+                hintLink(icon: "info.circle", label: "New to Plaid? See setup guide") {
+                    viewModel.bankSync.showPlaidSetup()
+                }
+                if !viewModel.bankSync.connections.isEmpty {
+                    hintLink(
+                        icon: showSyncActionGuide ? "chevron.up" : "questionmark.circle",
+                        label: "What do these buttons do?"
+                    ) {
+                        showSyncActionGuide.toggle()
+                    }
+                }
+                Spacer(minLength: AppSpacing.md)
+            }
+            if showSyncActionGuide {
+                syncActionGuide
+            }
+        }
+    }
+
+    func hintLink(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "info.circle")
+                Image(systemName: icon)
                     .imageScale(.small)
-                Text("New to Plaid? See setup guide")
+                Text(label)
                     .font(.appBody)
             }
             .foregroundStyle(Color.appOnSurfaceVariant)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// Plain-language reference for the three per-connection actions. It lives
+    /// in the card rather than in each button's tooltip because the pair people
+    /// actually confuse — Sync vs. Reconcile — only separates when you can read
+    /// the two descriptions next to each other. Titles use the same uppercase
+    /// label type as the pills so each entry points at its button.
+    var syncActionGuide: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            syncActionGuideEntry(
+                "Sync Now",
+                "Pulls new and changed transactions from the bank. Cedar already does this at launch and whenever it returns to the foreground — this just asks it to check again immediately."
+            )
+            syncActionGuideEntry(
+                "Manage Accounts",
+                "Picks which of the bank's accounts flow into Cedar, and grants access to an account or card you opened after connecting."
+            )
+            syncActionGuideEntry(
+                "Reconcile Balances",
+                "Leaves transactions untouched and re-derives each linked account's opening balance so its running balance matches what the bank reports today. For when a balance has drifted — it overwrites an opening balance you set by hand."
+            )
+        }
+        .padding(AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLow))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppRadius.xl)
+                .stroke(Color.appOutlineVariant.opacity(0.3), lineWidth: 1)
+        )
+    }
+
+    func syncActionGuideEntry(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .appLabelStyle()
+                .foregroundStyle(Color.appSecondary)
+            Text(detail)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    func reconcileMessage(for connection: PlaidConnection) -> String {
+        let name = connection.institutionName
+        let subject: String
+        switch viewModel.bankSync.linkedAccountsByConnection[connection.id]?.count ?? 0 {
+        case 1:      subject = "the balance of the account linked to \(name)"
+        case let n where n > 1:
+                     subject = "the balances of all \(n) accounts linked to \(name)"
+        default:     subject = "balances for \(name)"
+        }
+        return "Cedar will recalculate \(subject) to match what the bank reports now. Opening balances you set by hand will be overwritten — your transactions are not changed."
     }
 
     var bankSyncEmptyState: some View {
@@ -422,9 +524,17 @@ private extension SettingsView {
                 }
                 .help("Link or unlink which of this bank's accounts sync to Cedar, or add a newly-opened one.")
 
-                // Reconcile is a rare maintenance fix, so it lives behind an
-                // overflow menu rather than competing with Sync Now.
-                overflowMenu(connection)
+                // Reconcile is a rare maintenance fix, but it was the only
+                // thing in the overflow menu that used to sit here — a "•••"
+                // guarding a single action costs a click and a guess without
+                // hiding anything. Plain pill, last in the safe-action group;
+                // what it actually does is spelled out in the card's action
+                // guide rather than in the label.
+                PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
+                    pendingReconcile = connection
+                }
+                .disabled(isSyncing(connection))
+                .help("Re-derive opening balances so Cedar matches the balances this bank reports right now. Rarely needed.")
 
                 // Destructive action sits apart from the safe ones.
                 Spacer(minLength: AppSpacing.md)
@@ -440,37 +550,6 @@ private extension SettingsView {
                 manageAccountsSection(connection)
             }
         }
-    }
-
-    /// Overflow "•••" menu for a connection's rarer maintenance actions — today
-    /// just Reconcile Balances, de-emphasized here so the row leads with Sync
-    /// Now. The menu item carries a subtitle explaining what Reconcile does
-    /// (with the same text on hover as a fallback). Styled as an outlined pill
-    /// to sit flush with the secondary buttons beside it.
-    func overflowMenu(_ connection: PlaidConnection) -> some View {
-        Menu {
-            Button {
-                viewModel.bankSync.reconcileBalances(connection: connection)
-            } label: {
-                Text("Reconcile Balances")
-                Text("Recalculate balances to match what your bank reports now — fixes drift from a missed or adjusted transaction. Rarely needed.")
-            }
-        } label: {
-            Image(systemName: "ellipsis")
-                .imageScale(.small)
-                .fontWeight(.thin)
-                .foregroundStyle(Color.appSecondary)
-                .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, AppSpacing.xs + 2)
-                .overlay(Capsule().stroke(Color.appSecondary.opacity(0.7), lineWidth: 1))
-                .compositingGroup()
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .fixedSize()
-        .disabled(isSyncing(connection))
-        .help("Recalculate balances to match your bank (fixes drift). Rarely needed.")
     }
 
     /// Manage Accounts disclosure: Linked accounts (Unlink) above, Available
