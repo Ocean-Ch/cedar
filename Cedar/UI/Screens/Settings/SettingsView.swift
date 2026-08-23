@@ -409,21 +409,22 @@ private extension SettingsView {
                     viewModel.bankSync.syncNow(connection: connection)
                 }
                 .disabled(isSyncing(connection))
-
-                PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
-                    viewModel.bankSync.reconcileBalances(connection: connection)
-                }
-                .disabled(isSyncing(connection))
+                .help("Pull new and updated transactions from this bank. Runs automatically on launch and when Cedar returns to the foreground.")
 
                 // Always available — even a connection whose accounts are all
-                // unlinked needs a way in to "Check for new accounts" and relink.
+                // unlinked needs a way in to manage accounts and relink.
                 PillButton(
                     icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
                     label: "Manage Accounts",
                     style: .secondary
                 ) {
-                    toggleExpanded(connection.id)
+                    toggleExpanded(connection)
                 }
+                .help("Link or unlink which of this bank's accounts sync to Cedar, or add a newly-opened one.")
+
+                // Reconcile is a rare maintenance fix, so it lives behind an
+                // overflow menu rather than competing with Sync Now.
+                overflowMenu(connection)
 
                 // Destructive action sits apart from the safe ones.
                 Spacer(minLength: AppSpacing.md)
@@ -431,6 +432,7 @@ private extension SettingsView {
                 PillButton(icon: nil, label: "Disconnect", style: .destructive) {
                     viewModel.bankSync.requestDisconnect(connection)
                 }
+                .help("Stop syncing this bank. Your existing transactions are kept.")
             }
             .padding(.top, AppSpacing.xs)
 
@@ -440,10 +442,41 @@ private extension SettingsView {
         }
     }
 
+    /// Overflow "•••" menu for a connection's rarer maintenance actions — today
+    /// just Reconcile Balances, de-emphasized here so the row leads with Sync
+    /// Now. The menu item carries a subtitle explaining what Reconcile does
+    /// (with the same text on hover as a fallback). Styled as an outlined pill
+    /// to sit flush with the secondary buttons beside it.
+    func overflowMenu(_ connection: PlaidConnection) -> some View {
+        Menu {
+            Button {
+                viewModel.bankSync.reconcileBalances(connection: connection)
+            } label: {
+                Text("Reconcile Balances")
+                Text("Recalculate balances to match what your bank reports now — fixes drift from a missed or adjusted transaction. Rarely needed.")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .imageScale(.small)
+                .fontWeight(.thin)
+                .foregroundStyle(Color.appSecondary)
+                .padding(.horizontal, AppSpacing.md)
+                .padding(.vertical, AppSpacing.xs + 2)
+                .overlay(Capsule().stroke(Color.appSecondary.opacity(0.7), lineWidth: 1))
+                .compositingGroup()
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(isSyncing(connection))
+        .help("Recalculate balances to match your bank (fixes drift). Rarely needed.")
+    }
+
     /// Manage Accounts disclosure: Linked accounts (Unlink) above, Available
-    /// accounts (Link) below, with an on-demand "Check for new accounts"
-    /// fetch in between. Available rows are institution accounts with no
-    /// current link — newly opened, or previously unlinked.
+    /// accounts (Link) below. Available is refreshed automatically on open (and
+    /// after a sync / relink) — institution accounts with no current link,
+    /// whether newly opened or previously unlinked.
     func manageAccountsSection(_ connection: PlaidConnection) -> some View {
         let linked = viewModel.bankSync.linkedAccountsByConnection[connection.id] ?? []
         let available = viewModel.bankSync.availableAccountsByConnection[connection.id]
@@ -455,7 +488,11 @@ private extension SettingsView {
                 linkedAccountsList(linked)
             }
 
-            manageSubheading("Available")
+            HStack(spacing: AppSpacing.sm) {
+                manageSubheading("Available")
+                if isChecking { ProgressView().controlSize(.small) }
+                Spacer()
+            }
             if let available, !available.isEmpty {
                 availableAccountsList(connection, available)
             } else {
@@ -467,27 +504,19 @@ private extension SettingsView {
 
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 HStack(spacing: AppSpacing.sm) {
-                    PillButton(icon: "arrow.triangle.2.circlepath", label: "Check for new accounts", style: .secondary) {
-                        viewModel.bankSync.checkForNewAccounts(connection: connection)
-                    }
-                    .disabled(isChecking || isRelinking)
-                    if isChecking { ProgressView().controlSize(.small) }
-                    Spacer()
-                }
-                HStack(spacing: AppSpacing.sm) {
                     PillButton(icon: "plus", label: "Add a new account…", style: .secondary) {
                         viewModel.bankSync.startRelink(connection: connection)
                     }
                     .disabled(isChecking || isRelinking)
+                    // A card opened after the original link (common with OAuth
+                    // banks like Chase) isn't in the current grant, so it never
+                    // shows above until the user re-authorizes here — which
+                    // reuses this connection's Plaid Item (no extra slot).
+                    .help("Reopens your bank login to grant Cedar a newly-opened account or card. Reuses this connection — no extra Plaid slot is used.")
                     if isRelinking { ProgressView().controlSize(.small) }
                     Spacer()
                 }
-                // "Check" only sees accounts the bank has already shared. A card
-                // opened after the original link (common with OAuth banks like
-                // Chase) needs a re-authorization — "Add a new account" reopens
-                // the bank login to grant it, reusing this connection's Plaid
-                // Item so no extra Plaid slot is used.
-                Text("Don't see a newly-opened account or card? \"Add a new account\" reopens your bank login to grant Cedar access — it reuses this connection, so no extra Plaid slot is used.")
+                Text("Opened a new account or card your bank hasn't shared yet? Add it here.")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
@@ -508,7 +537,9 @@ private extension SettingsView {
     func availablePlaceholder(checked: Bool, isChecking: Bool) -> String {
         if isChecking { return "Checking…" }
         if checked { return "No unlinked accounts at this institution." }
-        return "Tap below to look for accounts not yet linked to Cedar."
+        // Expanding the section kicks off a refresh (isChecking flips true), so
+        // this unchecked-and-idle state is only ever momentary.
+        return "Checking…"
     }
 
     func availableAccountsList(_ connection: PlaidConnection, _ accounts: [PlaidAccount]) -> some View {
@@ -576,11 +607,15 @@ private extension SettingsView {
         .padding(.top, AppSpacing.xs)
     }
 
-    func toggleExpanded(_ id: UUID) {
-        if expandedConnections.contains(id) {
-            expandedConnections.remove(id)
+    func toggleExpanded(_ connection: PlaidConnection) {
+        if expandedConnections.contains(connection.id) {
+            expandedConnections.remove(connection.id)
         } else {
-            expandedConnections.insert(id)
+            expandedConnections.insert(connection.id)
+            // Refresh the Available list on open — this replaces the old manual
+            // "Check for new accounts" button. Silent: a transient fetch blip
+            // shouldn't flash an error the user never asked for.
+            viewModel.bankSync.refreshAvailableAccounts(connection: connection, silent: true)
         }
     }
 

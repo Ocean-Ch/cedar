@@ -94,12 +94,12 @@ final class BankSyncCoordinator {
     /// Drives the Accounts screen's per-card "synced · {institution}" badge.
     var syncedAccountInfoByCedarId: [UUID: SyncedAccountInfo] = [:]
     /// Per-connection Plaid accounts that exist at the institution but have no
-    /// `plaid_account_link` yet — populated on demand by "Check for new
-    /// accounts", consumed by Manage Accounts' Available list. Cleared on
-    /// link / unlink so it never shows a stale row.
+    /// `plaid_account_link` yet — refreshed when Manage Accounts is expanded,
+    /// after a sync, and after a relink; consumed by the Available list.
+    /// Cleared on link / unlink so it never shows a stale row.
     var availableAccountsByConnection: [UUID: [PlaidAccount]] = [:]
-    /// Connections with an in-flight "Check for new accounts" fetch — drives
-    /// the button's spinner / disabled state.
+    /// Connections with an in-flight Available-accounts refresh — drives the
+    /// spinner beside the "Available" subheading in Manage Accounts.
     var checkingForNewAccounts: Set<UUID> = []
     /// The connection currently being re-authorized in Plaid update mode (the
     /// "Add a new account" relink). Drives that button's spinner and — during
@@ -145,6 +145,15 @@ final class BankSyncCoordinator {
     // Retains the in-flight Hosted Link auth session (ASWebAuthenticationSession
     // wrapper) so it isn't deallocated mid-flow. Cleared when the flow finishes.
     private var hostedLinkAuthSession: HostedLinkAuthSession?
+
+    // Guards against overlapping full-sync passes — launch racing app-foreground,
+    // or a manual "Sync Now" landing on top of an auto one.
+    private var isSyncingAllConnections = false
+
+    /// Minimum gap between *automatic* full syncs (launch + app-foreground).
+    /// Manual "Sync Now" ignores it. Transactions don't move minute-to-minute,
+    /// so re-hitting Plaid on every window focus would just waste calls.
+    private static let autoSyncMinInterval: TimeInterval = 15 * 60
 
     // MARK: - Dependencies
 
@@ -669,12 +678,32 @@ final class BankSyncCoordinator {
             await MainActor.run {
                 try? self.suggestCategories.execute()
                 self.refreshConnections()
+                // Surface any newly-granted-but-unlinked account from this sync
+                // without a manual "check" step.
+                self.refreshAvailableAccounts(connection: connection, silent: true)
             }
         }
     }
 
-    func syncAllOnLaunch() {
-        // Fire and forget — UI continues to render whatever state we have.
+    /// Automatic full sync for app launch and app-foreground. Skips when a sync
+    /// ran within `autoSyncMinInterval` (nothing new to fetch that soon) or when
+    /// one is already in flight. Manual "Sync Now" paths bypass this throttle.
+    func autoSyncIfDue() {
+        if let mostRecent = connections.compactMap(\.lastSyncedAt).max(),
+           Date().timeIntervalSince(mostRecent) < Self.autoSyncMinInterval {
+            return
+        }
+        syncAllConnections()
+    }
+
+    /// Full sync across every connection, then backfill categorization. Fire and
+    /// forget — the UI keeps rendering whatever state we have. Unthrottled: used
+    /// by the manual Accounts "Sync Now" and, behind the throttle, by
+    /// `autoSyncIfDue`. The in-flight guard prevents launch/foreground/manual
+    /// passes from overlapping.
+    func syncAllConnections() {
+        guard !isSyncingAllConnections else { return }
+        isSyncingAllConnections = true
         Task { [weak self] in
             guard let self else { return }
             _ = await self.syncEngine.syncAll()
@@ -684,6 +713,7 @@ final class BankSyncCoordinator {
             await MainActor.run {
                 try? self.suggestCategories.execute()
                 self.refreshConnections()
+                self.isSyncingAllConnections = false
             }
         }
     }
@@ -812,10 +842,10 @@ final class BankSyncCoordinator {
 
     /// Re-authorize an existing connection in Plaid *update mode* so a
     /// newly-opened account (e.g. a new credit card) can be granted to Cedar
-    /// WITHOUT consuming a second Plaid Item slot. Distinct from
-    /// `checkForNewAccounts`, which only reads accounts the Item has *already*
-    /// been granted — an OAuth bank (Chase) won't expose a new account there
-    /// until the user re-authorizes here.
+    /// WITHOUT consuming a second Plaid Item slot. Distinct from the Available
+    /// list (`refreshAvailableAccounts`), which only shows accounts the Item has
+    /// *already* been granted — an OAuth bank (Chase) won't expose a new account
+    /// there until the user re-authorizes here.
     ///
     /// Reuses the same Hosted Link auth session as first-time setup; setting
     /// `relinkingConnectionId` routes completion to `completeRelink` (which
@@ -867,33 +897,36 @@ final class BankSyncCoordinator {
     }
 
     /// After a relink, re-list the institution's accounts so the newly granted
-    /// one appears in the Available list. Reuses the manual "Check for new
-    /// accounts" fetch (idempotent — if Plaid hasn't propagated the grant yet
-    /// it finds nothing and the user can tap Check again). The Manage Accounts
-    /// disclosure that hosts the relink button is already open, so the result
-    /// renders in place.
+    /// one appears in the Available list. Not silent — the relink was an
+    /// explicit user action, so surface any fetch error. Idempotent: if Plaid
+    /// hasn't propagated the grant yet it finds nothing and the user can expand
+    /// Manage Accounts again to re-check. The disclosure that hosts the relink
+    /// button is already open, so the result renders in place.
     private func recheckAfterRelink(connectionId: UUID) {
         guard let connection = connections.first(where: { $0.id == connectionId }) else { return }
-        checkForNewAccounts(connection: connection)
+        refreshAvailableAccounts(connection: connection, silent: false)
     }
 
-    /// On-demand fetch of the institution's accounts, diffed against existing
-    /// links so Manage Accounts can list the ones not yet mapped (newly opened
-    /// at the bank, or previously unlinked). No network call happens on screen
-    /// open — only when the user taps "Check for new accounts".
-    func checkForNewAccounts(connection: PlaidConnection) {
+    /// Fetches the institution's accounts and populates the connection's
+    /// Available list (accounts with no link yet — newly opened at the bank, or
+    /// previously unlinked). Replaces the old manual "Check for new accounts"
+    /// button: it runs automatically when the user expands Manage Accounts,
+    /// after a per-connection sync, and after a relink. `silent` suppresses the
+    /// inline error surface for the automatic/background callers so a transient
+    /// blip doesn't flash an error the user never asked for.
+    func refreshAvailableAccounts(connection: PlaidConnection, silent: Bool = false) {
         guard !checkingForNewAccounts.contains(connection.id) else { return }
         checkingForNewAccounts.insert(connection.id)
-        errorMessage = nil
+        if !silent { errorMessage = nil }
         Task { [weak self] in
-            await self?.performCheckForNewAccounts(connection: connection)
+            await self?.performRefreshAvailableAccounts(connection: connection, silent: silent)
         }
     }
 
-    private func performCheckForNewAccounts(connection: PlaidConnection) async {
+    private func performRefreshAvailableAccounts(connection: PlaidConnection, silent: Bool) async {
         defer { checkingForNewAccounts.remove(connection.id) }
         guard let token = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
-            errorMessage = "Missing access token in Keychain"
+            if !silent { errorMessage = "Missing access token in Keychain" }
             return
         }
         do {
@@ -902,9 +935,9 @@ final class BankSyncCoordinator {
             availableAccountsByConnection[connection.id] = response.accounts
                 .filter { !linked.contains($0.account_id) }
         } catch let apiErr as PlaidAPIError {
-            errorMessage = apiErr.errorDescription
+            if !silent { errorMessage = apiErr.errorDescription }
         } catch {
-            errorMessage = error.localizedDescription
+            if !silent { errorMessage = error.localizedDescription }
         }
     }
 
