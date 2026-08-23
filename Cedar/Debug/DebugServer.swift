@@ -237,6 +237,8 @@ final class DebugServer: @unchecked Sendable {
                 return (200, try Self.encodeJSON(categoriesDTO()))
             case "/screens/tags":
                 return (200, try Self.encodeJSON(tagsDTO()))
+            case "/screens/budgets":
+                return (200, try Self.encodeJSON(budgetsDTO(query: query)))
             case "/screens/rules":
                 return (200, try Self.encodeJSON(rulesDTO()))
             case "/screens/plaid":
@@ -277,6 +279,7 @@ final class DebugServer: @unchecked Sendable {
         "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&uncategorized=true&from=YYYY-MM-DD&to=YYYY-MM-DD&q=<merchant>&tagId=<uuid>|tagName=<name>&limit=200",
         "/screens/categories",
         "/screens/tags",
+        "/screens/budgets?asOf=YYYY-MM-DD",
         "/screens/rules",
         "/screens/plaid",
         "/suggest/transfer-pairs",
@@ -302,6 +305,9 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/update-tag {tagId | tagName, name}",
         "POST /actions/delete-tag {tagId | tagName}",
         "POST /actions/set-tags {transactionIds: [uuid], tagIds? | tagNames?, mode?: replace|add|remove}",
+        "POST /actions/create-budget {categoryId | categoryName, amount, period?: weekly|monthly|custom, startDate?, endDate?, rollover?, alertThreshold?: 0-1}",
+        "POST /actions/update-budget {budgetId | categoryId | categoryName, amount?, period?, rollover?, alertThreshold?}",
+        "POST /actions/delete-budget {budgetId | categoryId | categoryName}",
         "POST /actions/create-account {name, type: chequing|savings|credit|investment|cash, currency, openingBalance?}",
         "POST /actions/update-account {accountId, name?, type?, currency?}",
         "POST /actions/delete-account {accountId, confirm?: true} — omit confirm for a dry-run preview; Plaid-linked accounts are refused",
@@ -439,6 +445,12 @@ final class DebugServer: @unchecked Sendable {
                 return try deleteTagAction(params)
             case "/actions/set-tags":
                 return try setTagsAction(params)
+            case "/actions/create-budget":
+                return try createBudgetAction(params)
+            case "/actions/update-budget":
+                return try updateBudgetAction(params)
+            case "/actions/delete-budget":
+                return try deleteBudgetAction(params)
             case "/actions/create-account":
                 return try createAccountAction(params)
             case "/actions/update-account":
@@ -761,6 +773,160 @@ final class DebugServer: @unchecked Sendable {
             updated: updated,
             unchanged: unchanged,
             notFound: notFound.isEmpty ? nil : notFound)))
+    }
+
+    // MARK: - Budget actions (main actor)
+
+    /// Resolves a budget from `budgetId`, or from the category it covers
+    /// (`categoryId`/`categoryName`). One budget per category, so the category
+    /// names it unambiguously — and "the Groceries budget" is how a person
+    /// refers to it. Returns nil only when no identifying param was given.
+    @MainActor
+    private func resolveBudget(_ params: [String: Any]) throws -> Budget? {
+        if let id = Self.uuid(params, "budgetId") {
+            guard let budget = try container.budgetRepo.fetch(id: id) else {
+                throw AppError.validationFailed(
+                    "no budget with id \(id.uuidString) — list them via /screens/budgets")
+            }
+            return budget
+        }
+        guard let categoryId = try resolveCategory(params) else { return nil }
+        guard let budget = try container.budgetRepo.fetch(categoryId: categoryId) else {
+            let name = try container.categoryRepo.fetch(id: categoryId)?.name ?? categoryId.uuidString
+            throw AppError.validationFailed(
+                "\"\(name)\" has no budget — create one via /actions/create-budget")
+        }
+        return budget
+    }
+
+    /// Parses an optional `period` param; nil means the key was absent.
+    private static func budgetPeriod(_ params: [String: Any]) throws -> BudgetPeriod? {
+        guard let raw = params["period"] as? String else { return nil }
+        guard let period = BudgetPeriod(rawValue: raw) else {
+            throw AppError.validationFailed(
+                "period must be one of \(BudgetPeriod.allCases.map(\.rawValue).joined(separator: "|"))")
+        }
+        return period
+    }
+
+    /// Parses an optional 0–1 alert threshold. The use case enforces the
+    /// range; this only rejects values that aren't decimals at all.
+    private static func alertThreshold(_ params: [String: Any]) throws -> Decimal? {
+        guard params["alertThreshold"] != nil else { return nil }
+        guard let parsed = Self.decimal(params, "alertThreshold") else {
+            throw AppError.validationFailed(
+                "alertThreshold must be a decimal between 0 and 1, e.g. \"0.9\" for 90%")
+        }
+        return parsed
+    }
+
+    @MainActor
+    private func createBudgetAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let categoryId = try resolveCategory(params) else {
+            return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
+        }
+        guard let category = try container.categoryRepo.fetch(id: categoryId) else {
+            return (400, Self.errorJSON("no category with id \(categoryId.uuidString)"))
+        }
+        // Budget spend counts money *out* only, so a budget on an income
+        // category would sit at zero forever. The New Budget sheet offers
+        // expense categories exclusively; match it rather than write a budget
+        // that can never move.
+        guard category.kind == .expense else {
+            return (400, Self.errorJSON(
+                "\"\(category.name)\" is an income category — budgets measure spending, so they only apply to expense categories"))
+        }
+        // The use case refuses a second budget too, but only generically;
+        // naming the existing one lets the caller switch to update-budget.
+        if let existing = try container.budgetRepo.fetch(categoryId: categoryId) {
+            return (400, Self.errorJSON(
+                "\"\(category.name)\" already has a budget (\(existing.id.uuidString)) — edit it via /actions/update-budget"))
+        }
+        guard let amount = Self.decimal(params, "amount") else {
+            return (400, Self.errorJSON(
+                "amount is required — a positive decimal string like \"600.00\""))
+        }
+        var startDate = Date()
+        if params["startDate"] != nil {
+            guard let parsed = (params["startDate"] as? String).flatMap(Self.parseDate) else {
+                return (400, Self.errorJSON("startDate must be YYYY-MM-DD"))
+            }
+            startDate = parsed
+        }
+        var endDate: Date?
+        if params["endDate"] != nil {
+            guard let parsed = (params["endDate"] as? String).flatMap(Self.parseDate) else {
+                return (400, Self.errorJSON("endDate must be YYYY-MM-DD"))
+            }
+            endDate = parsed
+        }
+        // Weekly/monthly windows snap to the calendar, so an end date would be
+        // ignored — say so instead of storing a field that does nothing.
+        let period = try Self.budgetPeriod(params) ?? container.preferences.defaultBudgetPeriod
+        if period != .custom && endDate != nil {
+            return (400, Self.errorJSON(
+                "endDate only applies to period \"custom\" — \(period.rawValue) windows snap to the calendar around the date being evaluated"))
+        }
+        let budget = try container.createBudget.execute(.init(
+            categoryId: categoryId,
+            amount: amount,
+            period: period,
+            startDate: startDate,
+            endDate: endDate,
+            rollover: (params["rollover"] as? Bool) ?? false,
+            // 90% is what the New Budget sheet starts at.
+            alertThreshold: try Self.alertThreshold(params) ?? Decimal(string: "0.9")!))
+        return (200, try Self.encodeJSON(
+            budgetDTO(budget, categoryName: category.name, asOf: Date())))
+    }
+
+    @MainActor
+    private func updateBudgetAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let budget = try resolveBudget(params) else {
+            return (400, Self.errorJSON(
+                "budgetId (uuid), or categoryId/categoryName of a budgeted category, is required"))
+        }
+        var amount: Decimal?
+        if params["amount"] != nil {
+            guard let parsed = Self.decimal(params, "amount") else {
+                return (400, Self.errorJSON("amount must be a positive decimal string like \"600.00\""))
+            }
+            amount = parsed
+        }
+        let period = try Self.budgetPeriod(params)
+        // UpdateBudgetUseCase carries no end date, and a custom budget without
+        // one evaluates "start → today" forever — a window that silently grows.
+        // Refuse the switch rather than write a budget nobody can reason about.
+        if period == .custom && budget.endDate == nil {
+            return (400, Self.errorJSON(
+                "cannot switch to period \"custom\": this budget has no endDate and update cannot set one — delete it and create a custom budget with an endDate"))
+        }
+        let updated = try container.updateBudget.execute(.init(
+            id: budget.id,
+            amount: amount,
+            period: period,
+            rollover: params["rollover"] as? Bool,
+            alertThreshold: try Self.alertThreshold(params)))
+        let name = try container.categoryRepo.fetch(id: updated.categoryId)?.name
+        return (200, try Self.encodeJSON(
+            budgetDTO(updated, categoryName: name, asOf: Date())))
+    }
+
+    /// Removes a budget. Nothing else points at one — transactions, categories
+    /// and rules are untouched — so unlike delete-category there is no cascade
+    /// to preview.
+    @MainActor
+    private func deleteBudgetAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let budget = try resolveBudget(params) else {
+            return (400, Self.errorJSON(
+                "budgetId (uuid), or categoryId/categoryName of a budgeted category, is required"))
+        }
+        let name = try container.categoryRepo.fetch(id: budget.categoryId)?.name
+            ?? budget.categoryId.uuidString
+        try container.deleteBudget.execute(.init(id: budget.id))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "deleted": name, "budgetId": budget.id.uuidString,
+            "amount": Self.money(budget.amount)]))
     }
 
     // MARK: - Rule actions (main actor)
@@ -1354,6 +1520,75 @@ final class DebugServer: @unchecked Sendable {
         return TagsResponseDTO(count: dtos.count, tags: dtos)
     }
 
+    /// Budgets with their spend as of a date (default today). The evaluated
+    /// window is spelled out per budget because weekly/monthly periods snap to
+    /// the calendar *around that date* — a caller asking "am I over budget?"
+    /// is being answered about this calendar month, not a trailing 30 days,
+    /// and can only tell the difference if the window is stated.
+    @MainActor
+    private func budgetsDTO(query: [String: String]) throws -> BudgetsResponseDTO {
+        var asOf = Date()
+        if let raw = query["asOf"] {
+            guard let parsed = Self.parseDate(raw) else {
+                throw AppError.validationFailed("asOf must be YYYY-MM-DD")
+            }
+            asOf = parsed
+        }
+        let namesById = Dictionary(uniqueKeysWithValues:
+            try container.categoryRepo.fetchAll().map { ($0.id, $0.name) })
+        let summaries = try container.getAllBudgetSummaries.execute(.init(asOf: asOf))
+        let dtos = summaries
+            .map { Self.budgetDTO($0, categoryName: namesById[$0.budget.categoryId], asOf: asOf) }
+            .sorted {
+                ($0.categoryName ?? $0.id).localizedCaseInsensitiveCompare(
+                    $1.categoryName ?? $1.id) == .orderedAscending
+            }
+        let budgeted = summaries.reduce(Decimal(0)) { $0 + $1.budget.amount }
+        let spent = summaries.reduce(Decimal(0)) { $0 + $1.spent }
+        return BudgetsResponseDTO(
+            count: dtos.count,
+            // Budgets carry no currency of their own: spend from any account
+            // is converted into the display currency before it is measured.
+            currency: AppPreferences.displayCurrencyCode,
+            asOf: asOf,
+            totalBudgeted: Self.money(budgeted),
+            totalSpent: Self.money(spent),
+            totalRemaining: Self.money(budgeted - spent),
+            budgets: dtos)
+    }
+
+    /// One budget → its DTO, summarized as of `asOf`. Used by the create and
+    /// update actions so their echo matches the list verbatim.
+    @MainActor
+    private func budgetDTO(
+        _ budget: Budget, categoryName: String?, asOf: Date
+    ) throws -> BudgetDTO {
+        let summary = try container.getBudgetSummary.execute(
+            .init(categoryId: budget.categoryId, asOf: asOf))
+        return Self.budgetDTO(summary, categoryName: categoryName, asOf: asOf)
+    }
+
+    private static func budgetDTO(
+        _ summary: BudgetSummary, categoryName: String?, asOf: Date
+    ) -> BudgetDTO {
+        let budget = summary.budget
+        let window = BudgetSummaryCalculator.interval(for: budget, asOf: asOf)
+        return BudgetDTO(
+            id: budget.id.uuidString,
+            categoryId: budget.categoryId.uuidString,
+            categoryName: categoryName,
+            amount: Self.money(budget.amount),
+            period: budget.period.rawValue,
+            windowStart: window.start,
+            windowEnd: window.end,
+            spent: Self.money(summary.spent),
+            remaining: Self.money(summary.remaining),
+            percentUsed: Self.percent(summary.percentUsed),
+            isOverBudget: summary.isOverBudget,
+            rollover: budget.rollover,
+            alertThreshold: Self.money(budget.alertThreshold))
+    }
+
     @MainActor
     private func rulesDTO() throws -> RulesResponseDTO {
         let rules = try container.getRules.execute(.init(activeOnly: false))
@@ -1549,7 +1784,7 @@ final class DebugServer: @unchecked Sendable {
         let rowDTOs = rows.map { r in
             SpendingRowDTO(
                 categoryId: r.category.id.uuidString, categoryName: r.category.name,
-                amount: Self.money(r.amount), percentOfTotal: Self.money(r.percentOfTotal))
+                amount: Self.money(r.amount), percentOfTotal: Self.percent(r.percentOfTotal))
         }
         return SpendingResponseDTO(
             from: interval.start, to: interval.end, kind: kind.rawValue,
@@ -1569,14 +1804,34 @@ final class DebugServer: @unchecked Sendable {
         (try? encodeJSON(["error": message])) ?? #"{"error":"internal error"}"#
     }
 
-    /// Money is serialized as an exact decimal *string* so an agent never has
-    /// to reason about float rounding or sign ambiguity.
-    private static func money(_ d: Decimal) -> String { "\(d)" }
+    /// Money is serialized as a decimal *string* so an agent never has to
+    /// reason about float rounding or sign ambiguity, and rounded to cents.
+    /// Stored amounts are already 2dp so rounding is a no-op for them; the
+    /// figures that need it are the *converted* ones (spend and balances
+    /// folded into the display currency), where Decimal division leaves 30+
+    /// significant digits that read as precision Cedar does not have. Matches
+    /// the Double overload below.
+    private static func money(_ d: Decimal) -> String {
+        var value = d
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 2, .plain)
+        return "\(rounded)"
+    }
 
     /// Double overload for chart-geometry values (net-worth history points),
     /// rounded to cents so float noise never leaks into the JSON. C-locale
     /// `%f` (no locale arg) always emits a `.` separator — safe for JSON.
     private static func money(_ d: Double) -> String { String(format: "%.2f", d) }
+
+    /// A ratio (0.6869…) as a rounded percentage string ("68.7"). The raw
+    /// Decimal division repeats for most amounts and no caller needs thirty
+    /// significant digits of it.
+    private static func percent(_ ratio: Decimal) -> String {
+        var scaled = ratio * 100
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &scaled, 1, .plain)
+        return "\(rounded)"
+    }
 
     private static func isTrue(_ s: String?) -> Bool { s == "true" || s == "1" }
 
@@ -1842,6 +2097,7 @@ private struct SpendingRowDTO: Encodable {
     let categoryId: String
     let categoryName: String
     let amount: String
+    /// 0–100, one decimal place.
     let percentOfTotal: String
 }
 
@@ -1884,6 +2140,42 @@ private struct TagDTO: Encodable {
 private struct TagsResponseDTO: Encodable {
     let count: Int
     let tags: [TagDTO]
+}
+
+private struct BudgetDTO: Encodable {
+    let id: String
+    let categoryId: String
+    let categoryName: String?
+    let amount: String
+    /// weekly | monthly | custom
+    let period: String
+    /// The window this budget was measured over. Weekly/monthly snap to the
+    /// calendar around the `asOf` date; custom uses the budget's own dates.
+    let windowStart: Date
+    let windowEnd: Date
+    /// Positive magnitude of expenses in the window, display currency.
+    let spent: String
+    /// amount − spent; negative when over budget.
+    let remaining: String
+    /// 0–100+, one decimal place. Over 100 means over budget.
+    let percentUsed: String
+    let isOverBudget: Bool
+    /// Stored on the budget and editable, but Cedar does not act on either of
+    /// these yet: nothing carries an underspend forward and no alert fires.
+    let rollover: Bool
+    let alertThreshold: String
+}
+
+private struct BudgetsResponseDTO: Encodable {
+    let count: Int
+    /// Display currency. Budgets carry none of their own — spend from every
+    /// account is converted into this before being measured.
+    let currency: String
+    let asOf: Date
+    let totalBudgeted: String
+    let totalSpent: String
+    let totalRemaining: String
+    let budgets: [BudgetDTO]
 }
 
 private struct RuleDTO: Encodable {

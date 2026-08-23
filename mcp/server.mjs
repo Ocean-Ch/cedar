@@ -25,7 +25,7 @@ const server = new McpServer(
       "and — important — whether it is running against the PRODUCTION database",
       "(cedar.sqlite, the user's real finances) or a sandbox/mock one. Mutating tools",
       "(sync, reconcile, mark_transfer, set_category, set_tags, create_rule,",
-      "account/transaction/tag CRUD…) change real data in production; prefer read",
+      "account/transaction/tag/budget CRUD…) change real data in production; prefer read",
       "tools for analysis and",
       "confirm with the user before bulk mutations and any delete. cedar_query accepts",
       "arbitrary read-only SQL for anything the shaped tools don't cover.",
@@ -130,6 +130,15 @@ tool(
 );
 
 tool(
+  "cedar_budgets",
+  "Budget vs. actual for every budgeted category as of a date: amount, spent, remaining, percentUsed (0-100+), isOverBudget, plus totals. Read the windowStart/windowEnd on each row before drawing a conclusion — weekly and monthly budgets snap to the CALENDAR week/month containing the asOf date, so \"am I over budget?\" is answered about the current calendar period, not a trailing 30 days, and early in a month a low percentUsed is expected rather than good news. Amounts are in the display currency: budgets carry no currency of their own, and spend from every account is converted before being measured. One budget per category, expense categories only.",
+  {
+    asOf: z.string().optional().describe("YYYY-MM-DD to evaluate against (default today) — shifts the weekly/monthly window, so use it to review a past period"),
+  },
+  ({ asOf }) => call("GET", "/screens/budgets", { query: { asOf } })
+);
+
+tool(
   "cedar_rules",
   "List categorization rules (condition, action, priority, active). Rules are L1 of the auto-categorization pipeline and beat the Plaid category map.",
   {},
@@ -157,7 +166,7 @@ tool(
 
 tool(
   "cedar_spending_report",
-  "Spending or income by category over a date range (defaults to the current month). Transfer legs are excluded.",
+  "Spending or income by category over a date range (defaults to the current month). Transfer legs are excluded. Amounts are in the display currency, rounded to cents; percentOfTotal is 0-100.",
   {
     from: z.string().optional().describe("YYYY-MM-DD"),
     to: z.string().optional().describe("YYYY-MM-DD"),
@@ -356,6 +365,56 @@ tool(
     mode: z.enum(["replace", "add", "remove"]).optional().describe("Default replace"),
   },
   (args) => call("POST", "/actions/set-tags", { body: args })
+);
+
+// ---------- Budgets ----------
+
+// Cedar stores rollover and alertThreshold and the New Budget sheet edits
+// them, but nothing acts on either yet — no underspend is carried forward and
+// no alert fires. They are exposed so an agent-created budget round-trips
+// through the app's own sheet unchanged, not because they do anything.
+const budgetPeriods = z.enum(["weekly", "monthly", "custom"]);
+
+tool(
+  "cedar_create_budget",
+  "Create a budget for an expense category. One budget per category — creating a second is refused, pointing at the existing one (use cedar_update_budget instead). Income categories are refused too: budget spend counts money out only, so such a budget would sit at zero forever. weekly/monthly windows snap to the calendar and ignore an endDate; period \"custom\" requires one. Amount is in the display currency.",
+  {
+    categoryId: z.string().uuid().optional(),
+    categoryName: z.string().optional().describe("Alternative to categoryId, e.g. \"Groceries\""),
+    amount: z.string().describe('Positive decimal string, e.g. "600.00"'),
+    period: budgetPeriods.optional().describe("Default: the user's preferred budget period"),
+    startDate: z.string().optional().describe("YYYY-MM-DD (default today)"),
+    endDate: z.string().optional().describe('YYYY-MM-DD — required for period "custom", refused otherwise'),
+    rollover: z.boolean().optional().describe("Stored but not yet applied by Cedar"),
+    alertThreshold: z.string().optional().describe('0-1 decimal, e.g. "0.9" for 90% (default). Stored but no alert fires yet'),
+  },
+  (args) => call("POST", "/actions/create-budget", { body: args })
+);
+
+tool(
+  "cedar_update_budget",
+  "Change a budget's amount, period, rollover, or alert threshold. Only the fields you pass change. Identify it by budgetId or — usually easier — the category it covers, since there is exactly one budget per category. The start/end dates cannot be edited: switching an open-ended budget to period \"custom\" is refused because there would be no end date to bound it; delete and recreate instead. Returns the budget's fresh spend summary.",
+  {
+    budgetId: z.string().uuid().optional(),
+    categoryId: z.string().uuid().optional().describe("Alternative to budgetId — the category the budget covers"),
+    categoryName: z.string().optional().describe("Alternative to budgetId, e.g. \"Groceries\""),
+    amount: z.string().optional().describe('Positive decimal string, e.g. "600.00"'),
+    period: budgetPeriods.optional(),
+    rollover: z.boolean().optional().describe("Stored but not yet applied by Cedar"),
+    alertThreshold: z.string().optional().describe('0-1 decimal. Stored but no alert fires yet'),
+  },
+  (args) => call("POST", "/actions/update-budget", { body: args })
+);
+
+tool(
+  "cedar_delete_budget",
+  "Delete a budget — confirm with the user first, though it is the mildest delete in Cedar: nothing else points at a budget, so transactions, categories and rules are untouched and only the target disappears from the Budgets tab. Identify it by budgetId or by the category it covers.",
+  {
+    budgetId: z.string().uuid().optional(),
+    categoryId: z.string().uuid().optional().describe("Alternative to budgetId"),
+    categoryName: z.string().optional().describe("Alternative to budgetId"),
+  },
+  (args) => call("POST", "/actions/delete-budget", { body: args })
 );
 
 // ---------- Account & transaction CRUD ----------
