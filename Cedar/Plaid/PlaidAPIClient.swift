@@ -31,16 +31,22 @@ struct PlaidAPIClient {
 
     // MARK: - Endpoints
 
-    func createLinkToken(clientUserID: String) async throws -> CreateLinkTokenResponse {
+    /// Creates a Hosted Link token. Pass `accessToken` to open Link in *update
+    /// mode* against an existing Item — used to re-authorize a connection and
+    /// grant Cedar a newly-opened account without adding a second Item (so no
+    /// extra Plaid slot is consumed). New-connection calls omit it.
+    func createLinkToken(
+        clientUserID: String,
+        accessToken: String? = nil
+    ) async throws -> CreateLinkTokenResponse {
         let creds = try credentials()
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "client_id": creds.clientID,
             "secret": creds.secret,
             "client_name": "Cedar",
             "country_codes": ["CA", "US"],
             "language": "en",
             "user": ["client_user_id": clientUserID],
-            "products": ["transactions"],
             // Hosted Link: Plaid hosts the whole flow in the user's browser.
             // The response carries a hosted_link_url we open in Safari. This
             // replaces the deprecated webview integration, which OAuth banks
@@ -60,6 +66,19 @@ struct PlaidAPIClient {
                 "completion_redirect_uri": PlaidOAuth.completionRedirectURI,
             ],
         ]
+        if let accessToken {
+            // Update mode: reference the existing Item instead of creating a
+            // new one. `products` must be omitted — update mode can't request
+            // new products, and sending them alongside access_token is
+            // rejected. `update.account_selection_enabled` re-presents the
+            // bank's account picker so the user can grant a newly-opened
+            // account; for OAuth banks (Chase) it's always on, but we set it so
+            // non-OAuth institutions get the picker too.
+            body["access_token"] = accessToken
+            body["update"] = ["account_selection_enabled": true]
+        } else {
+            body["products"] = ["transactions"]
+        }
         return try await post("/link/token/create", body: body)
     }
 

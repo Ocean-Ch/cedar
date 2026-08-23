@@ -8,13 +8,18 @@ import AppKit
 // also owns the in-flight sync state surfaced as per-connection rows so
 // the Settings card can render without per-row VM gymnastics.
 //
-// Plaid flow has two distinct entry points:
-//   • First-time setup    — "Set Up Bank Sync"   → credentials → Link → mapping
-//   • Connect another     — "Connect Another"     → Link → mapping
-//   • Reauth / fix item   — Settings "Fix" button → update-mode Link → mapping (no-op)
+// Plaid flow has three distinct entry points:
+//   • First-time setup — "Set Up Bank Sync" → credentials → Link → mapping
+//   • Connect another  — "Connect Another"  → Link → mapping
+//   • Add an account   — "Add a new account" on a connection → update-mode
+//                        Link (existing Item, no new slot) → re-check accounts
 //
-// All three converge on the same Link step; only the credentials step is
-// gated on whether the user has saved Plaid keys. Link itself runs through
+// The first two converge on the same new-Item Link step; only the credentials
+// step is gated on whether the user has saved Plaid keys. The third reuses the
+// same Hosted Link session but in update mode: it grants Cedar a newly-opened
+// account on the existing Item rather than adding one, so it skips the
+// public-token exchange and just re-lists the connection's accounts to map.
+// Link itself runs through
 // Hosted Link: Cedar opens the Plaid-hosted flow in the user's browser and
 // polls /link/token/get for the result (the webview integration is
 // deprecated and OAuth banks can no longer complete inside one).
@@ -96,6 +101,12 @@ final class BankSyncCoordinator {
     /// Connections with an in-flight "Check for new accounts" fetch — drives
     /// the button's spinner / disabled state.
     var checkingForNewAccounts: Set<UUID> = []
+    /// The connection currently being re-authorized in Plaid update mode (the
+    /// "Add a new account" relink). Drives that button's spinner and — during
+    /// the shared Hosted Link phases — routes completion to the relink handler
+    /// instead of the new-Item add path, so no second Item (Plaid slot) is
+    /// created. Nil whenever no relink is in flight.
+    var relinkingConnectionId: UUID?
     /// Keychain access tokens (current env) with no matching `plaid_connection`
     /// row — a connection whose DB row was lost but whose Plaid Item (slot)
     /// survives. Recoverable without a new Link. Rebuilt with `connections`.
@@ -304,18 +315,26 @@ final class BankSyncCoordinator {
 
     // MARK: - Link
 
-    private func requestLinkToken() {
+    /// Requests a Hosted Link token and presents the auth session. Pass
+    /// `relinkAccessToken` to open Link in update mode against an existing Item
+    /// (the "Add a new account" flow) — `relinkingConnectionId` is expected to
+    /// already be set by the caller so completion routes to the relink handler.
+    private func requestLinkToken(relinkAccessToken: String? = nil) {
         phase = .requestingLinkToken
         let userID = Self.clientUserID()
         Task { [weak self] in
             guard let self else { return }
             do {
-                let response = try await api.createLinkToken(clientUserID: userID)
+                let response = try await api.createLinkToken(
+                    clientUserID: userID,
+                    accessToken: relinkAccessToken
+                )
                 await MainActor.run {
                     guard let urlString = response.hosted_link_url,
                           let url = URL(string: urlString) else {
                         self.errorMessage = "Plaid did not return a hosted Link URL."
                         self.phase = .idle
+                        self.relinkingConnectionId = nil
                         return
                     }
                     self.startHostedLinkAuth(url: url, linkToken: response.link_token)
@@ -330,6 +349,7 @@ final class BankSyncCoordinator {
                     self.errorMessage = isCredFail
                         ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
                         : (apiErr.errorDescription ?? "Could not start Plaid Link.")
+                    self.relinkingConnectionId = nil
                     if isCredFail {
                         // Don't pre-fill the inputs — reading from
                         // Keychain would re-prompt ACL. The placeholder
@@ -346,6 +366,7 @@ final class BankSyncCoordinator {
                 await MainActor.run {
                     self.errorMessage = error.localizedDescription
                     self.phase = .idle
+                    self.relinkingConnectionId = nil
                 }
             }
         }
@@ -391,6 +412,19 @@ final class BankSyncCoordinator {
             await MainActor.run {
                 self.isCheckingHostedCompletion = false
                 guard case .authenticating = self.phase else { return }
+                // Update-mode relink: there is no public token to exchange and
+                // no new Item. Hand off to the relink handler, which re-lists
+                // the connection's accounts so a newly granted one can be
+                // mapped (the fired completion redirect is the "done" signal
+                // even if Plaid hasn't recorded the session result yet).
+                if let relinkId = self.relinkingConnectionId {
+                    self.completeRelink(
+                        connectionId: relinkId,
+                        outcome: outcome,
+                        callbackFired: callbackURL != nil
+                    )
+                    return
+                }
                 switch outcome {
                 case .success(let publicToken, let institutionId, let institutionName):
                     self.handleLinkSuccess(
@@ -420,6 +454,7 @@ final class BankSyncCoordinator {
         hostedLinkAuthSession = nil
         phase = .idle
         isCheckingHostedCompletion = false
+        relinkingConnectionId = nil
     }
 
     /// Polls the Hosted Link session for a result. Called when the waiting
@@ -440,6 +475,14 @@ final class BankSyncCoordinator {
                 self.isCheckingHostedCompletion = false
                 // Guard again — the user may have cancelled mid-poll.
                 guard case .awaitingHostedCompletion = self.phase else { return }
+                // Relink fallback (auth session couldn't be presented, so we're
+                // polling the browser flow). No completion redirect reaches us
+                // here, so act only on a recorded result — keep waiting on
+                // pending rather than assuming completion.
+                if let relinkId = self.relinkingConnectionId {
+                    self.completeRelink(connectionId: relinkId, outcome: outcome, callbackFired: false)
+                    return
+                }
                 switch outcome {
                 case .success(let publicToken, let institutionId, let institutionName):
                     self.handleLinkSuccess(
@@ -766,6 +809,73 @@ final class BankSyncCoordinator {
     }
 
     // MARK: - Relink / available accounts
+
+    /// Re-authorize an existing connection in Plaid *update mode* so a
+    /// newly-opened account (e.g. a new credit card) can be granted to Cedar
+    /// WITHOUT consuming a second Plaid Item slot. Distinct from
+    /// `checkForNewAccounts`, which only reads accounts the Item has *already*
+    /// been granted — an OAuth bank (Chase) won't expose a new account there
+    /// until the user re-authorizes here.
+    ///
+    /// Reuses the same Hosted Link auth session as first-time setup; setting
+    /// `relinkingConnectionId` routes completion to `completeRelink` (which
+    /// re-lists the connection's accounts) instead of the new-Item add path.
+    func startRelink(connection: PlaidConnection) {
+        guard relinkingConnectionId == nil else { return }
+        errorMessage = nil
+        guard let token = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
+            errorMessage = "Missing access token in Keychain"
+            return
+        }
+        relinkingConnectionId = connection.id
+        requestLinkToken(relinkAccessToken: token)
+    }
+
+    /// Finalizes a relink after a Hosted Link result. No public token is
+    /// exchanged and no Item is created — on completion we simply re-check the
+    /// connection's accounts so a newly granted one surfaces to map. Called
+    /// from the auth-session completion (a fired redirect signals "done" even
+    /// before Plaid records the session) and the waiting-sheet poll fallback
+    /// (where only a recorded result is actionable, so pending keeps waiting).
+    private func completeRelink(connectionId: UUID, outcome: HostedLinkOutcome?, callbackFired: Bool) {
+        switch outcome {
+        case .failed(let message):
+            if let message { errorMessage = message }
+            phase = .idle
+            relinkingConnectionId = nil
+        case .success:
+            phase = .idle
+            relinkingConnectionId = nil
+            recheckAfterRelink(connectionId: connectionId)
+        case .pending, .none:
+            if callbackFired {
+                // Redirect fired but Plaid hasn't recorded the session yet —
+                // treat it as done and re-check. The grant update is what
+                // matters, not the (deliberately unused) public token.
+                phase = .idle
+                relinkingConnectionId = nil
+                recheckAfterRelink(connectionId: connectionId)
+            } else if case .awaitingHostedCompletion = phase {
+                // Polling fallback, nothing recorded yet — keep waiting.
+                return
+            } else {
+                // Auth session dismissed without completing — user backed out.
+                phase = .idle
+                relinkingConnectionId = nil
+            }
+        }
+    }
+
+    /// After a relink, re-list the institution's accounts so the newly granted
+    /// one appears in the Available list. Reuses the manual "Check for new
+    /// accounts" fetch (idempotent — if Plaid hasn't propagated the grant yet
+    /// it finds nothing and the user can tap Check again). The Manage Accounts
+    /// disclosure that hosts the relink button is already open, so the result
+    /// renders in place.
+    private func recheckAfterRelink(connectionId: UUID) {
+        guard let connection = connections.first(where: { $0.id == connectionId }) else { return }
+        checkForNewAccounts(connection: connection)
+    }
 
     /// On-demand fetch of the institution's accounts, diffed against existing
     /// links so Manage Accounts can list the ones not yet mapped (newly opened

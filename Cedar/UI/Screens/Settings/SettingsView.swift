@@ -448,6 +448,7 @@ private extension SettingsView {
         let linked = viewModel.bankSync.linkedAccountsByConnection[connection.id] ?? []
         let available = viewModel.bankSync.availableAccountsByConnection[connection.id]
         let isChecking = viewModel.bankSync.checkingForNewAccounts.contains(connection.id)
+        let isRelinking = viewModel.bankSync.relinkingConnectionId == connection.id
         return VStack(alignment: .leading, spacing: AppSpacing.sm) {
             if !linked.isEmpty {
                 manageSubheading("Linked")
@@ -464,13 +465,31 @@ private extension SettingsView {
                     .padding(.leading, AppSpacing.md)
             }
 
-            HStack(spacing: AppSpacing.sm) {
-                PillButton(icon: "arrow.triangle.2.circlepath", label: "Check for new accounts", style: .secondary) {
-                    viewModel.bankSync.checkForNewAccounts(connection: connection)
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                HStack(spacing: AppSpacing.sm) {
+                    PillButton(icon: "arrow.triangle.2.circlepath", label: "Check for new accounts", style: .secondary) {
+                        viewModel.bankSync.checkForNewAccounts(connection: connection)
+                    }
+                    .disabled(isChecking || isRelinking)
+                    if isChecking { ProgressView().controlSize(.small) }
+                    Spacer()
                 }
-                .disabled(isChecking)
-                if isChecking { ProgressView().controlSize(.small) }
-                Spacer()
+                HStack(spacing: AppSpacing.sm) {
+                    PillButton(icon: "plus", label: "Add a new account…", style: .secondary) {
+                        viewModel.bankSync.startRelink(connection: connection)
+                    }
+                    .disabled(isChecking || isRelinking)
+                    if isRelinking { ProgressView().controlSize(.small) }
+                    Spacer()
+                }
+                // "Check" only sees accounts the bank has already shared. A card
+                // opened after the original link (common with OAuth banks like
+                // Chase) needs a re-authorization — "Add a new account" reopens
+                // the bank login to grant it, reusing this connection's Plaid
+                // Item so no extra Plaid slot is used.
+                Text("Don't see a newly-opened account or card? \"Add a new account\" reopens your bank login to grant Cedar access — it reuses this connection, so no extra Plaid slot is used.")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
             }
             .padding(.leading, AppSpacing.md)
             .padding(.top, AppSpacing.xs)
