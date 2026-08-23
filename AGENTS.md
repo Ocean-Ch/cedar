@@ -46,9 +46,10 @@ Override the port with `CEDAR_DEBUG_API=9000` (values ≥1024 are treated as a p
 | `/health` | env, live DB file, route list |
 | `/screens/accounts` | accounts + **live** balances (opening + Σ posted transactions) |
 | `/screens/account-flows?range=1M\|3M\|1Y\|5Y\|all` | per-account windowed cash-flow decomposition behind each card's IN/OUT: `startBalance`, `inflow`, `outflow`, `transfersNet`, `netChange` (posted-only, each account's own currency). Identity: `liveBalance == startBalance + inflow − outflow + transfersNet`. Default `range=1M` matches the Accounts screen. |
-| `/screens/transactions?review=true&uncategorized=true&accountId=<uuid>&pending=true&transfers=true&from=YYYY-MM-DD&to=YYYY-MM-DD&q=<merchant>&limit=200` | filtered transactions with account/category names, `importSource`, `needsReview`, signed `amount`, `transferPairId`, `plaidCategory`. `transfers=true` → only paired transfers; `q` → case-insensitive merchant substring |
+| `/screens/transactions?review=true&uncategorized=true&accountId=<uuid>&pending=true&transfers=true&from=YYYY-MM-DD&to=YYYY-MM-DD&q=<merchant>&tagId=<uuid>\|tagName=<name>&limit=200` | filtered transactions with account/category names, `tags` (names, omitted when none), `importSource`, `needsReview`, signed `amount`, `transferPairId`, `plaidCategory`. `transfers=true` → only paired transfers; `q` → case-insensitive merchant substring; an unknown `tagName` → HTTP 400 rather than an unfiltered ledger |
 | `/screens/categories` | categories with `kind` (`expense`/`income`), parent, `isSystem` |
-| `/screens/rules` | categorization rules (condition, action, priority, active) |
+| `/screens/tags` | tags with `transactionCount` and `ruleCount` — a delete's blast radius, and which tags have gone stale |
+| `/screens/rules` | categorization rules (condition, action, priority, active); `addTag` actions resolve to the tag's name |
 | `/screens/plaid` | connections, `syncStatus`, `lastErrorMessage`, account links — each link carries `bankReportedBalance` (Plaid, signed, snapshotted at every sync), `cedarLiveBalance`, and their `drift` (non-zero ⇒ missing/duplicated transactions) |
 | `/suggest/transfer-pairs` | pairing suggestions: `autoPairs` (what the next sync would link) + `reviewCandidates` (wires/P2P/cross-currency legs with evidence — shared bank reference codes, equal amounts) |
 | `/reports/networth` | net worth + line-item breakdown |
@@ -74,10 +75,25 @@ production scheme these mutate **real data**.
 | `/actions/reconcile-balances` | `{connectionId?}` | rewrite opening balances so live balances match the bank right now |
 | `/actions/mark-transfer` | `{firstId, secondId}` | pair two transactions as an internal transfer |
 | `/actions/unmark-transfer` | `{id}` | unpair (either leg's id) |
-| `/actions/set-category` | `{transactionId, categoryId \| categoryName}` | categorize (stamps `manual`, clears review) |
+| `/actions/set-category` | `{transactionId, categoryId \| categoryName \| clear:true}` | categorize (stamps `manual`, clears review) |
 | `/actions/mark-seen` | `{ids: [uuid]}` | acknowledge review rows without categorizing |
-| `/actions/create-rule` | `{merchantContains, categoryId \| categoryName, name?}` | create a merchant→category rule |
+| `/actions/create-rule` | `{merchantContains, categoryId \| categoryName \| tagId \| tagName, name?}` | create a merchant→category **or** merchant→tag rule (one action per rule; naming both is refused) |
+| `/actions/update-rule` | `{ruleId, name?, merchantContains?, categoryId? \| categoryName? \| tagId? \| tagName?, active?}` | edit a rule; `category*`/`tag*` replaces the whole action |
+| `/actions/delete-rule` | `{ruleId}` | drop the automation (categorized rows keep their categories) |
 | `/actions/run-categorization` | `{scope?: backlog\|reapply}` | run the pipeline over existing rows |
+| `/actions/create-category` | `{name, kind?, color?, icon?, parentCategoryId? \| parentCategoryName?}` | create a category (duplicate names refused — this surface resolves by name) |
+| `/actions/update-category` | `{categoryId \| categoryName, name?, kind?, color?, icon?}` | rename/restyle |
+| `/actions/delete-category` | `{categoryId \| categoryName, reassignToId? \| reassignToName?}` | delete; transactions move to `reassignTo` or become uncategorized |
+| `/actions/create-tag` | `{name}` | create a tag (duplicate names refused) |
+| `/actions/update-tag` | `{tagId \| tagName, name}` | rename; transactions keep it (the ledger stores ids) |
+| `/actions/delete-tag` | `{tagId \| tagName}` | strip it from every transaction; rules that add it are **not** cleaned up — they survive pointing at nothing (reported as `rulesAffected`) |
+| `/actions/set-tags` | `{transactionIds: [uuid], tagIds? \| tagNames?, mode?: replace\|add\|remove}` | bulk attach/detach; tags are Cedar-owned, so they stay editable on Plaid rows. `tagIds: []` + `replace` strips every tag |
+| `/actions/create-account` | `{name, type, currency, openingBalance?}` | create a manual account |
+| `/actions/update-account` | `{accountId, name?, type?, currency?}` | rename/retype (currency refused on Plaid-linked) |
+| `/actions/delete-account` | `{accountId, confirm?}` | omit `confirm` for a dry-run blast-radius preview; Plaid-linked accounts refused |
+| `/actions/create-transaction` | `{accountId, date, amount, merchant, note?, categoryId? \| categoryName?, tagIds? \| tagNames?, currency?}` | record a manual row |
+| `/actions/update-transaction` | `{transactionId, amount?, currency?, date?, merchant?, note?}` | edit; bank-owned fields refused on Plaid rows |
+| `/actions/delete-transaction` | `{transactionId}` | delete (both legs when it is a transfer) |
 
 ## MCP server
 

@@ -24,8 +24,9 @@ const server = new McpServer(
       "CEDAR_DEBUG_API set). Call cedar_health first: it reports whether the app is up",
       "and — important — whether it is running against the PRODUCTION database",
       "(cedar.sqlite, the user's real finances) or a sandbox/mock one. Mutating tools",
-      "(sync, reconcile, mark_transfer, set_category, create_rule, account/transaction",
-      "CRUD…) change real data in production; prefer read tools for analysis and",
+      "(sync, reconcile, mark_transfer, set_category, set_tags, create_rule,",
+      "account/transaction/tag CRUD…) change real data in production; prefer read",
+      "tools for analysis and",
       "confirm with the user before bulk mutations and any delete. cedar_query accepts",
       "arbitrary read-only SQL for anything the shaped tools don't cover.",
     ].join(" "),
@@ -97,7 +98,7 @@ tool(
 
 tool(
   "cedar_transactions",
-  "List transactions with filters. Transfer legs carry a transferPairId; needsReview=true means unseen/uncategorized. Amounts are signed strings (negative = money out).",
+  "List transactions with filters. Transfer legs carry a transferPairId; needsReview=true means unseen/uncategorized. Amounts are signed strings (negative = money out). Each row lists its tag names (absent when it has none).",
   {
     accountId: z.string().uuid().optional(),
     review: z.boolean().optional().describe("Only rows flagged for review (unseen)"),
@@ -107,6 +108,8 @@ tool(
     from: z.string().optional().describe("YYYY-MM-DD inclusive"),
     to: z.string().optional().describe("YYYY-MM-DD inclusive"),
     q: z.string().optional().describe("Case-insensitive merchant substring"),
+    tagId: z.string().uuid().optional().describe("Only rows carrying this tag"),
+    tagName: z.string().optional().describe("Alternative to tagId, e.g. \"Reimbursable\""),
     limit: z.number().int().positive().optional().describe("Max rows returned (default 200)"),
   },
   (args) => call("GET", "/screens/transactions", { query: args })
@@ -117,6 +120,13 @@ tool(
   "List categories (id, name, kind expense|income, parent, isSystem). Needed for set_category / create_rule by id; both also accept categoryName.",
   {},
   () => call("GET", "/screens/categories")
+);
+
+tool(
+  "cedar_tags",
+  "List tags with how many transactions carry each and how many rules add it. Tags are a free-form second axis on transactions — a row has exactly one category but any number of tags, so they are the way to mark cross-cutting things (Reimbursable, Tax-Deductible, Vacation 2026) without distorting the category reports. Needed for the tagId form of the other tag tools; all of them also accept tagName.",
+  {},
+  () => call("GET", "/screens/tags")
 );
 
 tool(
@@ -224,25 +234,29 @@ tool(
 
 tool(
   "cedar_create_rule",
-  "Create a persistent categorization rule: merchant-contains → set category. Rules apply to future imports; run cedar_run_categorization afterwards to apply to the existing backlog.",
+  "Create a persistent rule matched on a merchant substring. Its action either sets a category or adds a tag — a rule carries exactly one action, so name a category or a tag, not both. Rules apply to future imports; run cedar_run_categorization afterwards to apply to the existing backlog.",
   {
     merchantContains: z.string().describe("Case-insensitive merchant substring to match"),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId"),
-    name: z.string().optional().describe("Rule name (defaults to \"<merchant> → <category>\")"),
+    tagId: z.string().uuid().optional().describe("Instead of a category: add this tag to matching rows"),
+    tagName: z.string().optional().describe("Alternative to tagId (the tag must already exist)"),
+    name: z.string().optional().describe("Rule name (defaults to \"<merchant> → <category|tag>\")"),
   },
   (args) => call("POST", "/actions/create-rule", { body: args })
 );
 
 tool(
   "cedar_update_rule",
-  "Edit an existing categorization rule (get its id from cedar_rules): rename it, change the merchant substring it matches, retarget its category, or activate/deactivate it. Only the fields you pass change. merchantContains replaces the whole match condition with a single merchant-substring test, and category* replaces the whole action — a way to flatten a compound rule (allOf/amount/etc. built in the app) down to the simple form. Run cedar_run_categorization afterwards to re-apply to existing rows.",
+  "Edit an existing rule (get its id from cedar_rules): rename it, change the merchant substring it matches, retarget its action, or activate/deactivate it. Only the fields you pass change. merchantContains replaces the whole match condition with a single merchant-substring test, and category*/tag* replaces the whole action — a way to flatten a compound rule (allOf/amount/etc. built in the app) down to the simple form, or to switch a rule between categorizing and tagging. Name a category or a tag, not both. Run cedar_run_categorization afterwards to re-apply to existing rows.",
   {
     ruleId: z.string().uuid(),
     name: z.string().optional().describe("Rename the rule"),
     merchantContains: z.string().optional().describe("Replace the match condition with this case-insensitive merchant substring"),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId — retarget the rule to this category"),
+    tagId: z.string().uuid().optional().describe("Replace the action with: add this tag"),
+    tagName: z.string().optional().describe("Alternative to tagId"),
     active: z.boolean().optional().describe("Enable (true) or disable (false) the rule without deleting it"),
   },
   (args) => call("POST", "/actions/update-rule", { body: args })
@@ -302,6 +316,48 @@ tool(
   (args) => call("POST", "/actions/delete-category", { body: args })
 );
 
+// ---------- Tags ----------
+
+tool(
+  "cedar_create_tag",
+  "Create a tag. Names must be unique (case-insensitive) — creation fails on a duplicate, because every other tag tool accepts a tagName. Creating a tag does not attach it to anything; follow with cedar_set_tags.",
+  { name: z.string().describe('Tag name, e.g. "Reimbursable"') },
+  (args) => call("POST", "/actions/create-tag", { body: args })
+);
+
+tool(
+  "cedar_update_tag",
+  "Rename a tag. Transactions keep it — the ledger stores tag ids, so a rename is invisible to it. Identify the tag by id or exact name (case-insensitive).",
+  {
+    tagId: z.string().uuid().optional(),
+    tagName: z.string().optional().describe("Alternative to tagId — the CURRENT name"),
+    name: z.string().describe("The new name (must not collide with another tag)"),
+  },
+  (args) => call("POST", "/actions/update-tag", { body: args })
+);
+
+tool(
+  "cedar_delete_tag",
+  "Delete a tag — destructive, confirm with the user first. It is stripped from every transaction that carries it; the transactions themselves and their categories are untouched. Rules that add this tag are NOT cleaned up: they survive pointing at a tag that no longer exists and quietly stop having any effect, so check the reported rulesAffected and retarget or delete them. Call cedar_tags first to see the counts before deciding.",
+  {
+    tagId: z.string().uuid().optional(),
+    tagName: z.string().optional().describe("Alternative to tagId"),
+  },
+  (args) => call("POST", "/actions/delete-tag", { body: args })
+);
+
+tool(
+  "cedar_set_tags",
+  "Attach or detach tags across a batch of transactions. mode=replace (default) makes the listed tags the row's entire tag set — pass tagIds:[] with mode:replace to strip every tag; mode=add keeps existing tags and adds these; mode=remove takes only these away. Unlike amount/date/merchant, tags are Cedar's own annotation rather than a bank fact, so they stay editable on Plaid-imported rows. Tags must already exist (cedar_create_tag first); the response reports how many rows changed, how many already matched, and any ids that matched nothing.",
+  {
+    transactionIds: z.array(z.string().uuid()).min(1).describe("Transactions to tag"),
+    tagIds: z.array(z.string().uuid()).optional(),
+    tagNames: z.array(z.string()).optional().describe("Alternative/addition to tagIds, e.g. [\"Reimbursable\"]"),
+    mode: z.enum(["replace", "add", "remove"]).optional().describe("Default replace"),
+  },
+  (args) => call("POST", "/actions/set-tags", { body: args })
+);
+
 // ---------- Account & transaction CRUD ----------
 
 const accountTypes = z.enum(["chequing", "savings", "credit", "investment", "cash"]);
@@ -351,6 +407,8 @@ tool(
     note: z.string().optional(),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId, e.g. \"Groceries\""),
+    tagIds: z.array(z.string().uuid()).optional().describe("Tags to attach (must already exist)"),
+    tagNames: z.array(z.string()).optional().describe("Alternative/addition to tagIds"),
     currency: z.string().optional().describe('ISO code the amount is denominated in, e.g. "USD" on a CAD account; omit when entering in the account\'s own currency'),
   },
   (args) => call("POST", "/actions/create-transaction", { body: args })

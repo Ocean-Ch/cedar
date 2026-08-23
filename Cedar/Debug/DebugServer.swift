@@ -235,6 +235,8 @@ final class DebugServer: @unchecked Sendable {
                 return (200, try Self.encodeJSON(transactionsDTO(query: query)))
             case "/screens/categories":
                 return (200, try Self.encodeJSON(categoriesDTO()))
+            case "/screens/tags":
+                return (200, try Self.encodeJSON(tagsDTO()))
             case "/screens/rules":
                 return (200, try Self.encodeJSON(rulesDTO()))
             case "/screens/plaid":
@@ -261,6 +263,8 @@ final class DebugServer: @unchecked Sendable {
             }
         } catch let e as DebugQueryService.DebugQueryError {
             return (400, Self.errorJSON(e.errorDescription ?? "bad request"))
+        } catch let appError as AppError {
+            return (400, Self.errorJSON((appError as NSError).localizedDescription))
         } catch {
             return (500, Self.errorJSON((error as NSError).localizedDescription))
         }
@@ -270,8 +274,9 @@ final class DebugServer: @unchecked Sendable {
         "/health",
         "/screens/accounts",
         "/screens/account-flows?range=1M|3M|1Y|5Y|all",
-        "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&uncategorized=true&from=YYYY-MM-DD&to=YYYY-MM-DD&q=<merchant>&limit=200",
+        "/screens/transactions?review=true&accountId=<uuid>&pending=true&transfers=true&uncategorized=true&from=YYYY-MM-DD&to=YYYY-MM-DD&q=<merchant>&tagId=<uuid>|tagName=<name>&limit=200",
         "/screens/categories",
+        "/screens/tags",
         "/screens/rules",
         "/screens/plaid",
         "/suggest/transfer-pairs",
@@ -286,17 +291,21 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/unmark-transfer {id}",
         "POST /actions/set-category {transactionId, categoryId | categoryName | clear:true}",
         "POST /actions/mark-seen {ids: [uuid]}",
-        "POST /actions/create-rule {merchantContains, categoryId | categoryName, name?}",
-        "POST /actions/update-rule {ruleId, name?, merchantContains?, categoryId? | categoryName?, active?}",
+        "POST /actions/create-rule {merchantContains, categoryId | categoryName | tagId | tagName, name?}",
+        "POST /actions/update-rule {ruleId, name?, merchantContains?, categoryId? | categoryName? | tagId? | tagName?, active?}",
         "POST /actions/delete-rule {ruleId}",
         "POST /actions/run-categorization {scope?: backlog|reapply}",
         "POST /actions/create-category {name, kind?: expense|income, color?, icon?, parentCategoryId? | parentCategoryName?}",
         "POST /actions/update-category {categoryId | categoryName, name?, kind?, color?, icon?}",
         "POST /actions/delete-category {categoryId | categoryName, reassignToId? | reassignToName?}",
+        "POST /actions/create-tag {name}",
+        "POST /actions/update-tag {tagId | tagName, name}",
+        "POST /actions/delete-tag {tagId | tagName}",
+        "POST /actions/set-tags {transactionIds: [uuid], tagIds? | tagNames?, mode?: replace|add|remove}",
         "POST /actions/create-account {name, type: chequing|savings|credit|investment|cash, currency, openingBalance?}",
         "POST /actions/update-account {accountId, name?, type?, currency?}",
         "POST /actions/delete-account {accountId, confirm?: true} — omit confirm for a dry-run preview; Plaid-linked accounts are refused",
-        "POST /actions/create-transaction {accountId, date: YYYY-MM-DD, amount, merchant, note?, categoryId? | categoryName?, currency?: ISO code the amount is denominated in — converted into the account's currency, original preserved}",
+        "POST /actions/create-transaction {accountId, date: YYYY-MM-DD, amount, merchant, note?, categoryId? | categoryName?, tagIds? | tagNames?, currency?: ISO code the amount is denominated in — converted into the account's currency, original preserved}",
         "POST /actions/update-transaction {transactionId, amount?, currency?, date?, merchant?, note?}",
         "POST /actions/delete-transaction {transactionId}",
     ]
@@ -403,21 +412,7 @@ final class DebugServer: @unchecked Sendable {
                 let output = try container.markSeen.execute(.init(ids: ids))
                 return (200, try Self.encodeJSON(["requested": ids.count, "marked": output.marked]))
             case "/actions/create-rule":
-                guard let merchant = params["merchantContains"] as? String, !merchant.isEmpty else {
-                    return (400, Self.errorJSON("merchantContains (string) is required"))
-                }
-                guard let categoryId = try resolveCategory(params) else {
-                    return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
-                }
-                let categoryName = try container.categoryRepo.fetchAll()
-                    .first { $0.id == categoryId }?.name ?? "category"
-                let name = (params["name"] as? String) ?? "\(merchant) → \(categoryName)"
-                let rule = try container.createRule.execute(.init(
-                    name: name,
-                    condition: .merchantContains(merchant),
-                    action: .setCategory(categoryId),
-                    priority: nil))
-                return (200, try Self.encodeJSON(["ok": "true", "ruleId": rule.id.uuidString]))
+                return try createRuleAction(params)
             case "/actions/update-rule":
                 return try updateRuleAction(params)
             case "/actions/delete-rule":
@@ -436,6 +431,14 @@ final class DebugServer: @unchecked Sendable {
                 return try updateCategoryAction(params)
             case "/actions/delete-category":
                 return try deleteCategoryAction(params)
+            case "/actions/create-tag":
+                return try createTagAction(params)
+            case "/actions/update-tag":
+                return try updateTagAction(params)
+            case "/actions/delete-tag":
+                return try deleteTagAction(params)
+            case "/actions/set-tags":
+                return try setTagsAction(params)
             case "/actions/create-account":
                 return try createAccountAction(params)
             case "/actions/update-account":
@@ -477,6 +480,60 @@ final class DebugServer: @unchecked Sendable {
                 "no category named \"\(name)\" — list current names via /screens/categories")
         }
         return match.id
+    }
+
+    /// Resolves a tag the same id-or-name way `resolveCategory` resolves a
+    /// category. Returns nil only when *neither* param was provided; a name
+    /// that matched nothing throws a message that says so.
+    @MainActor
+    private func resolveTag(
+        _ params: [String: Any], idKey: String = "tagId", nameKey: String = "tagName"
+    ) throws -> UUID? {
+        if let id = Self.uuid(params, idKey) { return id }
+        guard let name = (params[nameKey] as? String)?
+            .trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
+        guard let match = try container.tagRepo.fetchAll()
+            .first(where: { $0.name.compare(name, options: .caseInsensitive) == .orderedSame }) else {
+            throw AppError.validationFailed(
+                "no tag named \"\(name)\" — list current names via /screens/tags")
+        }
+        return match.id
+    }
+
+    /// Resolves a *list* of tags from `tagIds` (uuids) and/or `tagNames`
+    /// (case-insensitive), de-duplicated in the order the caller listed them.
+    /// Returns nil when neither key is present, which is how a caller says
+    /// "no tags mentioned" — distinct from `tagIds: []`, an explicit "none".
+    @MainActor
+    private func resolveTags(_ params: [String: Any]) throws -> [UUID]? {
+        guard params["tagIds"] != nil || params["tagNames"] != nil else { return nil }
+        let all = try container.tagRepo.fetchAll()
+        var resolved: [UUID] = []
+        for raw in (params["tagIds"] as? [Any]) ?? [] {
+            guard let id = (raw as? String).flatMap(UUID.init(uuidString:)) else {
+                throw AppError.validationFailed("tagIds must be an array of uuid strings")
+            }
+            guard all.contains(where: { $0.id == id }) else {
+                throw AppError.validationFailed(
+                    "no tag with id \(id.uuidString) — list current tags via /screens/tags")
+            }
+            resolved.append(id)
+        }
+        for raw in (params["tagNames"] as? [Any]) ?? [] {
+            guard let name = (raw as? String)?
+                .trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+                throw AppError.validationFailed("tagNames must be an array of non-empty strings")
+            }
+            guard let match = all.first(where: {
+                $0.name.compare(name, options: .caseInsensitive) == .orderedSame
+            }) else {
+                throw AppError.validationFailed(
+                    "no tag named \"\(name)\" — list current names via /screens/tags")
+            }
+            resolved.append(match.id)
+        }
+        var seen = Set<UUID>()
+        return resolved.filter { seen.insert($0).inserted }
     }
 
     /// Parses an optional `kind` param; nil means the key was absent.
@@ -582,7 +639,169 @@ final class DebugServer: @unchecked Sendable {
             rulesAffected: rulesAffected)))
     }
 
+    // MARK: - Tag actions (main actor)
+
+    @MainActor
+    private func createTagAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let name = (params["name"] as? String)?
+            .trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+            return (400, Self.errorJSON("name (string) is required"))
+        }
+        // Refused for the same reason duplicate category names are: this
+        // surface resolves tags by name, so two tags sharing one would be
+        // ambiguous everywhere a `tagName` is accepted.
+        if let clash = try container.tagRepo.fetchAll().first(where: {
+            $0.name.compare(name, options: .caseInsensitive) == .orderedSame
+        }) {
+            return (400, Self.errorJSON(
+                "a tag named \"\(clash.name)\" already exists (\(clash.id.uuidString))"))
+        }
+        let tag = try container.createTag.execute(.init(name: name))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "tagId": tag.id.uuidString, "name": tag.name]))
+    }
+
+    /// Renames a tag in place. Every transaction keeps it — the rename is
+    /// invisible to the ledger, which stores tag ids.
+    @MainActor
+    private func updateTagAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = try resolveTag(params) else {
+            return (400, Self.errorJSON("tagId (uuid) or tagName (existing tag) is required"))
+        }
+        guard let name = (params["name"] as? String)?
+            .trimmingCharacters(in: .whitespaces), !name.isEmpty else {
+            return (400, Self.errorJSON("name (string) is required — it is the new name"))
+        }
+        if let clash = try container.tagRepo.fetchAll().first(where: {
+            $0.id != id && $0.name.compare(name, options: .caseInsensitive) == .orderedSame
+        }) {
+            return (400, Self.errorJSON(
+                "a tag named \"\(clash.name)\" already exists (\(clash.id.uuidString))"))
+        }
+        let updated = try container.updateTag.execute(.init(id: id, name: name))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "tagId": updated.id.uuidString, "name": updated.name]))
+    }
+
+    @MainActor
+    private func deleteTagAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let id = try resolveTag(params) else {
+            return (400, Self.errorJSON("tagId (uuid) or tagName (existing tag) is required"))
+        }
+        guard let target = try container.tagRepo.fetch(id: id) else {
+            return (400, Self.errorJSON("no tag with id \(id.uuidString)"))
+        }
+        // Counted before the delete so the response can report the blast
+        // radius (the use case strips the tag off every row and returns void).
+        let transactionsAffected = try container.transactionRepo
+            .fetchAll(filter: TransactionFilter(tagId: id)).count
+        // Unlike delete-category, nothing retargets rules that add this tag:
+        // they survive pointing at an id that no longer resolves, so they
+        // quietly stop having an effect. Report them so the caller can clean up.
+        let rulesAffected = try container.getRules.execute(.init(activeOnly: false))
+            .filter { $0.action == .addTag(id) }.count
+        try container.deleteTag.execute(.init(id: id))
+        return (200, try Self.encodeJSON(DeleteTagActionResponseDTO(
+            deleted: target.name,
+            transactionsAffected: transactionsAffected,
+            rulesAffected: rulesAffected)))
+    }
+
+    /// Assigns tags across a batch of transactions. Tags are Cedar's own
+    /// annotation, not a bank fact, so — unlike amount/date/merchant — they
+    /// stay editable on Plaid-imported rows. Writes through
+    /// `UpdateTransactionUseCase`, the same path the transaction sheet uses.
+    @MainActor
+    private func setTagsAction(_ params: [String: Any]) throws -> (Int, String) {
+        let ids = ((params["transactionIds"] as? [Any]) ?? [])
+            .compactMap { ($0 as? String).flatMap(UUID.init(uuidString:)) }
+        guard !ids.isEmpty else {
+            return (400, Self.errorJSON("transactionIds (array of uuids) is required"))
+        }
+        let mode = (params["mode"] as? String) ?? "replace"
+        guard ["replace", "add", "remove"].contains(mode) else {
+            return (400, Self.errorJSON("mode must be replace|add|remove"))
+        }
+        guard let requested = try resolveTags(params) else {
+            return (400, Self.errorJSON(
+                "tagIds (array of uuids) and/or tagNames (array of existing tag names) is required — pass tagIds:[] with mode:replace to strip every tag"))
+        }
+        guard !requested.isEmpty || mode == "replace" else {
+            return (400, Self.errorJSON("mode \(mode) needs at least one tag"))
+        }
+        let namesById = Dictionary(uniqueKeysWithValues:
+            try container.tagRepo.fetchAll().map { ($0.id, $0.name) })
+        var updated = 0
+        var unchanged = 0
+        var notFound: [String] = []
+        for id in ids {
+            guard try container.transactionRepo.fetch(id: id) != nil else {
+                notFound.append(id.uuidString)
+                continue
+            }
+            let current = try container.getTags.execute(for: id).map(\.id)
+            let next: [UUID]
+            switch mode {
+            case "add":    next = current + requested.filter { !current.contains($0) }
+            case "remove": next = current.filter { !requested.contains($0) }
+            default:       next = requested
+            }
+            guard next != current else {
+                unchanged += 1
+                continue
+            }
+            _ = try container.updateTransaction.execute(.init(id: id, tagIds: next))
+            updated += 1
+        }
+        return (200, try Self.encodeJSON(SetTagsActionResponseDTO(
+            ok: true,
+            mode: mode,
+            tags: requested.map { namesById[$0] ?? $0.uuidString },
+            requested: ids.count,
+            updated: updated,
+            unchanged: unchanged,
+            notFound: notFound.isEmpty ? nil : notFound)))
+    }
+
     // MARK: - Rule actions (main actor)
+
+    /// Creates a merchant-substring rule. Its single action either sets a
+    /// category or adds a tag — naming both would silently drop one, so it is
+    /// refused rather than resolved by precedence.
+    @MainActor
+    private func createRuleAction(_ params: [String: Any]) throws -> (Int, String) {
+        guard let merchant = params["merchantContains"] as? String,
+              !merchant.trimmingCharacters(in: .whitespaces).isEmpty else {
+            return (400, Self.errorJSON("merchantContains (string) is required"))
+        }
+        let categoryId = try resolveCategory(params)
+        let tagId = try resolveTag(params)
+        guard categoryId == nil || tagId == nil else {
+            return (400, Self.errorJSON(
+                "a rule carries one action — pass a category or a tag, not both"))
+        }
+        let action: RuleAction
+        let target: String
+        if let categoryId {
+            action = .setCategory(categoryId)
+            target = try container.categoryRepo.fetchAll()
+                .first { $0.id == categoryId }?.name ?? "category"
+        } else if let tagId {
+            action = .addTag(tagId)
+            target = try container.tagRepo.fetch(id: tagId)?.name ?? "tag"
+        } else {
+            return (400, Self.errorJSON(
+                "an action is required: categoryId/categoryName (set a category) or tagId/tagName (add a tag)"))
+        }
+        let name = (params["name"] as? String) ?? "\(merchant) → \(target)"
+        let rule = try container.createRule.execute(.init(
+            name: name,
+            condition: .merchantContains(merchant),
+            action: action,
+            priority: nil))
+        return (200, try Self.encodeJSON([
+            "ok": "true", "ruleId": rule.id.uuidString, "name": rule.name]))
+    }
 
     /// Edits a rule in place. Only the fields present in `params` change.
     /// The MCP vocabulary mirrors create-rule — a merchant substring matched
@@ -600,11 +819,22 @@ final class DebugServer: @unchecked Sendable {
             return (400, Self.errorJSON("no rule with id \(id.uuidString) — list current rules via /screens/rules"))
         }
         var action: RuleAction?
-        if params["categoryId"] != nil || params["categoryName"] != nil {
+        let wantsCategory = params["categoryId"] != nil || params["categoryName"] != nil
+        let wantsTag = params["tagId"] != nil || params["tagName"] != nil
+        guard !(wantsCategory && wantsTag) else {
+            return (400, Self.errorJSON(
+                "a rule carries one action — pass a category or a tag, not both"))
+        }
+        if wantsCategory {
             guard let categoryId = try resolveCategory(params) else {
                 return (400, Self.errorJSON("categoryId (uuid) or categoryName (existing category) is required"))
             }
             action = .setCategory(categoryId)
+        } else if wantsTag {
+            guard let tagId = try resolveTag(params) else {
+                return (400, Self.errorJSON("tagId (uuid) or tagName (existing tag) is required"))
+            }
+            action = .addTag(tagId)
         }
         var condition: RuleCondition?
         if let merchant = params["merchantContains"] as? String {
@@ -621,7 +851,10 @@ final class DebugServer: @unchecked Sendable {
             isActive: params["active"] as? Bool))
         let categoriesById = Dictionary(uniqueKeysWithValues:
             try container.categoryRepo.fetchAll().map { ($0.id, $0.name) })
-        return (200, try Self.encodeJSON(Self.ruleDTO(updated, categoriesById: categoriesById)))
+        let tagsById = Dictionary(uniqueKeysWithValues:
+            try container.tagRepo.fetchAll().map { ($0.id, $0.name) })
+        return (200, try Self.encodeJSON(
+            Self.ruleDTO(updated, categoriesById: categoriesById, tagsById: tagsById)))
     }
 
     /// Removes a rule. Far lighter than deleting a category or account — it
@@ -788,7 +1021,7 @@ final class DebugServer: @unchecked Sendable {
             merchant: merchant,
             note: params["note"] as? String,
             categoryId: try resolveCategory(params),
-            tagIds: [],
+            tagIds: try resolveTags(params) ?? [],
             receiptImagePath: nil,
             isRecurring: false,
             recurrenceRule: nil,
@@ -1029,6 +1262,19 @@ final class DebugServer: @unchecked Sendable {
         if Self.isTrue(query["pending"]) { filter.isPending = true }
         if Self.isTrue(query["uncategorized"]) { filter.isUncategorized = true }
         if let acc = query["accountId"], let uuid = UUID(uuidString: acc) { filter.accountId = uuid }
+        if let tag = query["tagId"], let uuid = UUID(uuidString: tag) {
+            filter.tagId = uuid
+        } else if let name = query["tagName"], !name.isEmpty {
+            // Throws (400) when the name matches nothing — silently returning
+            // the unfiltered ledger would read as "this tag is on everything".
+            guard let match = try container.tagRepo.fetchAll().first(where: {
+                $0.name.compare(name, options: .caseInsensitive) == .orderedSame
+            }) else {
+                throw AppError.validationFailed(
+                    "no tag named \"\(name)\" — list current names via /screens/tags")
+            }
+            filter.tagId = match.id
+        }
         if let from = query["from"].flatMap(Self.parseDate) {
             // The repo's interval filter is inclusive on both ends and
             // transaction dates sit at midnight UTC, so a bare `to` date
@@ -1048,23 +1294,29 @@ final class DebugServer: @unchecked Sendable {
         let categoriesById = Dictionary(uniqueKeysWithValues:
             try container.categoryRepo.fetchAll().map { ($0.id, $0.name) })
 
-        let dtos = matched.prefix(max(0, limit)).map { t in
-            TransactionDTO(
+        // Tag names are fetched per returned row — the repo has no bulk
+        // lookup, and the page is capped by `limit`, so this stays bounded.
+        let dtos = try matched.prefix(max(0, limit)).map { t in
+            let tagNames = try container.tagRepo.fetchTags(for: t.id)
+                .map(\.name)
+                .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+            return TransactionDTO(
                 id: t.id.uuidString, date: t.date, merchant: t.merchant, amount: Self.money(t.amount),
                 accountId: t.accountId.uuidString, accountName: accountsById[t.accountId],
                 categoryId: t.categoryId?.uuidString,
                 categoryName: t.categoryId.flatMap { categoriesById[$0] },
                 isPending: t.isPending, needsReview: t.needsReview,
                 importSource: t.importSource, plaidTransactionId: t.plaidTransactionId, note: t.note,
+                tags: tagNames.isEmpty ? nil : tagNames,
                 transferPairId: t.transferPairId?.uuidString,
                 transferSource: t.transferSource?.rawValue, plaidCategory: t.plaidCategory,
                 originalAmount: t.originalAmount.map(Self.money),
                 originalCurrency: t.originalCurrency)
         }
         var echo: [String: String] = [:]
-        for key in ["review", "pending", "accountId", "limit", "transfers"] where query[key] != nil { echo[key] = query[key] }
+        for key in ["review", "pending", "accountId", "limit", "transfers", "tagId", "tagName"] where query[key] != nil { echo[key] = query[key] }
         return TransactionsResponseDTO(
-            matched: matched.count, returned: dtos.count, filter: echo, transactions: Array(dtos))
+            matched: matched.count, returned: dtos.count, filter: echo, transactions: dtos)
     }
 
     @MainActor
@@ -1082,22 +1334,48 @@ final class DebugServer: @unchecked Sendable {
         return CategoriesResponseDTO(count: dtos.count, categories: dtos)
     }
 
+    /// Tags, alphabetical, each with how many transactions carry it and how
+    /// many rules add it. Those counts are the point of the endpoint: they
+    /// make a delete's blast radius visible beforehand and show at a glance
+    /// which tags have gone stale.
+    @MainActor
+    private func tagsDTO() throws -> TagsResponseDTO {
+        let rules = try container.getRules.execute(.init(activeOnly: false))
+        let dtos = try container.getTags.execute()
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map { tag in
+                TagDTO(
+                    id: tag.id.uuidString,
+                    name: tag.name,
+                    transactionCount: try container.transactionRepo
+                        .fetchAll(filter: TransactionFilter(tagId: tag.id)).count,
+                    ruleCount: rules.filter { $0.action == .addTag(tag.id) }.count)
+            }
+        return TagsResponseDTO(count: dtos.count, tags: dtos)
+    }
+
     @MainActor
     private func rulesDTO() throws -> RulesResponseDTO {
         let rules = try container.getRules.execute(.init(activeOnly: false))
         let categoriesById = Dictionary(uniqueKeysWithValues:
             try container.categoryRepo.fetchAll().map { ($0.id, $0.name) })
-        let dtos = rules.map { Self.ruleDTO($0, categoriesById: categoriesById) }
+        let tagsById = Dictionary(uniqueKeysWithValues:
+            try container.tagRepo.fetchAll().map { ($0.id, $0.name) })
+        let dtos = rules.map {
+            Self.ruleDTO($0, categoriesById: categoriesById, tagsById: tagsById)
+        }
         return RulesResponseDTO(count: dtos.count, rules: dtos)
     }
 
     /// One rule → its readable DTO. Shared by the rules screen and the
     /// update action so an action's echo matches the list verbatim.
-    private static func ruleDTO(_ rule: Rule, categoriesById: [UUID: String]) -> RuleDTO {
+    private static func ruleDTO(
+        _ rule: Rule, categoriesById: [UUID: String], tagsById: [UUID: String]
+    ) -> RuleDTO {
         let action: String
         switch rule.action {
         case .setCategory(let id): action = "setCategory(\(categoriesById[id] ?? id.uuidString))"
-        case .addTag(let id): action = "addTag(\(id.uuidString))"
+        case .addTag(let id): action = "addTag(\(tagsById[id] ?? id.uuidString))"
         case .setMerchantName(let name): action = "setMerchantName(\(name))"
         }
         return RuleDTO(
@@ -1482,6 +1760,8 @@ private struct TransactionDTO: Encodable {
     let importSource: String?
     let plaidTransactionId: String?
     let note: String?
+    /// Tag names, alphabetical; absent when the row carries none.
+    let tags: [String]?
     let transferPairId: String?
     /// "manual" | "auto" — manual pairs survive sync's reconcile pass.
     let transferSource: String?
@@ -1590,6 +1870,20 @@ private struct CategoryDTO: Encodable {
 private struct CategoriesResponseDTO: Encodable {
     let count: Int
     let categories: [CategoryDTO]
+}
+
+private struct TagDTO: Encodable {
+    let id: String
+    let name: String
+    /// How many transactions carry this tag — a delete strips it from each.
+    let transactionCount: Int
+    /// How many rules add this tag; a delete leaves them pointing at nothing.
+    let ruleCount: Int
+}
+
+private struct TagsResponseDTO: Encodable {
+    let count: Int
+    let tags: [TagDTO]
 }
 
 private struct RuleDTO: Encodable {
@@ -1704,6 +1998,27 @@ private struct DeleteCategoryActionResponseDTO: Encodable {
     let reassignedTo: String?
     let transactionsAffected: Int
     let rulesAffected: Int
+}
+
+private struct DeleteTagActionResponseDTO: Encodable {
+    let deleted: String
+    let transactionsAffected: Int
+    /// Rules that added this tag. They are left in place pointing at a tag
+    /// that no longer exists, so they stop having any effect.
+    let rulesAffected: Int
+}
+
+private struct SetTagsActionResponseDTO: Encodable {
+    let ok: Bool
+    let mode: String
+    /// The tags that were applied, by name, in the order they were resolved.
+    let tags: [String]
+    let requested: Int
+    let updated: Int
+    /// Rows that already carried exactly this set — no write was made.
+    let unchanged: Int
+    /// Transaction ids that matched nothing; the rest still went through.
+    let notFound: [String]?
 }
 
 private struct NotFoundDTO: Encodable {
