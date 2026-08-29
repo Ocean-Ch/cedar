@@ -72,6 +72,10 @@ final class CategoriesViewModel {
     // MARK: - State
 
     var categories: [Category] = []
+    /// Flat tag vocabulary, name-sorted, shown in the Tags section below the
+    /// grid. Tags cut across categories, so they're unaffected by the kind
+    /// filter and sort controls.
+    var tags: [Tag] = []
     /// Filter pill state. `nil` = show all kinds.
     var kindFilter: CategoryKind? = nil
     /// Card ordering. Defaults to highest-spend so the grid leads with the
@@ -145,6 +149,10 @@ final class CategoriesViewModel {
     private let restoreSystemCategoriesUseCase: RestoreSystemCategoriesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
+    private let getTagsUseCase: GetTagsUseCase
+    private let createTagUseCase: CreateTagUseCase
+    private let updateTagUseCase: UpdateTagUseCase
+    private let deleteTagUseCase: DeleteTagUseCase
     private let container: DependencyContainer
 
     // MARK: - Init
@@ -156,6 +164,10 @@ final class CategoriesViewModel {
         self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.getTransactionsUseCase = container.getTransactions
+        self.getTagsUseCase = container.getTags
+        self.createTagUseCase = container.createTag
+        self.updateTagUseCase = container.updateTag
+        self.deleteTagUseCase = container.deleteTag
     }
 
     // MARK: - Month navigation
@@ -208,8 +220,8 @@ final class CategoriesViewModel {
         NewCategoryViewModel(container: container, editing: category)
     }
 
-    /// The Rules sheet opened from the header — rules are categorization
-    /// taxonomy, so they live off this screen.
+    /// The Rules sheet opened from the grid controls row — rules are
+    /// categorization taxonomy, so they live off this screen.
     func makeRulesViewModel() -> RulesViewModel {
         RulesViewModel(container: container)
     }
@@ -224,6 +236,38 @@ final class CategoriesViewModel {
     func deleteCategory(_ id: UUID) {
         do {
             try deleteCategoryUseCase.execute(.init(id: id, reassignTo: nil))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Tags
+
+    @MainActor
+    func createTag(name: String) {
+        do {
+            _ = try createTagUseCase.execute(.init(name: name))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    func renameTag(_ id: UUID, to name: String) {
+        do {
+            _ = try updateTagUseCase.execute(.init(id: id, name: name))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    func deleteTag(_ id: UUID) {
+        do {
+            try deleteTagUseCase.execute(.init(id: id))
             load()
         } catch {
             errorMessage = error.localizedDescription
@@ -250,6 +294,8 @@ final class CategoriesViewModel {
         errorMessage = nil
         do {
             categories = try getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))
+            tags = try getTagsUseCase.execute()
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             missingSystemCount = try restoreSystemCategoriesUseCase.missingCount()
             try refreshMonthBounds()
             try loadDistributions()
@@ -408,6 +454,10 @@ extension CategoriesViewModel {
                      color: "#1f3025", icon: "banknote", parentCategoryId: nil, isSystem: true, kind: .income),
         ]
         vm.missingSystemCount = 3
+        vm.tags = [
+            Tag(id: UUID(), createdAt: now, name: "japan trip"),
+            Tag(id: UUID(), createdAt: now, name: "reimbursable"),
+        ]
         return vm
     }
 }

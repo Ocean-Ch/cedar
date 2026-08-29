@@ -5,22 +5,26 @@ final class CreateTransactionUseCaseTests: XCTestCase {
 
     private var mockRepo: MockTransactionRepository!
     private var mockAccounts: MockAccountRepository!
+    private var mockTags: MockTagRepository!
     private var useCase: CreateTransactionUseCase!
     private var account: Account!
 
     override func setUp() {
         mockRepo = MockTransactionRepository()
         mockAccounts = MockAccountRepository()
+        mockTags = MockTagRepository()
         account = Account(
             id: UUID(), createdAt: .now, name: "Chequing",
             type: .chequing, currency: "CAD", openingBalance: 0)
         try? mockAccounts.save(account)
-        useCase = CreateTransactionUseCase(transactions: mockRepo, accounts: mockAccounts)
+        useCase = CreateTransactionUseCase(
+            transactions: mockRepo, accounts: mockAccounts, tags: mockTags)
     }
 
     override func tearDown() {
         mockRepo = nil
         mockAccounts = nil
+        mockTags = nil
         useCase = nil
         account = nil
         CurrencyConverter.shared = CurrencyConverter(rates: [:])
@@ -31,7 +35,8 @@ final class CreateTransactionUseCaseTests: XCTestCase {
         merchant: String = "Loblaws",
         isRecurring: Bool = false,
         recurrenceRule: String? = nil,
-        currency: String? = nil
+        currency: String? = nil,
+        tagIds: [UUID] = []
     ) -> CreateTransactionUseCase.Input {
         .init(
             accountId: account.id,
@@ -40,12 +45,28 @@ final class CreateTransactionUseCaseTests: XCTestCase {
             merchant: merchant,
             note: nil,
             categoryId: nil,
-            tagIds: [],
+            tagIds: tagIds,
             receiptImagePath: nil,
             isRecurring: isRecurring,
             recurrenceRule: recurrenceRule,
             currency: currency
         )
+    }
+
+    func test_createTransaction_withTags_attachesThemToTheSavedRow() throws {
+        let reimbursable = Tag(id: UUID(), createdAt: .now, name: "Reimbursable")
+        try mockTags.save(reimbursable)
+
+        let result = try useCase.execute(
+            input(amount: Decimal(string: "-25.00")!, tagIds: [reimbursable.id]))
+
+        XCTAssertEqual(try mockTags.fetchTags(for: result.id).map(\.id), [reimbursable.id])
+    }
+
+    func test_createTransaction_withNoTags_writesNoTagAssignment() throws {
+        let result = try useCase.execute(input(amount: Decimal(string: "-25.00")!))
+
+        XCTAssertTrue(try mockTags.fetchTags(for: result.id).isEmpty)
     }
 
     func test_createTransaction_withValidInput_savesAndReturnsTransaction() throws {

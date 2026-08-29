@@ -200,7 +200,7 @@ final class AccountsViewModel {
     @MainActor
     func syncBankAccounts() {
         guard let bankSync else { return }
-        bankSync.syncAllOnLaunch()
+        bankSync.syncAllConnections()
         // Reload after a short grace period so the freshly-imported
         // transactions are in the ledger by the time we recompute. The
         // coordinator's sync runs concurrently; if it's still going when

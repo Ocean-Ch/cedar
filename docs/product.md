@@ -84,10 +84,10 @@ A compact inventory. The live source of truth is `Cedar/UseCases/` and `Cedar/UI
 
 - **Accounts** — Add, edit, delete chequing / savings / credit / investment / cash accounts. View per-period composition, inflow/outflow, sparkline.
 - **Transactions** — Manually log; assign one category and any tags; attach a note. Edit and delete. Filter by date, category, tag.
-- **Categories** — System defaults seeded; create custom; assign color and icon; mark expense or income. System categories are deletable but not renameable.
+- **Categories** — System defaults seeded; create custom; assign color and icon; mark expense or income. System categories are deletable but not renameable. The same screen manages the tag vocabulary (create, rename, delete) and opens the auto-categorization Rules editor.
 - **Budgets** — Create, edit, and delete per-category budgets (weekly / monthly / custom range, configurable alert threshold, optional rollover). Live utilization rendered as ring visualizations and per-category cards.
 - **Net worth & insights** — Live net worth from accounts (assets + asset valuations − liabilities). Category distribution panels. Period-aware account trajectory.
 
-**Backend ready, no UI yet:** Assets, Liabilities, Rules, CSV import/export. These have use cases and repositories but have not been surfaced. They are next.
+**Backend ready, no UI yet:** Assets, Liabilities, CSV import/export. These have use cases and repositories but have not been surfaced. They are next.
 
 **Deferred:** Multi-currency conversion (each account holds its own currency today; conversion logic for net worth is a Phase 1D task). Recurring transactions (modeled, not surfaced). Receipt OCR, natural-language input, AI valuation — Phase 5.

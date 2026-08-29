@@ -90,7 +90,9 @@ private extension NewTransactionView {
                         set: { viewModel.setEnteredCurrency($0) }
                     ),
                     id: \.self,
-                    display: { $0 }
+                    display: { $0 },
+                    secondary: { AppPreferences.currencyName(for: $0) },
+                    panelWidth: 240
                 )
             }
 
@@ -322,7 +324,7 @@ private extension NewTransactionView {
             label: "Tags",
             placeholder: viewModel.tags.isEmpty ? "No tags yet" : "Select tags",
             name: \.name,
-            emptyItemsMessage: "No tags yet — create one from the Tags screen."
+            emptyItemsMessage: "No tags yet — create one on the Categories screen."
         )
     }
 }

@@ -142,6 +142,88 @@ final class AccountDetailViewModel {
         }
     }
 
+    // MARK: - Backfill notice
+
+    /// Explanation for a bank-linked account whose ledger is empty, or nil
+    /// when there's nothing to explain (manual account, or rows already
+    /// present).
+    ///
+    /// An account linked to an existing connection starts out with a correct
+    /// balance and no transactions: Plaid re-runs its transaction pull when an
+    /// Item's account selection changes, and that history only lands on a
+    /// later sync. Drift reads as zero throughout, because the opening balance
+    /// was seeded from the bank's figure — so nothing else on screen hints
+    /// that data is still coming. Without this the page just looks wrong.
+    @MainActor
+    var backfillNotice: String? {
+        guard accountTransactions.isEmpty,
+              let info = container.bankSyncCoordinator.syncedAccountInfoByCedarId[account.id]
+        else { return nil }
+
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        let linked = formatter.localizedString(for: info.linkedAt, relativeTo: Date())
+        return "Linked to \(info.institutionName) \(linked). \(info.institutionName) hasn't sent this account's history yet — newly linked accounts can take a while to backfill, and it arrives on a later sync. The balance above is already up to date."
+    }
+
+    // MARK: - Reconcile
+
+    /// What a reconcile launched from this account would actually touch.
+    /// Reconcile is a per-*connection* operation, so an entry point on a
+    /// single account has to be honest that it recalculates every account at
+    /// that institution — this carries the name and count the confirm needs.
+    struct ReconcileScope: Equatable {
+        let connectionId: UUID
+        let institutionName: String
+        let linkedAccountCount: Int
+    }
+
+    /// Reconcile scope for this account, or nil when it isn't Plaid-linked —
+    /// which is what gates the Reconcile control. Manual accounts have no
+    /// bank to reconcile against. Resolved on demand rather than stored in a
+    /// property so `init` stays off the main actor (the coordinator is
+    /// `@MainActor`, the initializer's other dependencies aren't).
+    @MainActor
+    var reconcileScope: ReconcileScope? {
+        let bankSync = container.bankSyncCoordinator
+        guard let info = bankSync.syncedAccountInfoByCedarId[account.id] else { return nil }
+        return ReconcileScope(
+            connectionId: info.connectionId,
+            institutionName: info.institutionName,
+            linkedAccountCount: bankSync.linkedAccountsByConnection[info.connectionId]?.count ?? 1
+        )
+    }
+
+    /// True while a sync or reconcile is in flight anywhere — both write the
+    /// same `syncStatus`. Drives the control's spinner and disabled state.
+    @MainActor
+    var isReconciling: Bool {
+        container.bankSyncCoordinator.connections.contains { $0.syncStatus == .syncing }
+    }
+
+    /// Recalculate balances for the connection behind `scope`, then reload so
+    /// the corrected figure lands in the header. Mirrors the Settings entry
+    /// point — same coordinator call, same `syncStatus` spinner.
+    @MainActor
+    func reconcileBalances(scope: ReconcileScope) {
+        let bankSync = container.bankSyncCoordinator
+        guard let connection = bankSync.connections.first(where: { $0.id == scope.connectionId })
+        else { return }
+        bankSync.reconcileBalances(connection: connection)
+        Task { [weak self] in
+            // Poll until the reconcile settles, capped at ~30s so a hung run
+            // doesn't leave the header showing the pre-reconcile balance.
+            for _ in 0..<60 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self else { return }
+                if !self.isReconciling { break }
+            }
+            await MainActor.run { [weak self] in
+                self?.load()
+            }
+        }
+    }
+
     // MARK: - Load
 
     @MainActor

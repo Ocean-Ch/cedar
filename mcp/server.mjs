@@ -24,8 +24,9 @@ const server = new McpServer(
       "CEDAR_DEBUG_API set). Call cedar_health first: it reports whether the app is up",
       "and — important — whether it is running against the PRODUCTION database",
       "(cedar.sqlite, the user's real finances) or a sandbox/mock one. Mutating tools",
-      "(sync, reconcile, mark_transfer, set_category, create_rule, account/transaction",
-      "CRUD…) change real data in production; prefer read tools for analysis and",
+      "(sync, reconcile, mark_transfer, set_category, set_tags, create_rule,",
+      "account/transaction/tag/budget CRUD…) change real data in production; prefer read",
+      "tools for analysis and",
       "confirm with the user before bulk mutations and any delete. cedar_query accepts",
       "arbitrary read-only SQL for anything the shaped tools don't cover.",
     ].join(" "),
@@ -76,7 +77,7 @@ function tool(name, description, shape, handler) {
 
 tool(
   "cedar_health",
-  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session. mainActorResponsive: false means a long action or query is occupying the app and other endpoints will queue behind it — wait and re-check rather than retrying them. pid/launchedAt identify the serving instance: if they don't change after the user relaunches the app, a stale instance still holds the port — ask the user to quit ALL Cedar instances and relaunch.",
+  "Check that the Cedar app is reachable and which environment/database it is running against (production = the user's real finances). Call this first in a session. mainActorResponsive: false means a long action or query is occupying the app and other endpoints will queue behind it — wait and re-check rather than retrying them. pid/launchedAt identify the serving instance: if they don't change after the user relaunches the app, a stale instance still holds the port — ask the user to quit ALL Cedar instances and relaunch. builtAt is the running executable's build time (bumps every rebuild): use it to confirm a code fix is actually deployed to this instance — if builtAt predates the fix, the instance is a stale build even if the routes look current.",
   {},
   () => call("GET", "/health")
 );
@@ -97,7 +98,7 @@ tool(
 
 tool(
   "cedar_transactions",
-  "List transactions with filters. Transfer legs carry a transferPairId; needsReview=true means unseen/uncategorized. Amounts are signed strings (negative = money out).",
+  "List transactions with filters. Transfer legs carry a transferPairId; needsReview=true means unseen/uncategorized. Amounts are signed strings (negative = money out). Each row lists its tag names (absent when it has none).",
   {
     accountId: z.string().uuid().optional(),
     review: z.boolean().optional().describe("Only rows flagged for review (unseen)"),
@@ -107,6 +108,8 @@ tool(
     from: z.string().optional().describe("YYYY-MM-DD inclusive"),
     to: z.string().optional().describe("YYYY-MM-DD inclusive"),
     q: z.string().optional().describe("Case-insensitive merchant substring"),
+    tagId: z.string().uuid().optional().describe("Only rows carrying this tag"),
+    tagName: z.string().optional().describe("Alternative to tagId, e.g. \"Reimbursable\""),
     limit: z.number().int().positive().optional().describe("Max rows returned (default 200)"),
   },
   (args) => call("GET", "/screens/transactions", { query: args })
@@ -117,6 +120,22 @@ tool(
   "List categories (id, name, kind expense|income, parent, isSystem). Needed for set_category / create_rule by id; both also accept categoryName.",
   {},
   () => call("GET", "/screens/categories")
+);
+
+tool(
+  "cedar_tags",
+  "List tags with how many transactions carry each and how many rules add it. Tags are a free-form second axis on transactions — a row has exactly one category but any number of tags, so they are the way to mark cross-cutting things (Reimbursable, Tax-Deductible, Vacation 2026) without distorting the category reports. Needed for the tagId form of the other tag tools; all of them also accept tagName.",
+  {},
+  () => call("GET", "/screens/tags")
+);
+
+tool(
+  "cedar_budgets",
+  "Budget vs. actual for every budgeted category as of a date: amount, spent, remaining, percentUsed (0-100+), isOverBudget, plus totals. Read the windowStart/windowEnd on each row before drawing a conclusion — weekly and monthly budgets snap to the CALENDAR week/month containing the asOf date, so \"am I over budget?\" is answered about the current calendar period, not a trailing 30 days, and early in a month a low percentUsed is expected rather than good news. Amounts are in the display currency: budgets carry no currency of their own, and spend from every account is converted before being measured. One budget per category, expense categories only.",
+  {
+    asOf: z.string().optional().describe("YYYY-MM-DD to evaluate against (default today) — shifts the weekly/monthly window, so use it to review a past period"),
+  },
+  ({ asOf }) => call("GET", "/screens/budgets", { query: { asOf } })
 );
 
 tool(
@@ -147,7 +166,7 @@ tool(
 
 tool(
   "cedar_spending_report",
-  "Spending or income by category over a date range (defaults to the current month). Transfer legs are excluded.",
+  "Spending or income by category over a date range (defaults to the current month). Transfer legs are excluded. Amounts are in the display currency, rounded to cents; percentOfTotal is 0-100.",
   {
     from: z.string().optional().describe("YYYY-MM-DD"),
     to: z.string().optional().describe("YYYY-MM-DD"),
@@ -224,14 +243,39 @@ tool(
 
 tool(
   "cedar_create_rule",
-  "Create a persistent categorization rule: merchant-contains → set category. Rules apply to future imports; run cedar_run_categorization afterwards to apply to the existing backlog.",
+  "Create a persistent rule matched on a merchant substring. Its action either sets a category or adds a tag — a rule carries exactly one action, so name a category or a tag, not both. Rules apply to future imports; run cedar_run_categorization afterwards to apply to the existing backlog.",
   {
     merchantContains: z.string().describe("Case-insensitive merchant substring to match"),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId"),
-    name: z.string().optional().describe("Rule name (defaults to \"<merchant> → <category>\")"),
+    tagId: z.string().uuid().optional().describe("Instead of a category: add this tag to matching rows"),
+    tagName: z.string().optional().describe("Alternative to tagId (the tag must already exist)"),
+    name: z.string().optional().describe("Rule name (defaults to \"<merchant> → <category|tag>\")"),
   },
   (args) => call("POST", "/actions/create-rule", { body: args })
+);
+
+tool(
+  "cedar_update_rule",
+  "Edit an existing rule (get its id from cedar_rules): rename it, change the merchant substring it matches, retarget its action, or activate/deactivate it. Only the fields you pass change. merchantContains replaces the whole match condition with a single merchant-substring test, and category*/tag* replaces the whole action — a way to flatten a compound rule (allOf/amount/etc. built in the app) down to the simple form, or to switch a rule between categorizing and tagging. Name a category or a tag, not both. Run cedar_run_categorization afterwards to re-apply to existing rows.",
+  {
+    ruleId: z.string().uuid(),
+    name: z.string().optional().describe("Rename the rule"),
+    merchantContains: z.string().optional().describe("Replace the match condition with this case-insensitive merchant substring"),
+    categoryId: z.string().uuid().optional(),
+    categoryName: z.string().optional().describe("Alternative to categoryId — retarget the rule to this category"),
+    tagId: z.string().uuid().optional().describe("Replace the action with: add this tag"),
+    tagName: z.string().optional().describe("Alternative to tagId"),
+    active: z.boolean().optional().describe("Enable (true) or disable (false) the rule without deleting it"),
+  },
+  (args) => call("POST", "/actions/update-rule", { body: args })
+);
+
+tool(
+  "cedar_delete_rule",
+  "Delete a categorization rule (get its id from cedar_rules) — destructive, confirm with the user first. Only the automation is removed: transactions it already categorized keep their categories; future imports simply stop matching it. To keep a rule but stop it firing, prefer cedar_update_rule with active:false.",
+  { ruleId: z.string().uuid() },
+  ({ ruleId }) => call("POST", "/actions/delete-rule", { body: { ruleId } })
 );
 
 // The color palette and default icon mirror the app's New Category sheet
@@ -279,6 +323,98 @@ tool(
     reassignToName: z.string().optional().describe("Alternative to reassignToId"),
   },
   (args) => call("POST", "/actions/delete-category", { body: args })
+);
+
+// ---------- Tags ----------
+
+tool(
+  "cedar_create_tag",
+  "Create a tag. Names must be unique (case-insensitive) — creation fails on a duplicate, because every other tag tool accepts a tagName. Creating a tag does not attach it to anything; follow with cedar_set_tags.",
+  { name: z.string().describe('Tag name, e.g. "Reimbursable"') },
+  (args) => call("POST", "/actions/create-tag", { body: args })
+);
+
+tool(
+  "cedar_update_tag",
+  "Rename a tag. Transactions keep it — the ledger stores tag ids, so a rename is invisible to it. Identify the tag by id or exact name (case-insensitive).",
+  {
+    tagId: z.string().uuid().optional(),
+    tagName: z.string().optional().describe("Alternative to tagId — the CURRENT name"),
+    name: z.string().describe("The new name (must not collide with another tag)"),
+  },
+  (args) => call("POST", "/actions/update-tag", { body: args })
+);
+
+tool(
+  "cedar_delete_tag",
+  "Delete a tag — destructive, confirm with the user first. It is stripped from every transaction that carries it; the transactions themselves and their categories are untouched. Rules that add this tag are NOT cleaned up: they survive pointing at a tag that no longer exists and quietly stop having any effect, so check the reported rulesAffected and retarget or delete them. Call cedar_tags first to see the counts before deciding.",
+  {
+    tagId: z.string().uuid().optional(),
+    tagName: z.string().optional().describe("Alternative to tagId"),
+  },
+  (args) => call("POST", "/actions/delete-tag", { body: args })
+);
+
+tool(
+  "cedar_set_tags",
+  "Attach or detach tags across a batch of transactions. mode=replace (default) makes the listed tags the row's entire tag set — pass tagIds:[] with mode:replace to strip every tag; mode=add keeps existing tags and adds these; mode=remove takes only these away. Unlike amount/date/merchant, tags are Cedar's own annotation rather than a bank fact, so they stay editable on Plaid-imported rows. Tags must already exist (cedar_create_tag first); the response reports how many rows changed, how many already matched, and any ids that matched nothing.",
+  {
+    transactionIds: z.array(z.string().uuid()).min(1).describe("Transactions to tag"),
+    tagIds: z.array(z.string().uuid()).optional(),
+    tagNames: z.array(z.string()).optional().describe("Alternative/addition to tagIds, e.g. [\"Reimbursable\"]"),
+    mode: z.enum(["replace", "add", "remove"]).optional().describe("Default replace"),
+  },
+  (args) => call("POST", "/actions/set-tags", { body: args })
+);
+
+// ---------- Budgets ----------
+
+// Cedar stores rollover and alertThreshold and the New Budget sheet edits
+// them, but nothing acts on either yet — no underspend is carried forward and
+// no alert fires. They are exposed so an agent-created budget round-trips
+// through the app's own sheet unchanged, not because they do anything.
+const budgetPeriods = z.enum(["weekly", "monthly", "custom"]);
+
+tool(
+  "cedar_create_budget",
+  "Create a budget for an expense category. One budget per category — creating a second is refused, pointing at the existing one (use cedar_update_budget instead). Income categories are refused too: budget spend counts money out only, so such a budget would sit at zero forever. weekly/monthly windows snap to the calendar and ignore an endDate; period \"custom\" requires one. Amount is in the display currency.",
+  {
+    categoryId: z.string().uuid().optional(),
+    categoryName: z.string().optional().describe("Alternative to categoryId, e.g. \"Groceries\""),
+    amount: z.string().describe('Positive decimal string, e.g. "600.00"'),
+    period: budgetPeriods.optional().describe("Default: the user's preferred budget period"),
+    startDate: z.string().optional().describe("YYYY-MM-DD (default today)"),
+    endDate: z.string().optional().describe('YYYY-MM-DD — required for period "custom", refused otherwise'),
+    rollover: z.boolean().optional().describe("Stored but not yet applied by Cedar"),
+    alertThreshold: z.string().optional().describe('0-1 decimal, e.g. "0.9" for 90% (default). Stored but no alert fires yet'),
+  },
+  (args) => call("POST", "/actions/create-budget", { body: args })
+);
+
+tool(
+  "cedar_update_budget",
+  "Change a budget's amount, period, rollover, or alert threshold. Only the fields you pass change. Identify it by budgetId or — usually easier — the category it covers, since there is exactly one budget per category. The start/end dates cannot be edited: switching an open-ended budget to period \"custom\" is refused because there would be no end date to bound it; delete and recreate instead. Returns the budget's fresh spend summary.",
+  {
+    budgetId: z.string().uuid().optional(),
+    categoryId: z.string().uuid().optional().describe("Alternative to budgetId — the category the budget covers"),
+    categoryName: z.string().optional().describe("Alternative to budgetId, e.g. \"Groceries\""),
+    amount: z.string().optional().describe('Positive decimal string, e.g. "600.00"'),
+    period: budgetPeriods.optional(),
+    rollover: z.boolean().optional().describe("Stored but not yet applied by Cedar"),
+    alertThreshold: z.string().optional().describe('0-1 decimal. Stored but no alert fires yet'),
+  },
+  (args) => call("POST", "/actions/update-budget", { body: args })
+);
+
+tool(
+  "cedar_delete_budget",
+  "Delete a budget — confirm with the user first, though it is the mildest delete in Cedar: nothing else points at a budget, so transactions, categories and rules are untouched and only the target disappears from the Budgets tab. Identify it by budgetId or by the category it covers.",
+  {
+    budgetId: z.string().uuid().optional(),
+    categoryId: z.string().uuid().optional().describe("Alternative to budgetId"),
+    categoryName: z.string().optional().describe("Alternative to budgetId"),
+  },
+  (args) => call("POST", "/actions/delete-budget", { body: args })
 );
 
 // ---------- Account & transaction CRUD ----------
@@ -330,6 +466,8 @@ tool(
     note: z.string().optional(),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId, e.g. \"Groceries\""),
+    tagIds: z.array(z.string().uuid()).optional().describe("Tags to attach (must already exist)"),
+    tagNames: z.array(z.string()).optional().describe("Alternative/addition to tagIds"),
     currency: z.string().optional().describe('ISO code the amount is denominated in, e.g. "USD" on a CAD account; omit when entering in the account\'s own currency'),
   },
   (args) => call("POST", "/actions/create-transaction", { body: args })

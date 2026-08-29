@@ -3,8 +3,9 @@ import SwiftUI
 // MARK: - TransactionsView
 // Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
 // Layout (top to bottom):
-//   1. "Transactions" serif headline + two StatCards + export buttons
-//   2. Filter pill row
+//   1. "Transactions" serif headline + In/Out StatCards scoped to the active
+//      filters (their labels mirror the filter pills, "All Time" unfiltered)
+//   2. Filter pill row + search + transaction count
 //   3. Table header + TransactionRow list
 //   4. "Load More Entries" pagination button
 
@@ -74,21 +75,14 @@ private extension TransactionsView {
                 .font(.appHeadline)
                 .foregroundStyle(Color.appOnSurface)
 
-            HStack(alignment: .top, spacing: AppSpacing.md) {
-                HStack(spacing: AppSpacing.md) {
-                    StatCard(label: "Net Outflow",    value: viewModel.netOutflow,    variant: .dark)
-                    StatCard(label: "Total Deposits", value: viewModel.totalDeposits, variant: .dark)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                // Utility actions — both rendered as the lighter outlined
-                // variant so neither dominates the other; they are peer
-                // exporters, not a primary / secondary pair.
-                HStack(spacing: AppSpacing.sm) {
-                    AppButton(label: "Export CSV",           variant: .secondary, action: {})
-                    AppButton(label: "Generate PDF Report",  variant: .secondary, action: {})
-                }
+            // The cards sum the *filtered* slice, and their labels repeat the
+            // active filter names so that scope is legible on the card itself
+            // — "IN · THIS MONTH · DINING" — not something the user must infer.
+            HStack(spacing: AppSpacing.md) {
+                StatCard(label: "In · \(viewModel.flowScopeLabel)",  value: viewModel.inflowTotal,  variant: .dark)
+                StatCard(label: "Out · \(viewModel.flowScopeLabel)", value: viewModel.outflowTotal, variant: .dark)
             }
+            .frame(maxWidth: 640, alignment: .leading)
         }
     }
 }

@@ -2,9 +2,10 @@ import SwiftUI
 
 // MARK: - CategoryTransactionsView
 // Drill-in sheet from the Categories grid: every transaction assigned to the
-// tapped category, newest first. Deliberately read-only — categorizing,
-// editing, and transfer pairing stay on the Transactions screen; this surface
-// answers "what's actually in here?".
+// tapped category, newest first. The one mutation offered here is removal —
+// hover a row to evict it from the category (with a brief undo window).
+// Everything else (re-categorizing, editing, transfer pairing) stays on the
+// Transactions screen; this surface answers "what's actually in here?".
 
 struct CategoryTransactionsView: View {
     @State private var viewModel: CategoryTransactionsViewModel
@@ -22,8 +23,32 @@ struct CategoryTransactionsView: View {
         }
         .frame(minWidth: 680, idealWidth: 720, minHeight: 520, idealHeight: 600)
         .background(Color.appSurfaceContainerLowest)
+        .overlay(alignment: .bottom) { undoNotice }
+        .animation(.snappy(duration: 0.3, extraBounce: 0), value: viewModel.pendingRemoval)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .onAppear { viewModel.load() }
+    }
+
+    /// Floats over the list's bottom edge after a removal: "Removed from
+    /// <category>" with an Undo affordance, self-dismissing after a beat.
+    @ViewBuilder
+    private var undoNotice: some View {
+        if let pending = viewModel.pendingRemoval {
+            UndoToast(
+                message: "Removed from \(viewModel.category.name)",
+                onAction: {
+                    withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
+                        viewModel.undoRemoval()
+                    }
+                },
+                onDismiss: { viewModel.dismissRemovalNotice() }
+            )
+            // Keyed per removal so a second eviction restarts the auto-dismiss
+            // timer instead of inheriting the first one's countdown.
+            .id(pending.transaction.id)
+            .padding(.bottom, AppSpacing.lg)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 }
 
@@ -107,7 +132,12 @@ private extension CategoryTransactionsView {
                             currencyCode: viewModel.accountMap[txn.accountId]?.currency,
                             categoryIcon: viewModel.category.icon,
                             categoryColor: viewModel.category.color,
-                            accountName: viewModel.accountMap[txn.accountId]?.name
+                            accountName: viewModel.accountMap[txn.accountId]?.name,
+                            onRemoveCategory: {
+                                withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
+                                    viewModel.removeFromCategory(txn)
+                                }
+                            }
                         )
                     }
                 }

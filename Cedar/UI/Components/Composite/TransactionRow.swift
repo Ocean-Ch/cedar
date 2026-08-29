@@ -68,10 +68,14 @@ struct TransactionRow: View {
     // Optional: show relative timestamp instead of plain date (e.g. "Today, 10:42 AM")
     var relativeTimestamp: String? = nil
 
-    // Optional row actions. When either is non-nil, hover reveals icon controls
+    // Optional row actions. When any is non-nil, hover reveals icon controls
     // on the trailing edge.
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    /// Clears the row's category (used by the category drill-in sheet, where
+    /// edit/delete would be the wrong verbs — the row isn't being destroyed,
+    /// just evicted from the category).
+    var onRemoveCategory: (() -> Void)? = nil
 
     // Transfer inspection. When `onUnmarkTransfer` is provided, the Transfer
     // badge becomes a button that opens a popover showing the paired leg(s) and
@@ -199,12 +203,30 @@ struct TransactionRow: View {
         .padding(.vertical, AppSpacing.sm)
         .hoverActions(
             alignment: .trailing,
-            onEdit: onEdit,
-            onDelete: onDelete,
-            editLabel: "Edit transaction",
-            deleteLabel: "Delete transaction"
+            actionsWidth: hoverItems.count > 1 ? 72 : 36,
+            items: hoverItems
         )
         .hoverActionContext()
+    }
+
+    private var hoverItems: [HoverActionItem] {
+        var items: [HoverActionItem] = []
+        if let onEdit {
+            items.append(HoverActionItem(
+                systemImage: "pencil", label: "Edit transaction", action: onEdit
+            ))
+        }
+        if let onRemoveCategory {
+            items.append(HoverActionItem(
+                systemImage: "tag.slash", label: "Remove from category", action: onRemoveCategory
+            ))
+        }
+        if let onDelete {
+            items.append(HoverActionItem(
+                systemImage: "trash", tint: Color.appError, label: "Delete transaction", action: onDelete
+            ))
+        }
+        return items
     }
 
     /// Inline glyph + label in the meta row. Capsule outline keeps it distinct

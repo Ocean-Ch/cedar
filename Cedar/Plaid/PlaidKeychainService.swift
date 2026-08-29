@@ -9,6 +9,34 @@ struct PlaidCredentials: Codable, Equatable {
     var secret: String
 }
 
+/// Outcome of a Keychain read. Exists so callers can tell "this item was never
+/// stored" apart from "the Keychain wouldn't give it to us" — the first means
+/// the connection must be re-linked, the second usually means the Keychain is
+/// locked or an access prompt was dismissed, and the token is still there.
+enum KeychainLookup {
+    case found(String)
+    /// `errSecItemNotFound` — genuinely absent.
+    case absent
+    /// Any other `OSStatus`: locked keychain (-25308), dismissed prompt (-128),
+    /// auth failure (-25293), missing entitlement (-34018), and friends.
+    case failed(OSStatus)
+
+    /// User-facing explanation for the non-`found` cases, with the raw
+    /// OSStatus kept in the message so a failure can be looked up without a
+    /// rebuild. Nil when the lookup succeeded.
+    var failureMessage: String? {
+        switch self {
+        case .found:
+            return nil
+        case .absent:
+            return "No access token stored for this connection — reconnect the bank to restore it."
+        case .failed(let status):
+            let reason = (SecCopyErrorMessageString(status, nil) as String?) ?? "Keychain error"
+            return "Keychain refused the access token: \(reason) (OSStatus \(status)). The token is likely intact — unlock your Keychain or allow access, then sync again."
+        }
+    }
+}
+
 /// Stores Plaid BYOK secrets (client_id, secret, per-connection access tokens) in
 /// the user's iCloud Keychain. Each item is `kSecClassGenericPassword` with
 /// `kSecAttrSynchronizable = true` so credentials follow the user between
@@ -137,6 +165,14 @@ struct PlaidKeychainService {
         get(account: keychainTag)
     }
 
+    /// Access-token read that distinguishes "no such item" from "the keychain
+    /// refused us". Callers that surface an error to the user should prefer
+    /// this over `getAccessToken` — the two cases need different advice
+    /// (re-link vs. unlock/allow), and `.failed` carries the OSStatus.
+    func accessTokenLookup(keychainTag: String) -> KeychainLookup {
+        lookup(account: keychainTag)
+    }
+
     func deleteAccessToken(keychainTag: String) {
         delete(account: keychainTag)
     }
@@ -209,16 +245,32 @@ struct PlaidKeychainService {
     }
 
     private func get(account: String) -> String? {
+        if case .found(let value) = lookup(account: account) { return value }
+        return nil
+    }
+
+    /// `get` with the failure reason preserved. `SecItemCopyMatching` fails
+    /// for reasons that are nothing like "absent" — a locked keychain, a
+    /// dismissed ACL prompt, a missing entitlement — and collapsing them all
+    /// into `nil` turns every one of them into a misleading "not found".
+    private func lookup(account: String) -> KeychainLookup {
         var query = baseQuery(account: account)
         query[kSecReturnData as String] = kCFBooleanTrue as Any
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            return nil
+        switch status {
+        case errSecSuccess:
+            guard let data = result as? Data,
+                  let value = String(data: data, encoding: .utf8)
+            else { return .failed(errSecDecode) }
+            return .found(value)
+        case errSecItemNotFound:
+            return .absent
+        default:
+            return .failed(status)
         }
-        return String(data: data, encoding: .utf8)
     }
 
     private func delete(account: String) {

@@ -18,6 +18,9 @@ struct AccountDetailView: View {
     @State private var viewModel: AccountDetailViewModel
     @State private var editingTransaction: Transaction?
     @State private var pendingDelete: Transaction?
+    /// Set by the Reconcile control; drives the confirm that spells out the
+    /// institution-wide blast radius before anything is rewritten.
+    @State private var pendingReconcile: AccountDetailViewModel.ReconcileScope?
 
     init(viewModel: AccountDetailViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -56,6 +59,30 @@ struct AccountDetailView: View {
                 Text("“\(txn.merchant)” and its paired leg will both be permanently removed.")
             } else {
                 Text("\(txn.merchant) will be permanently removed.")
+            }
+        }
+        // Reconcile is per-connection and rewrites opening balances, so it
+        // confirms first — from one account's page it isn't otherwise obvious
+        // that the whole institution is in scope.
+        .alert(
+            "Reconcile balances with \(pendingReconcile?.institutionName ?? "this bank")?",
+            isPresented: Binding(
+                get: { pendingReconcile != nil },
+                set: { if !$0 { pendingReconcile = nil } }
+            ),
+            presenting: pendingReconcile
+        ) { scope in
+            Button("Reconcile") {
+                viewModel.reconcileBalances(scope: scope)
+                pendingReconcile = nil
+            }
+            Button("Cancel", role: .cancel) { pendingReconcile = nil }
+        } message: { scope in
+            let count = scope.linkedAccountCount
+            if count <= 1 {
+                Text("Cedar will recalculate this account's balance to match what \(scope.institutionName) reports now. An opening balance you set by hand will be overwritten.")
+            } else {
+                Text("Cedar will recalculate the balances of all \(count) accounts linked to \(scope.institutionName), not just this one, to match what the bank reports now. Opening balances you set by hand will be overwritten.")
             }
         }
     }
@@ -151,21 +178,21 @@ private extension AccountDetailView {
     ) -> some View {
         HStack(spacing: AppSpacing.sm) {
             if let inflow = display.inflow {
-                flowChip(amount: inflow, label: positiveLabel, arrow: positiveArrow, arrowTint: Color.appPrimary.opacity(0.7))
+                FlowChip(amount: inflow, label: positiveLabel, arrow: positiveArrow, arrowTint: Color.appPrimary.opacity(0.7))
             }
             if display.inflow != nil && display.outflow != nil {
-                chipSeparator
+                FlowChip.Separator()
             }
             if let outflow = display.outflow {
-                flowChip(amount: outflow, label: negativeLabel, arrow: negativeArrow, arrowTint: Color.appOnSecondaryContainer.opacity(0.7))
+                FlowChip(amount: outflow, label: negativeLabel, arrow: negativeArrow, arrowTint: Color.appOnSecondaryContainer.opacity(0.7))
             }
             // Transfers: one ⇄ chip per direction, gross — a window holding
             // both an inbound and an outbound move shows both, never a net.
             if let transfersIn = display.transfersIn {
                 if display.inflow != nil || display.outflow != nil {
-                    chipSeparator
+                    FlowChip.Separator()
                 }
-                flowChip(
+                FlowChip(
                     amount: transfersIn,
                     label: "in",
                     arrow: "arrow.left.arrow.right",
@@ -174,36 +201,15 @@ private extension AccountDetailView {
             }
             if let transfersOut = display.transfersOut {
                 if display.inflow != nil || display.outflow != nil || display.transfersIn != nil {
-                    chipSeparator
+                    FlowChip.Separator()
                 }
-                flowChip(
+                FlowChip(
                     amount: transfersOut,
                     label: "out",
                     arrow: "arrow.left.arrow.right",
                     arrowTint: Color.appOnSurfaceVariant.opacity(0.6)
                 )
             }
-        }
-    }
-
-    var chipSeparator: some View {
-        Text("·")
-            .appLabelStyle()
-            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.4))
-    }
-
-    func flowChip(amount: String, label: String, arrow: String, arrowTint: Color) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: arrow)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(arrowTint)
-            Text(amount)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .monospacedDigit()
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
         }
     }
 }
@@ -219,6 +225,12 @@ private extension AccountDetailView {
         HStack(spacing: AppSpacing.md) {
             ChartRangePicker(selection: $viewModel.selectedRange)
 
+            // Only surfaces on Plaid-linked accounts. Sits here rather than in
+            // the header band so the balance keeps its own uncluttered column,
+            // and beside the picker because Holdings uses the same "picker
+            // leads, action pills follow" vocabulary.
+            reconcileControl
+
             Spacer()
 
             SegmentedPillPicker(
@@ -233,6 +245,32 @@ private extension AccountDetailView {
             )
         }
     }
+
+    /// Reconcile entry for a bank-linked account: a Cedar pill rather than a
+    /// right-click menu, so it stays in the app's own visual language. Swaps
+    /// to an inline spinner while running, matching the Holdings sync button.
+    @ViewBuilder
+    var reconcileControl: some View {
+        if let scope = viewModel.reconcileScope {
+            if viewModel.isReconciling {
+                HStack(spacing: AppSpacing.xs) {
+                    ProgressView().controlSize(.small)
+                    Text("Reconciling…")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            } else {
+                PillButton(
+                    icon: "arrow.triangle.2.circlepath",
+                    label: "Reconcile",
+                    style: .secondary
+                ) {
+                    pendingReconcile = scope
+                }
+                .help("Recalculate balances to match what \(scope.institutionName) reports now — fixes drift from a missed or adjusted transaction. Rarely needed.")
+            }
+        }
+    }
 }
 
 // MARK: - Ledger table
@@ -241,10 +279,21 @@ private extension AccountDetailView {
     var ledgerTable: some View {
         VStack(alignment: .leading, spacing: 0) {
             if viewModel.displayedTransactions.isEmpty {
-                Text(emptyStateMessage)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .padding(AppSpacing.md)
+                // A bank-linked account still waiting on its first backfill
+                // gets the explanation instead of the generic "no transactions
+                // yet", which would read as "you have never used this card".
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    Text(viewModel.backfillNotice ?? emptyStateMessage)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if viewModel.backfillNotice != nil {
+                        Text("Waiting on the bank")
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
+                    }
+                }
+                .padding(AppSpacing.md)
             } else {
                 VStack(spacing: AppSpacing.sm) {
                     ForEach(viewModel.displayedTransactions) { txn in

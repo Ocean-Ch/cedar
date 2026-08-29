@@ -2,7 +2,7 @@ import SwiftUI
 
 // MARK: - TransactionsViewModel
 // Owns GetTransactionsUseCase with filter/pagination support.
-// Net outflow and total deposits are derived locally from the full transaction set.
+// The in/out summary strip is derived locally from the filtered transaction set.
 
 @Observable
 final class TransactionsViewModel {
@@ -167,13 +167,16 @@ final class TransactionsViewModel {
     var hasMore: Bool { loadedCount < transactions.count }
     var totalCount: Int { transactions.count }
 
-    // MARK: - Summary stats (derived from full unfiltered set)
+    // MARK: - Flow summary (derived from the filtered set)
 
-    // Matched internal transfers sum across all accounts here, so counting both
-    // legs inflates both totals (e.g. a credit-card payment shows as an outflow
-    // on chequing and a deposit on the card). Excluded unless the user opts in
-    // via Settings (`transfersIncludedInFlows`). External transfers stay
-    // unpaired and always count.
+    // Sums follow whatever the list currently shows — date/category/tag
+    // filters, search, the review queue — so the strip answers "what does this
+    // slice add up to". Matched internal transfers sum across all accounts
+    // here, so counting both legs inflates both totals (e.g. a credit-card
+    // payment shows as an outflow on chequing and a deposit on the card).
+    // Excluded unless the user opts in via Settings
+    // (`transfersIncludedInFlows`). External transfers stay unpaired and
+    // always count.
     /// Each transaction's currency, resolved from its account. Amounts are
     /// accumulated per currency so the flow totals convert (or break out) rather
     /// than summing mixed currencies as one unit.
@@ -181,22 +184,33 @@ final class TransactionsViewModel {
         accountMap.mapValues(\.currency)
     }
 
-    var netOutflow: String {
-        let breakdown = MoneyBreakdown.from(allTransactions, currencyByAccount: currencyByAccount) { tx in
-            guard tx.amount < 0,
-                  AppPreferences.transfersIncludedInFlows || tx.transferPairId == nil else { return nil }
-            return abs(tx.amount)
+    var inflowTotal: String {
+        flowTotal { $0 > 0 ? $0 : nil }
+    }
+
+    var outflowTotal: String {
+        flowTotal { $0 < 0 ? abs($0) : nil }
+    }
+
+    private func flowTotal(_ magnitude: (Decimal) -> Decimal?) -> String {
+        let breakdown = MoneyBreakdown.from(transactions, currencyByAccount: currencyByAccount) { tx in
+            guard AppPreferences.transfersIncludedInFlows || tx.transferPairId == nil else { return nil }
+            return magnitude(tx.amount)
         }
         return MoneyFormat.aggregate(breakdown)
     }
 
-    var totalDeposits: String {
-        let breakdown = MoneyBreakdown.from(allTransactions, currencyByAccount: currencyByAccount) { tx in
-            guard tx.amount > 0,
-                  AppPreferences.transfersIncludedInFlows || tx.transferPairId == nil else { return nil }
-            return tx.amount
-        }
-        return MoneyFormat.aggregate(breakdown)
+    /// Names the slice the header cards sum, mirroring the active filter
+    /// labels ("This Month · Dining · “amazon”") so the cards visibly follow
+    /// the pills. "All Time" when nothing is filtered.
+    var flowScopeLabel: String {
+        var parts: [String] = []
+        if let option = filterDateOption { parts.append(option.label) }
+        if let id = filterCategoryId, let category = categoryMap[id] { parts.append(category.name) }
+        if let id = filterTagId, let tag = tags.first(where: { $0.id == id }) { parts.append(tag.name) }
+        if !trimmedSearchText.isEmpty { parts.append("“\(trimmedSearchText)”") }
+        if isReviewFilterActive { parts.append("Uncategorized") }
+        return parts.isEmpty ? "All Time" : parts.joined(separator: " · ")
     }
 
     // MARK: - Use Cases

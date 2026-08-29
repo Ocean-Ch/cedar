@@ -24,6 +24,9 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
     let label: String
     let placeholder: String
     let name: (Item) -> String
+    /// Optional muted second column, shown in the list only — the closed
+    /// field keeps `name` alone. A search query matches either column.
+    var secondary: (Item) -> String? = { _ in nil }
     var icon: (Item) -> (systemName: String, color: Color)? = { _ in nil }
     var includeNone: Bool = false
     var noneLabel: String = "None"
@@ -39,7 +42,10 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
 
     private var matches: [Item] {
         guard searchable, !query.isEmpty else { return items }
-        return items.filter { name($0).localizedCaseInsensitiveContains(query) }
+        return items.filter { item in
+            name(item).localizedCaseInsensitiveContains(query)
+                || secondary(item)?.localizedCaseInsensitiveContains(query) == true
+        }
     }
 
     var body: some View {
@@ -57,7 +63,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
                 return FloatingPickerPresentation(
                     anchor: anchor,
                     layout: .matchTrigger,
-                    panel: AnyView(floatingPanel),
+                    panel: { AnyView(floatingPanel(maxHeight: $0)) },
                     dismiss: close
                 )
             }
@@ -68,7 +74,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
     // — bordered, surface-tinted, and shadowed so it reads as a discrete
     // surface hovering over the form.
 
-    private var floatingPanel: some View {
+    private func floatingPanel(maxHeight budget: CGFloat) -> some View {
         VStack(spacing: 0) {
             if searchable {
                 PickerSearchRow(query: $query, focused: $searchFocused) {
@@ -76,7 +82,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
                 }
                 Divider().overlay(Color.appOutlineVariant.opacity(0.5))
             }
-            resultsList
+            resultsList(maxHeight: budget)
         }
         .background(Color.appSurfaceContainerLowest)
         .overlay {
@@ -128,7 +134,7 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
 
     // MARK: Results
 
-    private var resultsList: some View {
+    private func resultsList(maxHeight budget: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
                 if includeNone, query.isEmpty {
@@ -155,6 +161,17 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
                             Text(name(item))
                                 .font(.appBody)
                                 .foregroundStyle(Color.appOnSurface)
+                                .frame(
+                                    minWidth: secondary(item) == nil ? nil : 34,
+                                    alignment: .leading
+                                )
+                            if let detail = secondary(item) {
+                                Text(detail)
+                                    .font(.appBody)
+                                    .foregroundStyle(Color.appOnSurfaceVariant)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
                         }
                     }
                 }
@@ -165,7 +182,11 @@ struct SearchableSinglePicker<Item, ID: Hashable>: View {
         // .frame(maxHeight:) is unreliable when wrapped in a VStack whose
         // parent proposes a larger height — the ScrollView happily fills
         // the proposed space. Fixed height = predictable panel.
-        .frame(height: 240)
+        .frame(height: FloatingPickerMetrics.listHeight(
+            budget: budget,
+            searchable: searchable,
+            preferred: 240
+        ))
     }
 
     // MARK: Actions
@@ -210,6 +231,7 @@ extension SearchableSinglePicker {
         label: String,
         placeholder: String,
         name: @escaping (Item) -> String,
+        secondary: @escaping (Item) -> String? = { _ in nil },
         icon: @escaping (Item) -> (systemName: String, color: Color)? = { _ in nil },
         searchable: Bool = true
     ) {
@@ -223,6 +245,7 @@ extension SearchableSinglePicker {
             label: label,
             placeholder: placeholder,
             name: name,
+            secondary: secondary,
             icon: icon,
             includeNone: false,
             searchable: searchable

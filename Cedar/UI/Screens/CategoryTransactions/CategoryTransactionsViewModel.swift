@@ -3,10 +3,24 @@ import SwiftUI
 // MARK: - CategoryTransactionsViewModel
 // Backs the drill-in sheet opened by tapping a card on the Categories grid:
 // every transaction assigned to one category, newest first (repository
-// default order), with a per-currency net total for the header.
+// default order), with a per-currency net total for the header. Rows can be
+// evicted from the category in place (with a brief undo window); everything
+// else about a transaction is still edited on the Transactions screen.
 
 @Observable
 final class CategoryTransactionsViewModel {
+
+    /// The most recent eviction, kept just long enough to offer an undo.
+    /// Restoring re-inserts at the original position so the list doesn't
+    /// reshuffle under the user.
+    struct PendingRemoval: Equatable {
+        let transaction: Transaction
+        let index: Int
+
+        static func == (lhs: PendingRemoval, rhs: PendingRemoval) -> Bool {
+            lhs.transaction.id == rhs.transaction.id
+        }
+    }
 
     // MARK: - State
 
@@ -14,11 +28,13 @@ final class CategoryTransactionsViewModel {
     var transactions: [Transaction] = []
     var accountMap: [UUID: Account] = [:]
     var errorMessage: String? = nil
+    var pendingRemoval: PendingRemoval? = nil
 
     // MARK: - Use Cases
 
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let getAccountsUseCase: GetAccountsUseCase
+    private let updateTransactionUseCase: UpdateTransactionUseCase
 
     // MARK: - Init
 
@@ -26,6 +42,7 @@ final class CategoryTransactionsViewModel {
         self.category = category
         self.getTransactionsUseCase = container.getTransactions
         self.getAccountsUseCase = container.getAccounts
+        self.updateTransactionUseCase = container.updateTransaction
     }
 
     // MARK: - Header summary
@@ -59,6 +76,45 @@ final class CategoryTransactionsViewModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: - Remove / undo
+
+    /// Clears the transaction's category (it re-enters the review queue, same
+    /// as delete-category orphans) and drops it from the list, remembering it
+    /// for one undo.
+    @MainActor
+    func removeFromCategory(_ transaction: Transaction) {
+        do {
+            _ = try updateTransactionUseCase.execute(
+                .init(id: transaction.id, clearCategory: true)
+            )
+            guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
+            pendingRemoval = PendingRemoval(transaction: transactions.remove(at: index), index: index)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Re-assigns the category and puts the row back where it was. The restored
+    /// assignment is recorded as manual — the user just vouched for it.
+    @MainActor
+    func undoRemoval() {
+        guard let pending = pendingRemoval else { return }
+        do {
+            _ = try updateTransactionUseCase.execute(
+                .init(id: pending.transaction.id, categoryId: category.id)
+            )
+            transactions.insert(pending.transaction, at: min(pending.index, transactions.count))
+            pendingRemoval = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    func dismissRemovalNotice() {
+        pendingRemoval = nil
     }
 }
 

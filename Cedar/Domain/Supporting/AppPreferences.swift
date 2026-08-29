@@ -166,4 +166,18 @@ final class AppPreferences {
             }
             .sorted { $0.code < $1.code }
     }
+
+    /// Localized name for a currency code, or nil for a code outside the
+    /// common set. Backed by a one-shot cache because `supportedCurrencies`
+    /// rebuilds and re-sorts the full ~150-entry list on every access —
+    /// acceptable to populate a picker once, wasteful as a per-row lookup
+    /// while scrolling one.
+    static func currencyName(for code: String) -> String? {
+        currencyNamesByCode[code]
+    }
+
+    private static let currencyNamesByCode: [String: String] = Dictionary(
+        supportedCurrencies.map { ($0.code, $0.name) },
+        uniquingKeysWith: { first, _ in first }
+    )
 }

@@ -2,12 +2,15 @@ import SwiftUI
 
 // MARK: - CategoriesView
 // Pure taxonomy surface — manage the *set* of categories (identity, kind,
-// color, icon). Budget allocations live on the Budgets tab.
+// color, icon) and the flat tag vocabulary. Budget allocations live on the
+// Budgets tab.
 // Layout (top to bottom):
-//   1. "Categories" header + Restore Defaults
+//   1. "Categories" header + month navigator
 //   2. Top Expenses / Top Income distribution panels
-//   3. Controls row: kind filter (left) + sort menu (right)
-//   4. Grid of CategoryTaxonomyCard + AddCategoryCard
+//   3. Controls row: kind filter, Add Category, Rules, Restore Defaults
+//      (left) + sort menu (right)
+//   4. Grid of CategoryTaxonomyCard
+//   5. Tags section — chips with rename/delete, plus a New Tag affordance
 // Tapping a card opens CategoryTransactionsView — the category's transactions.
 
 struct CategoriesView: View {
@@ -16,6 +19,11 @@ struct CategoriesView: View {
     @State private var viewingCategory: Category?
     @State private var pendingDelete: Category?
     @State private var showRules = false
+    @State private var showNewTagAlert = false
+    @State private var newTagName = ""
+    @State private var renamingTag: Tag?
+    @State private var renameTagName = ""
+    @State private var pendingTagDelete: Tag?
     var onAddCategory: (() -> Void)?
 
     init(viewModel: CategoriesViewModel, onAddCategory: (() -> Void)? = nil) {
@@ -30,6 +38,7 @@ struct CategoriesView: View {
                 distributionSection
                 gridControlsSection
                 gridSection
+                tagsSection
             }
             .padding(AppSpacing.xl)
         }
@@ -38,7 +47,7 @@ struct CategoriesView: View {
         .sheet(item: $editingCategory, onDismiss: { viewModel.load() }) { category in
             NewCategoryView(viewModel: viewModel.makeEditViewModel(for: category))
         }
-        .sheet(item: $viewingCategory) { category in
+        .sheet(item: $viewingCategory, onDismiss: { viewModel.load() }) { category in
             CategoryTransactionsView(viewModel: viewModel.makeCategoryTransactionsViewModel(for: category))
         }
         .sheet(isPresented: $showRules, onDismiss: { viewModel.load() }) {
@@ -60,6 +69,46 @@ struct CategoriesView: View {
         } message: { category in
             Text("\(category.name) will be permanently removed. Transactions in this category will become uncategorized.")
         }
+        .alert("New Tag", isPresented: $showNewTagAlert) {
+            TextField("Name", text: $newTagName)
+            Button("Create") {
+                viewModel.createTag(name: newTagName)
+                newTagName = ""
+            }
+            Button("Cancel", role: .cancel) { newTagName = "" }
+        }
+        .alert(
+            "Rename Tag",
+            isPresented: Binding(
+                get: { renamingTag != nil },
+                set: { if !$0 { renamingTag = nil } }
+            )
+        ) {
+            TextField("Name", text: $renameTagName)
+            Button("Rename") {
+                if let tag = renamingTag {
+                    viewModel.renameTag(tag.id, to: renameTagName)
+                }
+                renamingTag = nil
+            }
+            Button("Cancel", role: .cancel) { renamingTag = nil }
+        }
+        .alert(
+            "Delete this tag?",
+            isPresented: Binding(
+                get: { pendingTagDelete != nil },
+                set: { if !$0 { pendingTagDelete = nil } }
+            ),
+            presenting: pendingTagDelete
+        ) { tag in
+            Button("Delete", role: .destructive) {
+                viewModel.deleteTag(tag.id)
+                pendingTagDelete = nil
+            }
+            Button("Cancel", role: .cancel) { pendingTagDelete = nil }
+        } message: { tag in
+            Text("\(tag.name) will be removed from every transaction that carries it.")
+        }
     }
 }
 
@@ -67,15 +116,10 @@ struct CategoriesView: View {
 
 private extension CategoriesView {
     var headerSection: some View {
-        HStack(alignment: .bottom, spacing: AppSpacing.md) {
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                Text("Categories")
-                    .font(.appHeadline)
-                    .foregroundStyle(Color.appOnSurface)
-                Text("Taxonomy for the transactions ledger.")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-            }
+        HStack(alignment: .center, spacing: AppSpacing.md) {
+            Text("Categories")
+                .font(.appHeadline)
+                .foregroundStyle(Color.appOnSurface)
             Spacer()
             MonthNavigator(
                 monthLabel: viewModel.monthLabel,
@@ -86,36 +130,6 @@ private extension CategoriesView {
                 onNext: { viewModel.goNextMonth() },
                 onSelect: { viewModel.selectMonth($0) }
             )
-            Button {
-                showRules = true
-            } label: {
-                HStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "arrow.triangle.branch")
-                        .imageScale(.small)
-                        .fontWeight(.regular)
-                    Text("Rules")
-                }
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            }
-            .buttonStyle(.plain)
-            .help("Auto-categorization rules — run on every new transaction.")
-            if viewModel.missingSystemCount > 0 {
-                Button {
-                    viewModel.restoreDefaults()
-                } label: {
-                    HStack(spacing: AppSpacing.xs) {
-                        Image(systemName: "arrow.counterclockwise")
-                            .imageScale(.small)
-                            .fontWeight(.regular)
-                        Text("Restore Defaults")
-                    }
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                }
-                .buttonStyle(.plain)
-                .help("Re-add the \(viewModel.missingSystemCount) built-in \(viewModel.missingSystemCount == 1 ? "category" : "categories") you've removed.")
-            }
         }
     }
 
@@ -166,16 +180,48 @@ private extension CategoriesView {
     /// Filter pills sit directly above the grid (the surface they actually
     /// affect); a sort menu mirrors them on the right. Same capsule vocabulary
     /// as the header pill so the controls feel of a piece with the rest of
-    /// the surface.
+    /// the surface. Rules and Restore Defaults live here too — they act on
+    /// the taxonomy, so they sit with the other taxonomy actions rather than
+    /// competing with the month pill in the header.
     var gridControlsSection: some View {
         HStack(alignment: .center, spacing: AppSpacing.md) {
             kindFilterPills
             PillButton(label: "Add Category", style: .secondary) {
                 onAddCategory?()
             }
+            utilityPill(icon: "arrow.triangle.branch", label: "Rules") {
+                showRules = true
+            }
+            .help("Auto-categorization rules — run on every new transaction.")
+            if viewModel.missingSystemCount > 0 {
+                utilityPill(icon: "arrow.counterclockwise", label: "Restore Defaults") {
+                    viewModel.restoreDefaults()
+                }
+                .help("Re-add the \(viewModel.missingSystemCount) built-in \(viewModel.missingSystemCount == 1 ? "category" : "categories") you've removed.")
+            }
             Spacer()
             sortMenu
         }
+    }
+
+    /// Quiet filled capsule for utility actions — same treatment as the sort
+    /// menu on the right of this row, one step below the terracotta Add pill.
+    func utilityPill(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: icon)
+                    .imageScale(.small)
+                    .fontWeight(.regular)
+                Text(label)
+                    .appLabelStyle()
+            }
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .padding(.horizontal, AppSpacing.md)
+            .padding(.vertical, AppSpacing.xs + 2)
+            .background(Capsule().fill(Color.appSurfaceContainerLow))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     var sortMenu: some View {
@@ -237,6 +283,60 @@ private extension CategoriesView {
                 .onTapGesture { viewingCategory = category }
             }
         }
+    }
+}
+
+// MARK: - Tags
+
+private extension CategoriesView {
+    /// Flat tag vocabulary — cross-cutting labels (trips, reimbursables,
+    /// projects) that live alongside the category taxonomy. Chips wrap;
+    /// right-click renames, "×" deletes (with confirmation, since deleting
+    /// strips the tag from its transactions).
+    var tagsSection: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            SectionHeader(title: "Tags")
+            WrapLayout(spacing: AppSpacing.sm) {
+                ForEach(viewModel.tags) { tag in
+                    TagChip(label: tag.name, onRemove: { pendingTagDelete = tag })
+                        .contextMenu {
+                            Button("Rename…") {
+                                renameTagName = tag.name
+                                renamingTag = tag
+                            }
+                            Button("Delete", role: .destructive) {
+                                pendingTagDelete = tag
+                            }
+                        }
+                }
+                newTagChip
+            }
+        }
+    }
+
+    /// Dashed-outline chip that matches the TagChip silhouette — the "add"
+    /// affordance reads as a ghost of the thing it creates.
+    var newTagChip: some View {
+        Button {
+            showNewTagAlert = true
+        } label: {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: "plus")
+                    .imageScale(.small)
+                    .fontWeight(.medium)
+                Text("New Tag")
+                    .appLabelStyle()
+            }
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .padding(.horizontal, AppSpacing.sm)
+            .padding(.vertical, AppSpacing.xs)
+            .overlay(
+                RoundedRectangle(cornerRadius: AppRadius.full)
+                    .stroke(Color.appOutlineVariant, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: AppRadius.full))
+        }
+        .buttonStyle(.plain)
     }
 }
 

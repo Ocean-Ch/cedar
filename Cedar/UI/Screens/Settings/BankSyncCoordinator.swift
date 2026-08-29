@@ -8,13 +8,18 @@ import AppKit
 // also owns the in-flight sync state surfaced as per-connection rows so
 // the Settings card can render without per-row VM gymnastics.
 //
-// Plaid flow has two distinct entry points:
-//   • First-time setup    — "Set Up Bank Sync"   → credentials → Link → mapping
-//   • Connect another     — "Connect Another"     → Link → mapping
-//   • Reauth / fix item   — Settings "Fix" button → update-mode Link → mapping (no-op)
+// Plaid flow has three distinct entry points:
+//   • First-time setup — "Set Up Bank Sync" → credentials → Link → mapping
+//   • Connect another  — "Connect Another"  → Link → mapping
+//   • Add an account   — "Add a new account" on a connection → update-mode
+//                        Link (existing Item, no new slot) → re-check accounts
 //
-// All three converge on the same Link step; only the credentials step is
-// gated on whether the user has saved Plaid keys. Link itself runs through
+// The first two converge on the same new-Item Link step; only the credentials
+// step is gated on whether the user has saved Plaid keys. The third reuses the
+// same Hosted Link session but in update mode: it grants Cedar a newly-opened
+// account on the existing Item rather than adding one, so it skips the
+// public-token exchange and just re-lists the connection's accounts to map.
+// Link itself runs through
 // Hosted Link: Cedar opens the Plaid-hosted flow in the user's browser and
 // polls /link/token/get for the result (the webview integration is
 // deprecated and OAuth banks can no longer complete inside one).
@@ -76,6 +81,12 @@ final class BankSyncCoordinator {
         let institutionName: String
         let plaidAccountName: String
         let detail: String
+        /// When this account was linked. A freshly linked account legitimately
+        /// has an empty ledger for a while — Plaid re-runs its transaction
+        /// pull when an Item's account selection changes, and the history only
+        /// arrives on a later sync. Lets the UI say "still arriving" instead
+        /// of showing a bare "no transactions".
+        let linkedAt: Date
     }
 
     // MARK: - Public state
@@ -89,13 +100,19 @@ final class BankSyncCoordinator {
     /// Drives the Accounts screen's per-card "synced · {institution}" badge.
     var syncedAccountInfoByCedarId: [UUID: SyncedAccountInfo] = [:]
     /// Per-connection Plaid accounts that exist at the institution but have no
-    /// `plaid_account_link` yet — populated on demand by "Check for new
-    /// accounts", consumed by Manage Accounts' Available list. Cleared on
-    /// link / unlink so it never shows a stale row.
+    /// `plaid_account_link` yet — refreshed when Manage Accounts is expanded,
+    /// after a sync, and after a relink; consumed by the Available list.
+    /// Cleared on link / unlink so it never shows a stale row.
     var availableAccountsByConnection: [UUID: [PlaidAccount]] = [:]
-    /// Connections with an in-flight "Check for new accounts" fetch — drives
-    /// the button's spinner / disabled state.
+    /// Connections with an in-flight Available-accounts refresh — drives the
+    /// spinner beside the "Available" subheading in Manage Accounts.
     var checkingForNewAccounts: Set<UUID> = []
+    /// The connection currently being re-authorized in Plaid update mode (the
+    /// "Add a new account" relink). Drives that button's spinner and — during
+    /// the shared Hosted Link phases — routes completion to the relink handler
+    /// instead of the new-Item add path, so no second Item (Plaid slot) is
+    /// created. Nil whenever no relink is in flight.
+    var relinkingConnectionId: UUID?
     /// Keychain access tokens (current env) with no matching `plaid_connection`
     /// row — a connection whose DB row was lost but whose Plaid Item (slot)
     /// survives. Recoverable without a new Link. Rebuilt with `connections`.
@@ -134,6 +151,15 @@ final class BankSyncCoordinator {
     // Retains the in-flight Hosted Link auth session (ASWebAuthenticationSession
     // wrapper) so it isn't deallocated mid-flow. Cleared when the flow finishes.
     private var hostedLinkAuthSession: HostedLinkAuthSession?
+
+    // Guards against overlapping full-sync passes — launch racing app-foreground,
+    // or a manual "Sync Now" landing on top of an auto one.
+    private var isSyncingAllConnections = false
+
+    /// Minimum gap between *automatic* full syncs (launch + app-foreground).
+    /// Manual "Sync Now" ignores it. Transactions don't move minute-to-minute,
+    /// so re-hitting Plaid on every window focus would just waste calls.
+    private static let autoSyncMinInterval: TimeInterval = 15 * 60
 
     // MARK: - Dependencies
 
@@ -213,7 +239,8 @@ final class BankSyncCoordinator {
                     connectionId: connection.id,
                     institutionName: connection.institutionName,
                     plaidAccountName: link.plaidAccountName,
-                    detail: Self.linkDetail(for: link)
+                    detail: Self.linkDetail(for: link),
+                    linkedAt: link.createdAt
                 )
             }
         }
@@ -304,18 +331,26 @@ final class BankSyncCoordinator {
 
     // MARK: - Link
 
-    private func requestLinkToken() {
+    /// Requests a Hosted Link token and presents the auth session. Pass
+    /// `relinkAccessToken` to open Link in update mode against an existing Item
+    /// (the "Add a new account" flow) — `relinkingConnectionId` is expected to
+    /// already be set by the caller so completion routes to the relink handler.
+    private func requestLinkToken(relinkAccessToken: String? = nil) {
         phase = .requestingLinkToken
         let userID = Self.clientUserID()
         Task { [weak self] in
             guard let self else { return }
             do {
-                let response = try await api.createLinkToken(clientUserID: userID)
+                let response = try await api.createLinkToken(
+                    clientUserID: userID,
+                    accessToken: relinkAccessToken
+                )
                 await MainActor.run {
                     guard let urlString = response.hosted_link_url,
                           let url = URL(string: urlString) else {
                         self.errorMessage = "Plaid did not return a hosted Link URL."
                         self.phase = .idle
+                        self.relinkingConnectionId = nil
                         return
                     }
                     self.startHostedLinkAuth(url: url, linkToken: response.link_token)
@@ -330,6 +365,7 @@ final class BankSyncCoordinator {
                     self.errorMessage = isCredFail
                         ? (apiErr.errorDescription ?? "Invalid Client ID or Secret.")
                         : (apiErr.errorDescription ?? "Could not start Plaid Link.")
+                    self.relinkingConnectionId = nil
                     if isCredFail {
                         // Don't pre-fill the inputs — reading from
                         // Keychain would re-prompt ACL. The placeholder
@@ -346,6 +382,7 @@ final class BankSyncCoordinator {
                 await MainActor.run {
                     self.errorMessage = error.localizedDescription
                     self.phase = .idle
+                    self.relinkingConnectionId = nil
                 }
             }
         }
@@ -391,6 +428,19 @@ final class BankSyncCoordinator {
             await MainActor.run {
                 self.isCheckingHostedCompletion = false
                 guard case .authenticating = self.phase else { return }
+                // Update-mode relink: there is no public token to exchange and
+                // no new Item. Hand off to the relink handler, which re-lists
+                // the connection's accounts so a newly granted one can be
+                // mapped (the fired completion redirect is the "done" signal
+                // even if Plaid hasn't recorded the session result yet).
+                if let relinkId = self.relinkingConnectionId {
+                    self.completeRelink(
+                        connectionId: relinkId,
+                        outcome: outcome,
+                        callbackFired: callbackURL != nil
+                    )
+                    return
+                }
                 switch outcome {
                 case .success(let publicToken, let institutionId, let institutionName):
                     self.handleLinkSuccess(
@@ -420,6 +470,7 @@ final class BankSyncCoordinator {
         hostedLinkAuthSession = nil
         phase = .idle
         isCheckingHostedCompletion = false
+        relinkingConnectionId = nil
     }
 
     /// Polls the Hosted Link session for a result. Called when the waiting
@@ -440,6 +491,14 @@ final class BankSyncCoordinator {
                 self.isCheckingHostedCompletion = false
                 // Guard again — the user may have cancelled mid-poll.
                 guard case .awaitingHostedCompletion = self.phase else { return }
+                // Relink fallback (auth session couldn't be presented, so we're
+                // polling the browser flow). No completion redirect reaches us
+                // here, so act only on a recorded result — keep waiting on
+                // pending rather than assuming completion.
+                if let relinkId = self.relinkingConnectionId {
+                    self.completeRelink(connectionId: relinkId, outcome: outcome, callbackFired: false)
+                    return
+                }
                 switch outcome {
                 case .success(let publicToken, let institutionId, let institutionName):
                     self.handleLinkSuccess(
@@ -626,12 +685,32 @@ final class BankSyncCoordinator {
             await MainActor.run {
                 try? self.suggestCategories.execute()
                 self.refreshConnections()
+                // Surface any newly-granted-but-unlinked account from this sync
+                // without a manual "check" step.
+                self.refreshAvailableAccounts(connection: connection, silent: true)
             }
         }
     }
 
-    func syncAllOnLaunch() {
-        // Fire and forget — UI continues to render whatever state we have.
+    /// Automatic full sync for app launch and app-foreground. Skips when a sync
+    /// ran within `autoSyncMinInterval` (nothing new to fetch that soon) or when
+    /// one is already in flight. Manual "Sync Now" paths bypass this throttle.
+    func autoSyncIfDue() {
+        if let mostRecent = connections.compactMap(\.lastSyncedAt).max(),
+           Date().timeIntervalSince(mostRecent) < Self.autoSyncMinInterval {
+            return
+        }
+        syncAllConnections()
+    }
+
+    /// Full sync across every connection, then backfill categorization. Fire and
+    /// forget — the UI keeps rendering whatever state we have. Unthrottled: used
+    /// by the manual Accounts "Sync Now" and, behind the throttle, by
+    /// `autoSyncIfDue`. The in-flight guard prevents launch/foreground/manual
+    /// passes from overlapping.
+    func syncAllConnections() {
+        guard !isSyncingAllConnections else { return }
+        isSyncingAllConnections = true
         Task { [weak self] in
             guard let self else { return }
             _ = await self.syncEngine.syncAll()
@@ -641,6 +720,7 @@ final class BankSyncCoordinator {
             await MainActor.run {
                 try? self.suggestCategories.execute()
                 self.refreshConnections()
+                self.isSyncingAllConnections = false
             }
         }
     }
@@ -767,23 +847,95 @@ final class BankSyncCoordinator {
 
     // MARK: - Relink / available accounts
 
-    /// On-demand fetch of the institution's accounts, diffed against existing
-    /// links so Manage Accounts can list the ones not yet mapped (newly opened
-    /// at the bank, or previously unlinked). No network call happens on screen
-    /// open — only when the user taps "Check for new accounts".
-    func checkForNewAccounts(connection: PlaidConnection) {
-        guard !checkingForNewAccounts.contains(connection.id) else { return }
-        checkingForNewAccounts.insert(connection.id)
+    /// Re-authorize an existing connection in Plaid *update mode* so a
+    /// newly-opened account (e.g. a new credit card) can be granted to Cedar
+    /// WITHOUT consuming a second Plaid Item slot. Distinct from the Available
+    /// list (`refreshAvailableAccounts`), which only shows accounts the Item has
+    /// *already* been granted — an OAuth bank (Chase) won't expose a new account
+    /// there until the user re-authorizes here.
+    ///
+    /// Reuses the same Hosted Link auth session as first-time setup; setting
+    /// `relinkingConnectionId` routes completion to `completeRelink` (which
+    /// re-lists the connection's accounts) instead of the new-Item add path.
+    func startRelink(connection: PlaidConnection) {
+        guard relinkingConnectionId == nil else { return }
         errorMessage = nil
-        Task { [weak self] in
-            await self?.performCheckForNewAccounts(connection: connection)
+        let lookup = keychain.accessTokenLookup(keychainTag: connection.keychainTag)
+        guard case .found(let token) = lookup else {
+            errorMessage = lookup.failureMessage
+            return
+        }
+        relinkingConnectionId = connection.id
+        requestLinkToken(relinkAccessToken: token)
+    }
+
+    /// Finalizes a relink after a Hosted Link result. No public token is
+    /// exchanged and no Item is created — on completion we simply re-check the
+    /// connection's accounts so a newly granted one surfaces to map. Called
+    /// from the auth-session completion (a fired redirect signals "done" even
+    /// before Plaid records the session) and the waiting-sheet poll fallback
+    /// (where only a recorded result is actionable, so pending keeps waiting).
+    private func completeRelink(connectionId: UUID, outcome: HostedLinkOutcome?, callbackFired: Bool) {
+        switch outcome {
+        case .failed(let message):
+            if let message { errorMessage = message }
+            phase = .idle
+            relinkingConnectionId = nil
+        case .success:
+            phase = .idle
+            relinkingConnectionId = nil
+            recheckAfterRelink(connectionId: connectionId)
+        case .pending, .none:
+            if callbackFired {
+                // Redirect fired but Plaid hasn't recorded the session yet —
+                // treat it as done and re-check. The grant update is what
+                // matters, not the (deliberately unused) public token.
+                phase = .idle
+                relinkingConnectionId = nil
+                recheckAfterRelink(connectionId: connectionId)
+            } else if case .awaitingHostedCompletion = phase {
+                // Polling fallback, nothing recorded yet — keep waiting.
+                return
+            } else {
+                // Auth session dismissed without completing — user backed out.
+                phase = .idle
+                relinkingConnectionId = nil
+            }
         }
     }
 
-    private func performCheckForNewAccounts(connection: PlaidConnection) async {
+    /// After a relink, re-list the institution's accounts so the newly granted
+    /// one appears in the Available list. Not silent — the relink was an
+    /// explicit user action, so surface any fetch error. Idempotent: if Plaid
+    /// hasn't propagated the grant yet it finds nothing and the user can expand
+    /// Manage Accounts again to re-check. The disclosure that hosts the relink
+    /// button is already open, so the result renders in place.
+    private func recheckAfterRelink(connectionId: UUID) {
+        guard let connection = connections.first(where: { $0.id == connectionId }) else { return }
+        refreshAvailableAccounts(connection: connection, silent: false)
+    }
+
+    /// Fetches the institution's accounts and populates the connection's
+    /// Available list (accounts with no link yet — newly opened at the bank, or
+    /// previously unlinked). Replaces the old manual "Check for new accounts"
+    /// button: it runs automatically when the user expands Manage Accounts,
+    /// after a per-connection sync, and after a relink. `silent` suppresses the
+    /// inline error surface for the automatic/background callers so a transient
+    /// blip doesn't flash an error the user never asked for.
+    func refreshAvailableAccounts(connection: PlaidConnection, silent: Bool = false) {
+        guard !checkingForNewAccounts.contains(connection.id) else { return }
+        checkingForNewAccounts.insert(connection.id)
+        if !silent { errorMessage = nil }
+        Task { [weak self] in
+            await self?.performRefreshAvailableAccounts(connection: connection, silent: silent)
+        }
+    }
+
+    private func performRefreshAvailableAccounts(connection: PlaidConnection, silent: Bool) async {
         defer { checkingForNewAccounts.remove(connection.id) }
-        guard let token = keychain.getAccessToken(keychainTag: connection.keychainTag) else {
-            errorMessage = "Missing access token in Keychain"
+        let lookup = keychain.accessTokenLookup(keychainTag: connection.keychainTag)
+        guard case .found(let token) = lookup else {
+            if !silent { errorMessage = lookup.failureMessage }
             return
         }
         do {
@@ -792,9 +944,9 @@ final class BankSyncCoordinator {
             availableAccountsByConnection[connection.id] = response.accounts
                 .filter { !linked.contains($0.account_id) }
         } catch let apiErr as PlaidAPIError {
-            errorMessage = apiErr.errorDescription
+            if !silent { errorMessage = apiErr.errorDescription }
         } catch {
-            errorMessage = error.localizedDescription
+            if !silent { errorMessage = error.localizedDescription }
         }
     }
 
