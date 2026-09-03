@@ -86,8 +86,8 @@ struct iPhoneTransactionsView: View {
                     .foregroundStyle(Color.appOnSurface)
 
                 HStack(spacing: AppSpacing.sm) {
-                    StatCard(label: "Net Outflow",    value: viewModel.netOutflow,    variant: .dark)
-                    StatCard(label: "Total Deposits", value: viewModel.totalDeposits, variant: .dark)
+                    StatCard(label: "In · \(viewModel.flowScopeLabel)",  value: viewModel.inflowTotal,  variant: .dark)
+                    StatCard(label: "Out · \(viewModel.flowScopeLabel)", value: viewModel.outflowTotal, variant: .dark)
                 }
             }
             .padding(.top, AppSpacing.sm)

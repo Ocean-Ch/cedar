@@ -215,7 +215,9 @@ private extension RuleEditorView {
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurface)
             }
+            #if os(macOS)
             .toggleStyle(.checkbox)
+            #endif
 
             Text("Saving always categorizes matching transactions that have no category yet. This additionally re-derives ones categorized automatically. Categories you set yourself are never changed.")
                 .appLabelStyle()
