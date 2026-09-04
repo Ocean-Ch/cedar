@@ -56,6 +56,8 @@ If a layout feels slightly crowded, double the padding. Hero numbers offset left
 
 The global "New Transaction" pill lives in the top-right toolbar of the app shell. Every screen sees the same button in the same place. Screen-specific "+ Add X" affordances (Add Account, Add Category, Set Budget) are rendered as outlined secondary pills inside the relevant surface — same silhouette as the global CTA, less visual weight. This makes navigation predictable without making every screen look the same.
 
+On iPhone the same rule reads the iOS way: each tab's navigation-bar "+" creates that tab's own thing (a transaction on Dashboard and Activity, an account on Accounts, a budget on Budgets, a category on Categories). See `docs/ios-migration.md`.
+
 ### Pills start flows; rectangles commit them
 
 The two button silhouettes encode a real distinction and should not be merged. **Pills** (`PillButton`, capsule, uppercase tiny-label) are entry points — *start something*: the toolbar "New Transaction" CTA, the "+ Add Account" inside a populated surface, the "+ Add Category" inside Categories. **Rectangles** (`AppButton`, rounded rect, mixed-case body) are commits — *finish this form*: the "Save Transaction" / "Save Account" / "Save Changes" at the bottom of every modal sheet. A user should learn once: green pill means "open a flow," green rectangle means "complete the flow." Cancel and other dismissive actions are bare text, shared via `FormSheet`'s footer — never restyled per form.
@@ -67,6 +69,8 @@ When a surface has no data — no accounts, no budgets, no categorized expenses 
 ### Hover reveals, doesn't decorate
 
 Per-row actions (edit, delete) reveal on hover. They are not pinned to the row in steady state. This keeps the resting view calm and reserves chrome for moments of intent.
+
+On touch there is no hover; the same principle becomes tap to open, swipe to edit or delete, and long-press for the full action set. The resting row stays identical — it is the same `TransactionRow`.
 
 ### One category, many tags
 
