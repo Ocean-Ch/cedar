@@ -3,21 +3,22 @@ import SwiftUI
 
 // MARK: - iPhoneRootView
 // The iPhone app shell. Where macOS uses a NavigationSplitView sidebar
-// (`ContentView`), iPhone uses the platform-idiomatic tab bar. Everything below
-// the UI — DependencyContainer, use cases, GRDB — is shared verbatim; only the
-// shell and the per-screen layout differ.
+// (`ContentView`), iPhone uses the platform-idiomatic tab bar. Everything
+// below the UI — DependencyContainer, use cases, GRDB — is shared verbatim;
+// only the shell and the per-screen layout differ.
 //
-// Cedar has six destinations; a tab bar seats about five comfortably (Apple's
-// guidance), so the four everyday money-facing screens get tabs and Categories
-// + Settings live one level in under "More". This keeps the bar calm rather
-// than cramming six items or spilling into a system "More" list.
+// Five tabs, one per money-facing screen: Dashboard · Accounts · Activity ·
+// Budgets · Categories. Categories is a core screen (it's where the user
+// answers "where does my money go?"), so it earns a tab rather than a spot
+// under "More". Settings is reached from a gear on the Dashboard — the
+// same place Apple's own Fitness and Health apps keep their profile entry.
 //
-// The New Transaction global CTA — a toolbar pill on every macOS screen —
-// becomes a nav-bar "+" on the money-facing tabs, presenting the same
-// `NewTransactionView` as a full-height sheet.
+// Each tab's navigation-bar "+" creates that tab's own thing (a transaction
+// on Dashboard and Activity, an account on Accounts, a budget on Budgets, a
+// category on Categories) — the iOS convention, and the phone's version of
+// the product rule "one primary action per screen, in one place".
 
 struct iPhoneRootView: View {
-
     private let container: DependencyContainer
     private let themeManager: ThemeManager
     @Bindable private var preferences: AppPreferences
@@ -41,10 +42,11 @@ struct iPhoneRootView: View {
     @State private var showNewAccount = false
     @State private var showNewCategory = false
     @State private var showNewBudget = false
+    @State private var showSettings = false
 
     // Named AppTab (not Tab) so it can't shadow SwiftUI's `Tab` inside `body`.
     enum AppTab: Hashable {
-        case dashboard, accounts, transactions, budgets, more
+        case dashboard, accounts, transactions, budgets, categories
     }
 
     init(container: DependencyContainer) {
@@ -61,6 +63,17 @@ struct iPhoneRootView: View {
         _newAccountViewModel     = State(initialValue: NewAccountViewModel(container: container))
         _newCategoryViewModel    = State(initialValue: NewCategoryViewModel(container: container))
         _newBudgetViewModel      = State(initialValue: NewBudgetViewModel(container: container))
+        // Bars must be styled before the first navigation/tab bar is created.
+        iPhoneChrome.apply()
+        #if DEBUG
+        switch iPhoneDebugRoute.tab {
+        case "accounts":   _selection = State(initialValue: .accounts)
+        case "activity":   _selection = State(initialValue: .transactions)
+        case "budgets":    _selection = State(initialValue: .budgets)
+        case "categories": _selection = State(initialValue: .categories)
+        default: break
+        }
+        #endif
     }
 
     var body: some View {
@@ -68,24 +81,25 @@ struct iPhoneRootView: View {
             Tab("Dashboard", systemImage: "square.grid.2x2", value: AppTab.dashboard) {
                 dashboardTab
             }
-
             Tab("Accounts", systemImage: "building.columns", value: AppTab.accounts) {
                 accountsTab
             }
-
             Tab("Activity", systemImage: "list.bullet.rectangle", value: AppTab.transactions) {
                 transactionsTab
             }
-
             Tab("Budgets", systemImage: "chart.pie", value: AppTab.budgets) {
                 budgetsTab
             }
-
-            Tab("More", systemImage: "ellipsis", value: AppTab.more) {
-                moreTab
+            Tab("Categories", systemImage: "tag", value: AppTab.categories) {
+                categoriesTab
             }
         }
         .tint(Color.appPrimary)
+        // `Color.app*` tokens read from a static, so a theme swap needs one
+        // rebuild of the shell — and the system bars, whose appearance
+        // proxies only apply to bars created after `iPhoneChrome.apply()`.
+        .id(themeManager.current.id)
+        .onChange(of: themeManager.current.id) { _, _ in iPhoneChrome.apply() }
         .preferredColorScheme(themeManager.current.colorScheme)
         // Same atmospheric grain as macOS, spanning the whole shell.
         .grainOverlay(preferences.grainIntensity)
@@ -123,24 +137,33 @@ struct iPhoneRootView: View {
 
     private var dashboardTab: some View {
         NavigationStack {
-            DashboardView(
+            iPhoneDashboardView(
                 viewModel: dashboardViewModel,
-                onNavigateToBudgets: { selection = .budgets }
+                onOpenSettings: { showSettings = true },
+                onNewTransaction: { showNewTransaction = true },
+                onNavigateToBudgets: { selection = .budgets },
+                onNavigateToActivity: { selection = .transactions },
+                onNavigateToReview: {
+                    // Arm the filter before switching so the Activity screen
+                    // appears already scoped to the review queue.
+                    transactionsViewModel.activateReviewFilter()
+                    selection = .transactions
+                }
             )
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { newTransactionToolbarItem }
+            .navigationDestination(isPresented: $showSettings) {
+                iPhoneSettingsView(viewModel: settingsViewModel)
+            }
+            #if DEBUG
+            .onAppear { if iPhoneDebugRoute.route == "settings" { showSettings = true } }
+            #endif
         }
     }
 
     private var accountsTab: some View {
-        NavigationStack {
-            AccountsView(
-                viewModel: accountsViewModel,
-                onAddAccount: { showNewAccount = true }
-            )
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { newTransactionToolbarItem }
-        }
+        iPhoneAccountsView(
+            viewModel: accountsViewModel,
+            onAddAccount: { showNewAccount = true }
+        )
     }
 
     private var transactionsTab: some View {
@@ -154,51 +177,18 @@ struct iPhoneRootView: View {
 
     private var budgetsTab: some View {
         NavigationStack {
-            BudgetsView(
+            iPhoneBudgetsView(
                 viewModel: budgetsViewModel,
                 onAddBudget: { showNewBudget = true }
             )
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { newTransactionToolbarItem }
         }
     }
 
-    // Categories + Settings tuck in here so the tab bar stays at five items.
-    private var moreTab: some View {
-        NavigationStack {
-            List {
-                NavigationLink {
-                    CategoriesView(
-                        viewModel: categoriesViewModel,
-                        onAddCategory: { showNewCategory = true }
-                    )
-                    .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    Label("Categories", systemImage: "tag")
-                }
-
-                NavigationLink {
-                    SettingsView(viewModel: settingsViewModel)
-                        .navigationBarTitleDisplayMode(.inline)
-                } label: {
-                    Label("Settings", systemImage: "gear")
-                }
-            }
-            .navigationTitle("More")
-            .scrollContentBackground(.hidden)
-            .background(Color.appSurface)
-        }
-    }
-
-    // MARK: - Shared toolbar
-
-    private var newTransactionToolbarItem: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            // Title + symbol: the toolbar renders the icon, VoiceOver the title.
-            Button("New Transaction", systemImage: "plus") {
-                showNewTransaction = true
-            }
-        }
+    private var categoriesTab: some View {
+        iPhoneCategoriesView(
+            viewModel: categoriesViewModel,
+            onAddCategory: { showNewCategory = true }
+        )
     }
 
     // MARK: - Post-save reloads (mirror ContentView's onDismiss guards)

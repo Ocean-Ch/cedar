@@ -12,6 +12,9 @@ struct CategoryTaxonomyCard: View {
 
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    /// The EXPENSE / INCOME capsule. The iPhone grid hides it — there the
+    /// kind toggle above the grid already names what every card is.
+    var showsKindBadge: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
@@ -26,7 +29,9 @@ struct CategoryTaxonomyCard: View {
                         .foregroundStyle(Color.from(categoryColor: category.color))
                 }
                 Spacer()
-                kindBadge
+                if showsKindBadge {
+                    kindBadge
+                }
             }
             .hoverActions(
                 alignment: .topTrailing,

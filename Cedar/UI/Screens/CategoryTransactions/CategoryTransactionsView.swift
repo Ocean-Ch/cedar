@@ -21,11 +21,21 @@ struct CategoryTransactionsView: View {
             header
             content
         }
+        // Desktop: a sized modal sheet. iPhone: pushed onto the Categories
+        // stack, so it takes the page surface and the navigation bar.
+        #if os(macOS)
         .frame(minWidth: 680, idealWidth: 720, minHeight: 520, idealHeight: 600)
         .background(Color.appSurfaceContainerLowest)
+        #else
+        .background(Color.appSurface)
+        .navigationTitle(viewModel.category.name)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .overlay(alignment: .bottom) { undoNotice }
         .animation(.snappy(duration: 0.3, extraBounce: 0), value: viewModel.pendingRemoval)
+        #if os(macOS)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        #endif
         .onAppear { viewModel.load() }
     }
 
@@ -56,13 +66,16 @@ struct CategoryTransactionsView: View {
 
 private extension CategoryTransactionsView {
     var header: some View {
-        HStack(alignment: .top, spacing: AppSpacing.md) {
+        HStack(alignment: .center, spacing: AppSpacing.md) {
             iconBadge
 
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                // On iPhone the navigation bar carries the name.
+                #if os(macOS)
                 Text(viewModel.category.name)
                     .font(.appHeadline)
                     .foregroundStyle(Color.appOnSurface)
+                #endif
                 Text("\(viewModel.countLabel) · \(viewModel.netTotalFormatted) net")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
@@ -70,6 +83,9 @@ private extension CategoryTransactionsView {
 
             Spacer()
 
+            // The close button is desktop chrome; on iPhone the navigation
+            // bar's back chevron dismisses the pushed screen.
+            #if os(macOS)
             Button {
                 dismiss()
             } label: {
@@ -82,6 +98,7 @@ private extension CategoryTransactionsView {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
+            #endif
         }
         .padding(.horizontal, AppSpacing.xl)
         .padding(.top, AppSpacing.lg)

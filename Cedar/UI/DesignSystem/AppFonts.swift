@@ -18,7 +18,7 @@ import UIKit
 
 // MARK: Font name constants
 
-private enum FontName {
+enum FontName {
     // Cormorant Garamond postscript names
     static let cormorantLight   = "CormorantGaramond-Light"
     static let cormorantRegular = "CormorantGaramond-Regular"
