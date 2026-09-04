@@ -30,7 +30,10 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                // On iPhone the navigation bar carries the "Settings" title.
+                #if os(macOS)
                 headerSection
+                #endif
                 appearanceSection
                 displaySection
                 bankSyncSection
@@ -38,8 +41,13 @@ struct SettingsView: View {
                 versionFooter
             }
             .frame(maxWidth: 880, alignment: .leading)
+            #if os(iOS)
+            .padding(.horizontal, AppSpacing.md + AppSpacing.xs)
+            .padding(.vertical, AppSpacing.sm)
+            #else
             .padding(.horizontal, AppSpacing.xl)
             .padding(.vertical, AppSpacing.lg)
+            #endif
         }
         .background(Color.appSurface)
         // The floating-picker host must wrap the ScrollView as a *fixed-frame
@@ -110,7 +118,11 @@ private extension SettingsView {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
+        .padding(AppSpacing.md)
+        #else
         .padding(AppSpacing.lg)
+        #endif
         // Background painted as a rounded rect rather than via .clipShape so
         // floating dropdowns hosted inside the card (e.g. the currency
         // picker) can extend below the card edge.
@@ -122,6 +134,25 @@ private extension SettingsView {
         caption: String? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
+        // Desktop: label leading, control trailing on one line. Phone: the
+        // control sits under the label at full width — beside it, a segmented
+        // pill wraps its words letter by letter.
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                if let caption {
+                    Text(caption)
+                        .font(.appLabel)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            trailing()
+        }
+        #else
         HStack(alignment: .center, spacing: AppSpacing.md) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
@@ -136,6 +167,7 @@ private extension SettingsView {
             Spacer(minLength: AppSpacing.md)
             trailing()
         }
+        #endif
     }
 }
 
@@ -148,9 +180,14 @@ private extension SettingsView {
                 // 3-column grid keeps the light row above the dark row at the
                 // canonical 3-up layout — same silhouette as a single-row picker
                 // but doubled. `Theme.all`'s ordering puts light themes first.
+                #if os(iOS)
+                let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
+                               GridItem(.flexible(), spacing: AppSpacing.md)]
+                #else
                 let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
                                GridItem(.flexible(), spacing: AppSpacing.md),
                                GridItem(.flexible(), spacing: AppSpacing.md)]
+                #endif
                 LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.md) {
                     ForEach(Theme.all) { theme in
                         ThemeSwatch(
@@ -450,6 +487,49 @@ private extension SettingsView {
         }
     }
 
+    /// One band of actions on the desktop; on the phone the pills wrap
+    /// onto as many lines as they need rather than crushing each other.
+    @ViewBuilder
+    func bankActionRow(_ connection: PlaidConnection) -> some View {
+        #if os(iOS)
+        WrapLayout(spacing: AppSpacing.sm) {
+            bankActionPills(connection)
+        }
+        #else
+        HStack(spacing: AppSpacing.sm) {
+            bankActionPills(connection)
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    func bankActionPills(_ connection: PlaidConnection) -> some View {
+        PillButton(icon: nil, label: "Sync Now", style: .secondary) {
+            viewModel.bankSync.syncNow(connection: connection)
+        }
+        .disabled(isSyncing(connection))
+        PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
+            viewModel.bankSync.reconcileBalances(connection: connection)
+        }
+        .disabled(isSyncing(connection))
+        // Always available — even a connection whose accounts are all
+        // unlinked needs a way in to "Check for new accounts" and relink.
+        PillButton(
+            icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
+            label: "Manage Accounts",
+            style: .secondary
+        ) {
+            toggleExpanded(connection.id)
+        }
+        // Destructive action sits apart from the safe ones.
+        #if os(macOS)
+        Spacer(minLength: AppSpacing.md)
+        #endif
+        PillButton(icon: nil, label: "Disconnect", style: .destructive) {
+            viewModel.bankSync.requestDisconnect(connection)
+        }
+    }
+
     /// Manage Accounts disclosure: Linked accounts (Unlink) above, Available
     /// accounts (Link) below, with an on-demand "Check for new accounts"
     /// fetch in between. Available rows are institution accounts with no
@@ -613,7 +693,7 @@ private extension SettingsView {
     var dataSection: some View {
         sectionCard(title: "Data") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                HStack(spacing: AppSpacing.md) {
+                WrapLayout(spacing: AppSpacing.md) {
                     // CSV round-trips ride on NSSave/NSOpenPanel today, so the
                     // buttons are macOS-only rather than shipping controls that
                     // can only fail. iOS follow-up: .fileExporter/.fileImporter

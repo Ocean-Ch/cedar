@@ -149,9 +149,6 @@ private extension DashboardView {
 
 private extension DashboardView {
     var chartsRow: some View {
-        // Two columns on the wide desktop canvas; stacked full-width cards on
-        // iPhone, where a fixed 400pt sibling would overflow the screen.
-        #if os(macOS)
         HStack(alignment: .top, spacing: AppSpacing.md) {
             spendingTrajectoryCard
                 .frame(maxWidth: .infinity)
@@ -161,15 +158,6 @@ private extension DashboardView {
                 .frame(width: 400)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        #else
-        VStack(spacing: AppSpacing.md) {
-            spendingTrajectoryCard
-                .frame(maxWidth: .infinity)
-
-            budgetHealthCard
-                .frame(maxWidth: .infinity)
-        }
-        #endif
     }
 
     var spendingTrajectoryCard: some View {
@@ -393,18 +381,8 @@ private extension DashboardView {
             totalLabel: "Tracked Total",
             totalFormatted: topCategoriesTotalFormatted,
             emptyMessage: "Categorize a few transactions to surface your leading spend.",
-            legendColumns: topCategoriesLegendColumns
+            legendColumns: 2
         )
-    }
-
-    /// Two legend columns fit the wide desktop card; iPhone gets one so each
-    /// row keeps name + amount + share on a single line.
-    var topCategoriesLegendColumns: Int {
-        #if os(iOS)
-        return 1
-        #else
-        return 2
-        #endif
     }
 
     /// Sum of the currently-surfaced top categories. Labeled "Tracked Total" so

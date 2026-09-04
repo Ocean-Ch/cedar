@@ -147,23 +147,6 @@ private extension AccountsView {
     /// trails (rare action) — matching the pattern Mercury / Linear / Stripe
     /// dashboards use for content-modifying vs secondary affordances.
     var ledgerControlsRow: some View {
-        // Desktop lines every control up on one band. The iPhone canvas can't
-        // seat picker + pills + filter side by side, so the band becomes three
-        // stacked rows in the same reading order: window, subset, actions.
-        #if os(iOS)
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            ChartRangePicker(selection: $viewModel.selectedRange)
-            groupFilterPills
-            HStack(spacing: AppSpacing.md) {
-                addAccountButton
-                connectBankButton
-                if viewModel.hasBankConnections {
-                    syncBanksButton
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        #else
         HStack(spacing: AppSpacing.md) {
             ChartRangePicker(selection: $viewModel.selectedRange)
             addAccountButton
@@ -178,7 +161,6 @@ private extension AccountsView {
             Spacer()
             groupFilterPills
         }
-        #endif
     }
 
     var addAccountButton: some View {
@@ -203,19 +185,6 @@ private extension AccountsView {
     /// Plaid is a core feature, so a fresh ledger surfaces it up top rather
     /// than burying it in Settings.
     var bankOnboardingCard: some View {
-        // Copy beside the CTA on desktop; stacked on iPhone, where a side-by-
-        // side split leaves the copy a sliver and squeezes the pill.
-        #if os(iOS)
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            bankOnboardingCopy
-            PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary, size: .large) {
-                viewModel.connectBank()
-            }
-        }
-        .padding(AppSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
-        #else
         HStack(alignment: .center, spacing: AppSpacing.lg) {
             bankOnboardingCopy
             Spacer(minLength: AppSpacing.md)
@@ -225,7 +194,6 @@ private extension AccountsView {
         }
         .padding(AppSpacing.lg)
         .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
-        #endif
     }
 
     var bankOnboardingCopy: some View {
@@ -305,18 +273,11 @@ private extension AccountsView {
                     .foregroundStyle(Color.appPrimary)
             }
 
-            // Three fixed columns on the desktop canvas; a single full-width
-            // column on iPhone — a third of 393pt can't hold a balance,
-            // sparkline, and flow chips.
-            #if os(iOS)
-            let columns = [GridItem(.flexible(), spacing: AppSpacing.md)]
-            #else
             let columns = [
                 GridItem(.flexible(), spacing: AppSpacing.md),
                 GridItem(.flexible(), spacing: AppSpacing.md),
                 GridItem(.flexible(), spacing: AppSpacing.md),
             ]
-            #endif
             LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                 ForEach(accounts) { account in
                     let stats = viewModel.display(for: account)

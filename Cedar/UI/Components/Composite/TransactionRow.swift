@@ -171,6 +171,10 @@ struct TransactionRow: View {
                         }
                         transferBadgeElement
                     }
+                    // On the phone the trailing column says "Pending" where
+                    // the date goes; a third badge on the meta line would
+                    // truncate the category and account it sits beside.
+                    #if os(macOS)
                     if transaction.isPending {
                         if categoryName != nil || accountName != nil || recurrenceLabel != nil || transaction.transferPairId != nil {
                             Text("·")
@@ -179,6 +183,7 @@ struct TransactionRow: View {
                         }
                         pendingBadge
                     }
+                    #endif
                 }
             }
 
@@ -197,9 +202,15 @@ struct TransactionRow: View {
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
                 }
-                Text(formattedDate)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
+                if transaction.isPending {
+                    Text("Pending")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appWarning)
+                } else {
+                    Text(formattedDate)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
             }
             .lineLimit(1)
             .fixedSize()

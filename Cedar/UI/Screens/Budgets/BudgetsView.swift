@@ -78,24 +78,6 @@ private extension BudgetsView {
 
 private extension BudgetsView {
     var heroSection: some View {
-        // Rings beside the stats on the wide desktop canvas; on iPhone the
-        // rings take the full width and the stats sit beneath them — a side
-        // column next to a 260pt ring leaves the text a letter-wide sliver.
-        #if os(iOS)
-        VStack(spacing: AppSpacing.xl) {
-            heroRings
-                .frame(maxWidth: .infinity)
-            HStack(alignment: .top, spacing: AppSpacing.xxl) {
-                thisMonthStat
-                heroStat(
-                    label: "Pace",
-                    value: viewModel.paceDelta.map(paceValueText),
-                    suffix: viewModel.paceDelta.flatMap(paceSuffixText)
-                )
-                Spacer(minLength: 0)
-            }
-        }
-        #else
         HStack(alignment: .center, spacing: AppSpacing.xxl) {
             heroRings
 
@@ -109,7 +91,6 @@ private extension BudgetsView {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        #endif
     }
 
     var heroRings: some View {
@@ -195,13 +176,7 @@ private extension BudgetsView {
             }
 
             if viewModel.hasBudgets {
-                // Three columns on desktop; one full-width column on iPhone so
-                // the spent/budgeted figures keep their serif scale.
-                #if os(iOS)
-                let columns = [GridItem(.flexible())]
-                #else
                 let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
-                #endif
                 LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                     ForEach(viewModel.categoryRows) { row in
                         BudgetCard(

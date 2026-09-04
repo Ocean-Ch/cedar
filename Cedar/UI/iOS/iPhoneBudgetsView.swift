@@ -76,8 +76,18 @@ private extension iPhoneBudgetsView {
 
             if viewModel.hasBudgets {
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
-                    stat(label: "This Month", value: viewModel.totalBudgetCaption, suffix: nil, tint: .appOnSurface)
-                    Spacer(minLength: 0)
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text("This Month")
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                        Text(viewModel.totalBudgetCaption)
+                            .font(.appBody)
+                            .foregroundStyle(Color.appOnSurface)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    Spacer(minLength: AppSpacing.md)
                     stat(
                         label: "Pace",
                         value: viewModel.paceDelta.map(paceValueText) ?? "—",

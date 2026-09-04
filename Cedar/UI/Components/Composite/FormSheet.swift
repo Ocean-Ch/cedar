@@ -61,24 +61,29 @@ struct FormSheet<Content: View>: View {
     // MARK: Body
 
     var body: some View {
+        #if os(macOS)
+        desktopBody
+        #else
+        phoneBody
+        #endif
+    }
+
+    // MARK: macOS — sized modal with in-content header and footer
+
+    #if os(macOS)
+    private var desktopBody: some View {
         VStack(spacing: 0) {
             header
             bodySlot
             footer
         }
-        // Size presets are a macOS concern — they keep desktop modals aligned
-        // with the design reference. On iOS the sheet owns its size (full
-        // height, screen width); a 620pt min-width would clip on iPhone.
-        #if os(macOS)
+        // Size presets keep desktop modals aligned with the design reference.
         .frame(
             minWidth: size.frame.minWidth,
             idealWidth: size.frame.idealWidth,
             minHeight: size.frame.minHeight,
             idealHeight: size.frame.idealHeight
         )
-        #else
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        #endif
         .background(Color.appSurfaceContainerLowest)
         // Host sits above the ScrollView (which clips its content) so the
         // floating picker panels can render over subsequent rows without
@@ -90,6 +95,91 @@ struct FormSheet<Content: View>: View {
             if saved { dismiss() }
         }
     }
+    #endif
+
+    // MARK: iOS — sheet with a navigation bar
+    // The phone convention: title in the bar, Cancel leading, the commit
+    // trailing. The footer's destructive action becomes a red row at the
+    // end of the form; an error shows above the content.
+
+    #if os(iOS)
+    private var phoneBody: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                if let errorMessage {
+                    HStack(spacing: AppSpacing.xs) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .imageScale(.small)
+                        Text(errorMessage)
+                            .font(.appBody)
+                            .lineLimit(3)
+                    }
+                    .foregroundStyle(Color.appError)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, AppSpacing.lg)
+                    .padding(.vertical, AppSpacing.sm)
+                    .transition(.opacity)
+                }
+                phoneBodySlot
+            }
+            .background(Color.appSurface)
+            .floatingPickerOverlayHost()
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .font(.appBody)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Saving…" : phonePrimaryLabel, action: primaryAction)
+                        .font(.appTitle)
+                        .disabled(isSaving)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: errorMessage)
+        }
+        .tint(Color.appPrimary)
+        .onChange(of: didSave) { _, saved in
+            if saved { dismiss() }
+        }
+    }
+
+    /// "Save Transaction" / "Save Changes" become "Save" in the bar — the
+    /// title already says what is being saved, and the bar has no room for
+    /// both. Other verbs ("Link Accounts") keep their label.
+    private var phonePrimaryLabel: String {
+        primaryLabel.hasPrefix("Save") ? "Save" : primaryLabel
+    }
+
+    @ViewBuilder
+    private var phoneBodySlot: some View {
+        let inner = VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            content()
+            if let destructive {
+                Button(role: .destructive, action: destructive.action) {
+                    Text(destructive.label)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appError)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, AppSpacing.md)
+                        .background(Color.appSurfaceContainerLowest)
+                        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.vertical, AppSpacing.lg)
+
+        if scrollable {
+            ScrollView { inner }
+                .scrollDismissesKeyboard(.interactively)
+        } else {
+            inner.frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+    #endif
 
     // MARK: Header
 

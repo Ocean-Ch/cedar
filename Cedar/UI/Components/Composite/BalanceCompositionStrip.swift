@@ -121,26 +121,11 @@ struct BalanceCompositionStrip: View {
     // dot color back to the bar segment above it.
 
     private var legendRow: some View {
-        // Desktop reads assets leading / liabilities trailing on one line;
-        // the iPhone card is too narrow for three amount-carrying items, so
-        // the legend stacks — assets first, mirroring the bar's left-to-right
-        // order — rather than crushing each item into letter-wrap.
-        #if os(iOS)
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            ForEach(assetSlices) { slice in
-                legendItem(slice)
-            }
-            ForEach(liabilitySlices) { slice in
-                legendItem(slice)
-            }
-        }
-        #else
         HStack(alignment: .top, spacing: AppSpacing.lg) {
             legendItems(slices: assetSlices)
             Spacer(minLength: AppSpacing.md)
             legendItems(slices: liabilitySlices, alignment: .trailing)
         }
-        #endif
     }
 
     private func legendItems(slices: [BalanceCompositionSlice], alignment: HorizontalAlignment = .leading) -> some View {

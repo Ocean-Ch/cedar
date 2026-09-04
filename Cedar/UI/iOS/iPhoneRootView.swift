@@ -154,7 +154,13 @@ struct iPhoneRootView: View {
                 iPhoneSettingsView(viewModel: settingsViewModel)
             }
             #if DEBUG
-            .onAppear { if iPhoneDebugRoute.route == "settings" { showSettings = true } }
+            .onAppear {
+                switch iPhoneDebugRoute.route {
+                case "settings": showSettings = true
+                case "new":      showNewTransaction = true
+                default: break
+                }
+            }
             #endif
         }
     }
