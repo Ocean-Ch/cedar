@@ -1,5 +1,4 @@
 import SwiftUI
-import AppKit
 
 // MARK: - SettingsView
 // Content-area only. Sidebar + global "New Transaction" toolbar live in
@@ -33,7 +32,10 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                // On iPhone the navigation bar carries the "Settings" title.
+                #if os(macOS)
                 headerSection
+                #endif
                 appearanceSection
                 displaySection
                 bankSyncSection
@@ -41,8 +43,13 @@ struct SettingsView: View {
                 versionFooter
             }
             .frame(maxWidth: 880, alignment: .leading)
+            #if os(iOS)
+            .padding(.horizontal, AppSpacing.md + AppSpacing.xs)
+            .padding(.vertical, AppSpacing.sm)
+            #else
             .padding(.horizontal, AppSpacing.xl)
             .padding(.vertical, AppSpacing.lg)
+            #endif
         }
         .background(Color.appSurface)
         // The floating-picker host must wrap the ScrollView as a *fixed-frame
@@ -65,11 +72,22 @@ struct SettingsView: View {
         } message: {
             Text("Every account, transaction, category, and budget will be permanently removed. This cannot be undone.")
         }
+        // macOS quits so the next launch starts clean; iOS apps can't quit
+        // themselves, and don't need to — every screen reloads on appear, so
+        // the cleared ledger shows the moment the user leaves Settings.
+        #if os(macOS)
         .alert("Restart Cedar to finish", isPresented: $showRestartNotice) {
-            Button("OK") { NSApp.terminate(nil) }
+            Button("OK") { Platform.quit() }
         } message: {
             Text("Your data has been cleared. Cedar will quit so the next launch starts from a clean ledger.")
         }
+        #else
+        .alert("Data cleared", isPresented: $showRestartNotice) {
+            Button("OK") {}
+        } message: {
+            Text("Every account, transaction, category, and budget has been removed. Cedar now starts from a clean ledger.")
+        }
+        #endif
         // Reconcile rewrites opening balances for every account on the
         // connection, including ones whose opening balance was typed in by
         // hand — so it confirms first, the same way the per-account entry
@@ -122,7 +140,11 @@ private extension SettingsView {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
+        .padding(AppSpacing.md)
+        #else
         .padding(AppSpacing.lg)
+        #endif
         // Background painted as a rounded rect rather than via .clipShape so
         // floating dropdowns hosted inside the card (e.g. the currency
         // picker) can extend below the card edge.
@@ -134,6 +156,25 @@ private extension SettingsView {
         caption: String? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
+        // Desktop: label leading, control trailing on one line. Phone: the
+        // control sits under the label at full width — beside it, a segmented
+        // pill wraps its words letter by letter.
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                if let caption {
+                    Text(caption)
+                        .font(.appLabel)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            trailing()
+        }
+        #else
         HStack(alignment: .center, spacing: AppSpacing.md) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label)
@@ -148,6 +189,7 @@ private extension SettingsView {
             Spacer(minLength: AppSpacing.md)
             trailing()
         }
+        #endif
     }
 }
 
@@ -160,9 +202,14 @@ private extension SettingsView {
                 // 3-column grid keeps the light row above the dark row at the
                 // canonical 3-up layout — same silhouette as a single-row picker
                 // but doubled. `Theme.all`'s ordering puts light themes first.
+                #if os(iOS)
+                let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
+                               GridItem(.flexible(), spacing: AppSpacing.md)]
+                #else
                 let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
                                GridItem(.flexible(), spacing: AppSpacing.md),
                                GridItem(.flexible(), spacing: AppSpacing.md)]
+                #endif
                 LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.md) {
                     ForEach(Theme.all) { theme in
                         ThemeSwatch(
@@ -506,50 +553,70 @@ private extension SettingsView {
             Text(secondaryLine(for: connection))
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
-            HStack(spacing: AppSpacing.sm) {
-                PillButton(icon: nil, label: "Sync Now", style: .secondary) {
-                    viewModel.bankSync.syncNow(connection: connection)
-                }
-                .disabled(isSyncing(connection))
-                .help("Pull new and updated transactions from this bank. Runs automatically on launch and when Cedar returns to the foreground.")
-
-                // Always available — even a connection whose accounts are all
-                // unlinked needs a way in to manage accounts and relink.
-                PillButton(
-                    icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
-                    label: "Manage Accounts",
-                    style: .secondary
-                ) {
-                    toggleExpanded(connection)
-                }
-                .help("Link or unlink which of this bank's accounts sync to Cedar, or add a newly-opened one.")
-
-                // Reconcile is a rare maintenance fix, but it was the only
-                // thing in the overflow menu that used to sit here — a "•••"
-                // guarding a single action costs a click and a guess without
-                // hiding anything. Plain pill, last in the safe-action group;
-                // what it actually does is spelled out in the card's action
-                // guide rather than in the label.
-                PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
-                    pendingReconcile = connection
-                }
-                .disabled(isSyncing(connection))
-                .help("Re-derive opening balances so Cedar matches the balances this bank reports right now. Rarely needed.")
-
-                // Destructive action sits apart from the safe ones.
-                Spacer(minLength: AppSpacing.md)
-
-                PillButton(icon: nil, label: "Disconnect", style: .destructive) {
-                    viewModel.bankSync.requestDisconnect(connection)
-                }
-                .help("Stop syncing this bank. Your existing transactions are kept.")
-            }
-            .padding(.top, AppSpacing.xs)
+            bankActionRow(connection)
+                .padding(.top, AppSpacing.xs)
 
             if expandedConnections.contains(connection.id) {
                 manageAccountsSection(connection)
             }
         }
+    }
+
+    /// One band of actions on the desktop; on the phone the pills wrap
+    /// onto as many lines as they need rather than crushing each other.
+    @ViewBuilder
+    func bankActionRow(_ connection: PlaidConnection) -> some View {
+        #if os(iOS)
+        WrapLayout(spacing: AppSpacing.sm) {
+            bankActionPills(connection)
+        }
+        #else
+        HStack(spacing: AppSpacing.sm) {
+            bankActionPills(connection)
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    func bankActionPills(_ connection: PlaidConnection) -> some View {
+        PillButton(icon: nil, label: "Sync Now", style: .secondary) {
+            viewModel.bankSync.syncNow(connection: connection)
+        }
+        .disabled(isSyncing(connection))
+        .help("Pull new and updated transactions from this bank. Runs automatically on launch and when Cedar returns to the foreground.")
+
+        // Always available — even a connection whose accounts are all
+        // unlinked needs a way in to manage accounts and relink.
+        PillButton(
+            icon: expandedConnections.contains(connection.id) ? "chevron.up" : "chevron.down",
+            label: "Manage Accounts",
+            style: .secondary
+        ) {
+            toggleExpanded(connection)
+        }
+        .help("Link or unlink which of this bank's accounts sync to Cedar, or add a newly-opened one.")
+
+        // Reconcile is a rare maintenance fix, but it was the only
+        // thing in the overflow menu that used to sit here — a "•••"
+        // guarding a single action costs a click and a guess without
+        // hiding anything. Plain pill, last in the safe-action group;
+        // what it actually does is spelled out in the card's action
+        // guide rather than in the label.
+        PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
+            pendingReconcile = connection
+        }
+        .disabled(isSyncing(connection))
+        .help("Re-derive opening balances so Cedar matches the balances this bank reports right now. Rarely needed.")
+
+        // Destructive action sits apart from the safe ones.
+        #if os(macOS)
+        Spacer(minLength: AppSpacing.md)
+        #endif
+
+        PillButton(icon: nil, label: "Disconnect", style: .destructive) {
+            viewModel.bankSync.requestDisconnect(connection)
+        }
+        .help("Stop syncing this bank. Your existing transactions are kept.")
     }
 
     /// Manage Accounts disclosure: Linked accounts (Unlink) above, Available
@@ -736,7 +803,12 @@ private extension SettingsView {
     var dataSection: some View {
         sectionCard(title: "Data") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                HStack(spacing: AppSpacing.md) {
+                WrapLayout(spacing: AppSpacing.md) {
+                    // CSV round-trips ride on NSSave/NSOpenPanel today, so the
+                    // buttons are macOS-only rather than shipping controls that
+                    // can only fail. iOS follow-up: .fileExporter/.fileImporter
+                    // (see docs/ios-migration.md).
+                    #if os(macOS)
                     PillButton(
                         icon: "arrow.down.doc",
                         label: "Export CSV",
@@ -749,6 +821,7 @@ private extension SettingsView {
                         style: .secondary,
                         action: { viewModel.importTransactionsCSV() }
                     )
+                    #endif
                     PillButton(
                         icon: "arrow.counterclockwise",
                         label: "Restore Defaults",

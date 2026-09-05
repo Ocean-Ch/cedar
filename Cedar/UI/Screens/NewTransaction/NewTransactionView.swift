@@ -145,10 +145,19 @@ private extension NewTransactionView {
 
 private extension NewTransactionView {
     var contextSection: some View {
+        // Side by side on the desktop modal; stacked on the phone, where
+        // half a sheet can't hold a full date beside an account name.
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            dateField
+            accountDropdown
+        }
+        #else
         HStack(alignment: .top, spacing: AppSpacing.md) {
             dateField
             accountDropdown
         }
+        #endif
     }
 
     var dateField: some View {
@@ -171,6 +180,10 @@ private extension NewTransactionView {
         .buttonStyle(.plain)
         .popover(isPresented: $showDatePopover, arrowEdge: .bottom) {
             AppCalendar(selection: $viewModel.date)
+                #if os(iOS)
+                .padding(AppSpacing.md)
+                .presentationCompactAdaptation(.popover)
+                #endif
         }
     }
 

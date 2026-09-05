@@ -154,23 +154,31 @@ private extension CategoriesView {
     /// panel, narrower legend (one column) to fit the split layout.
     var distributionSection: some View {
         HStack(alignment: .top, spacing: AppSpacing.md) {
-            CategoryDistributionPanel(
-                title: "Top Expenses",
-                items: viewModel.topExpenseDistribution,
-                totalLabel: viewModel.periodTotalLabel,
-                totalFormatted: viewModel.expenseTotalFormatted,
-                emptyMessage: "Tag a few expenses to surface where it goes.",
-                legendColumns: 1
-            )
-            CategoryDistributionPanel(
-                title: "Top Income",
-                items: viewModel.topIncomeDistribution,
-                totalLabel: viewModel.periodTotalLabel,
-                totalFormatted: viewModel.incomeTotalFormatted,
-                emptyMessage: "Tag a few inflows to surface income sources.",
-                legendColumns: 1
-            )
+            expensePanel
+            incomePanel
         }
+    }
+
+    var expensePanel: some View {
+        CategoryDistributionPanel(
+            title: "Top Expenses",
+            items: viewModel.topExpenseDistribution,
+            totalLabel: viewModel.periodTotalLabel,
+            totalFormatted: viewModel.expenseTotalFormatted,
+            emptyMessage: "Tag a few expenses to surface where it goes.",
+            legendColumns: 1
+        )
+    }
+
+    var incomePanel: some View {
+        CategoryDistributionPanel(
+            title: "Top Income",
+            items: viewModel.topIncomeDistribution,
+            totalLabel: viewModel.periodTotalLabel,
+            totalFormatted: viewModel.incomeTotalFormatted,
+            emptyMessage: "Tag a few inflows to surface income sources.",
+            legendColumns: 1
+        )
     }
 }
 

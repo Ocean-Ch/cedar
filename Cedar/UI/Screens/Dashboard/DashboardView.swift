@@ -50,7 +50,10 @@ struct DashboardView: View {
         .onAppear { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
             NewTransactionView(viewModel: viewModel.makeEditViewModel(for: txn))
+                // Desktop modal sizing only — on iPhone the sheet fills the screen.
+                #if os(macOS)
                 .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+                #endif
         }
         .alert(
             "Delete this transaction?",
@@ -88,6 +91,10 @@ private extension DashboardView {
                     numeralColor: .appPrimary,
                     prefixColor: .appPrimary.opacity(0.55)
                 )
+                // A money figure must never wrap mid-number — on narrow
+                // (iPhone) widths, shrink the hero to fit one line instead.
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
 
                 if !viewModel.netWorthDelta.isEmpty {
                     DeltaPill(
@@ -162,8 +169,8 @@ private extension DashboardView {
             }
 
             NetWorthLineChart(
-                dataPoints: displayNetWorthHistory,
-                xDomain: displayRangeDomain,
+                dataPoints: chartWindow.points,
+                xDomain: chartWindow.domain,
                 onHover: { hoveredNetWorthPoint = $0 }
             )
                 .frame(height: 280)
@@ -175,7 +182,7 @@ private extension DashboardView {
         .padding(AppSpacing.lg)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-        .onChange(of: filteredNetWorthHistory.count) { _, _ in
+        .onChange(of: chartWindow.points.count) { _, _ in
             // Range switch resets the hover so a stale point can't linger.
             hoveredNetWorthPoint = nil
         }
@@ -216,7 +223,7 @@ private extension DashboardView {
     @ViewBuilder
     private var idleReadoutContent: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            if let delta = rangeDelta {
+            if let delta = chartWindow.delta {
                 HStack(spacing: 4) {
                     Image(systemName: delta.isPositive ? "arrow.up.right" : "arrow.down.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -231,7 +238,7 @@ private extension DashboardView {
                 }
                 .foregroundStyle(Color.appOnSurfaceVariant)
             }
-            if let caption = trackingSinceCaption {
+            if let caption = chartWindow.trackingSinceCaption {
                 Text(caption)
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
@@ -339,89 +346,13 @@ private extension DashboardView {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    /// Endpoint-to-endpoint % change across the currently filtered window.
-    /// Nil when there's nothing to compare against — single-point ranges or a
-    /// zero baseline (avoids divide-by-zero, e.g., bankruptcy edge case).
-    var rangeDelta: (label: String, isPositive: Bool)? {
-        let pts = filteredNetWorthHistory.sorted { $0.date < $1.date }
-        guard let first = pts.first, let last = pts.last, pts.count >= 2 else {
-            return nil
-        }
-        guard abs(first.amount) > 0.005 else { return nil }
-        let pct = (last.amount - first.amount) / abs(first.amount) * 100
-        let sign = pct >= 0 ? "+" : ""
-        return ("\(sign)\(String(format: "%.1f", pct))%", pct >= 0)
+    /// The chart's view of the ledger for the selected range — points,
+    /// domain, delta, and the "Since …" caption. See `NetWorthChartWindow`.
+    var chartWindow: NetWorthChartWindow {
+        viewModel.chartWindow(for: selectedChartRange)
     }
 
     var rangeContextLabel: String { selectedChartRange.contextLabel }
-
-    /// Daily snapshots clamped to the requested range. The lower bound is the
-    /// later of (range floor, data start) — we never invent zero days before
-    /// the ledger actually began.
-    var filteredNetWorthHistory: [NetWorthDataPoint] {
-        let domain = selectedRangeDomain
-        return viewModel.netWorthHistory.filter { domain.contains($0.date) }
-    }
-
-    /// Domain for the chart's x-scale. Clamps the requested range to actual
-    /// data — both ends.
-    var selectedRangeDomain: ClosedRange<Date> {
-        let now = Date()
-        let sorted = viewModel.netWorthHistory.sorted { $0.date < $1.date }
-        guard let dataStart = sorted.first?.date else {
-            return now...now
-        }
-        let rangeFloor = selectedChartRange.lowerBoundDate(from: now) ?? dataStart
-        let lower = max(rangeFloor, dataStart)
-        let upper = max(sorted.last?.date ?? now, lower)
-        // Guard against lower > upper if clock skew makes the math invalid.
-        return lower <= upper ? lower...upper : upper...upper
-    }
-
-    /// Shown when the requested range would extend before the user's data —
-    /// reassures them the timeline is honest, not broken.
-    var trackingSinceCaption: String? {
-        guard let dataStart = viewModel.dataStartDate else { return nil }
-        let now = Date()
-        let rangeFloor = selectedChartRange.lowerBoundDate(from: now)
-        guard let rangeFloor, rangeFloor < dataStart else { return nil }
-        return "Since \(dataStart.formatted(.dateTime.month(.abbreviated).day().year()))"
-    }
-}
-
-private extension DashboardView {
-    /// Chart is renderable as soon as we have at least two snapshots — one
-    /// point would render as a dot, not a line, which reads as broken.
-    var hasNetWorthData: Bool {
-        filteredNetWorthHistory.count >= 2
-    }
-
-    /// Points fed to the chart. Falls back to a flat baseline at the current
-    /// net worth across the display domain so a dashboard with a balance but
-    /// no usable history (e.g., assets/liabilities with no transactions, or a
-    /// brand-new account opened today) still reads as truthful instead of
-    /// contradicting the hero with a $0 line.
-    var displayNetWorthHistory: [NetWorthDataPoint] {
-        if hasNetWorthData { return filteredNetWorthHistory }
-        let domain = displayRangeDomain
-        let amount = NSDecimalNumber(decimal: viewModel.netWorth).doubleValue
-        return [
-            NetWorthDataPoint(date: domain.lowerBound, amount: amount),
-            NetWorthDataPoint(date: domain.upperBound, amount: amount),
-        ]
-    }
-
-    /// X-domain for the chart. When data exists, defers to the clamped
-    /// `selectedRangeDomain`; otherwise spans the selected range (or the last
-    /// month for `.allTime`, which has no intrinsic anchor without data).
-    var displayRangeDomain: ClosedRange<Date> {
-        if hasNetWorthData { return selectedRangeDomain }
-        let now = Date()
-        let lower = selectedChartRange.lowerBoundDate(from: now)
-            ?? Calendar.current.date(byAdding: .month, value: -1, to: now)
-            ?? now
-        return lower <= now ? lower...now : now...now
-    }
 }
 
 // MARK: - Card headers

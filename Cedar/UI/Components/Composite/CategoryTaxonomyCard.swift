@@ -12,6 +12,9 @@ struct CategoryTaxonomyCard: View {
 
     var onEdit: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
+    /// The EXPENSE / INCOME capsule. The iPhone grid hides it — there the
+    /// kind toggle above the grid already names what every card is.
+    var showsKindBadge: Bool = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
@@ -26,7 +29,9 @@ struct CategoryTaxonomyCard: View {
                         .foregroundStyle(Color.from(categoryColor: category.color))
                 }
                 Spacer()
-                kindBadge
+                if showsKindBadge {
+                    kindBadge
+                }
             }
             .hoverActions(
                 alignment: .topTrailing,
@@ -62,6 +67,7 @@ struct CategoryTaxonomyCard: View {
     private var spendFooter: some View {
         let metric = spendMetric
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
+            // Money never wraps mid-number — scale down on narrow cards.
             Text(metric?.amountFormatted ?? "—")
                 .font(.appHeadlineSm)
                 .foregroundStyle(
@@ -69,11 +75,15 @@ struct CategoryTaxonomyCard: View {
                         ? Color.appOnSurface
                         : Color.appOnSurfaceVariant.opacity(0.6)
                 )
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Spacer(minLength: AppSpacing.xs)
             if let metric, metric.currentAmount > 0 || metric.previousAmount > 0 {
                 Text(metric.changeFormatted)
                     .appLabelStyle()
                     .foregroundStyle(trendColor(for: metric))
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
     }

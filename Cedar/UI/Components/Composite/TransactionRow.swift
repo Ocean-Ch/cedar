@@ -171,6 +171,10 @@ struct TransactionRow: View {
                         }
                         transferBadgeElement
                     }
+                    // On the phone the trailing column says "Pending" where
+                    // the date goes; a third badge on the meta line would
+                    // truncate the category and account it sits beside.
+                    #if os(macOS)
                     if transaction.isPending {
                         if categoryName != nil || accountName != nil || recurrenceLabel != nil || transaction.transferPairId != nil {
                             Text("·")
@@ -179,11 +183,38 @@ struct TransactionRow: View {
                         }
                         pendingBadge
                     }
+                    #endif
                 }
             }
 
             Spacer(minLength: 0)
 
+            // Date + amount never compress or wrap — the merchant/meta column
+            // truncates instead. On the narrow iPhone canvas they stack so the
+            // row fits without squeezing either figure.
+            #if os(iOS)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(formattedAmount)
+                    .font(.appBody)
+                    .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
+                if let original = originalDenomination {
+                    Text(original)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
+                }
+                if transaction.isPending {
+                    Text("Pending")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appWarning)
+                } else {
+                    Text(formattedDate)
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            }
+            .lineLimit(1)
+            .fixedSize()
+            #else
             Text(formattedDate)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurfaceVariant)
@@ -199,6 +230,7 @@ struct TransactionRow: View {
                 }
             }
             .frame(minWidth: 110, alignment: .trailing)
+            #endif
         }
         .padding(.vertical, AppSpacing.sm)
         .hoverActions(
@@ -245,6 +277,9 @@ struct TransactionRow: View {
             Capsule()
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
         }
+        // A capsule badge is all-or-nothing: refuse compression rather than
+        // wrap its label letter-by-letter into a tall oval.
+        .fixedSize()
     }
 
     /// The badge as it appears in the meta row. When `onUnmarkTransfer` is wired
@@ -280,6 +315,7 @@ struct TransactionRow: View {
             Capsule()
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
         }
+        .fixedSize()
     }
 
     /// Popover contents: the paired counter-leg(s) plus an unmark action. Lets
@@ -358,6 +394,7 @@ struct TransactionRow: View {
             Capsule()
                 .stroke(Color.appWarning.opacity(0.5), lineWidth: 1)
         }
+        .fixedSize()
     }
 
     private var iconBadge: some View {

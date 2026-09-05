@@ -5,7 +5,7 @@ enum CategoryKind: String, Codable, CaseIterable, Equatable {
     case income
 }
 
-struct Category: Equatable, Identifiable {
+struct Category: Equatable, Hashable, Identifiable {
     let id: UUID
     let createdAt: Date
     var name: String

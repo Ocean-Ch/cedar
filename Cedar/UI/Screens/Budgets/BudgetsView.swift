@@ -79,26 +79,10 @@ private extension BudgetsView {
 private extension BudgetsView {
     var heroSection: some View {
         HStack(alignment: .center, spacing: AppSpacing.xxl) {
-            BudgetHealthRings(
-                slices: viewModel.treeRingSlices,
-                centerLabel: viewModel.hasBudgets ? viewModel.overallUtilizationFormatted : "0%",
-                size: 260,
-                mode: .utilization,
-                centerSubLabel: viewModel.hasBudgets ? "USED" : nil
-            )
+            heroRings
 
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                if viewModel.hasBudgets && !viewModel.totalBudgetCaption.isEmpty {
-                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                        Text("This Month")
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appOnSurfaceVariant)
-                        Text(viewModel.totalBudgetCaption)
-                            .font(.appBody)
-                            .foregroundStyle(Color.appOnSurface)
-                            .monospacedDigit()
-                    }
-                }
+                thisMonthStat
                 heroStat(
                     label: "Pace",
                     value: viewModel.paceDelta.map(paceValueText),
@@ -106,6 +90,33 @@ private extension BudgetsView {
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    var heroRings: some View {
+        BudgetHealthRings(
+            slices: viewModel.treeRingSlices,
+            centerLabel: viewModel.hasBudgets ? viewModel.overallUtilizationFormatted : "0%",
+            size: 260,
+            mode: .utilization,
+            centerSubLabel: viewModel.hasBudgets ? "USED" : nil
+        )
+    }
+
+    @ViewBuilder
+    var thisMonthStat: some View {
+        if viewModel.hasBudgets && !viewModel.totalBudgetCaption.isEmpty {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("This Month")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Text(viewModel.totalBudgetCaption)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurface)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+            }
         }
     }
 
@@ -130,10 +141,14 @@ private extension BudgetsView {
                 Text(value ?? "—")
                     .font(.appHeadline)
                     .foregroundStyle(value != nil ? Color.appPrimary : Color.appOutlineVariant)
+                    .lineLimit(1)
+                    .fixedSize()
                 if let suffix, value != nil {
                     Text(suffix)
                         .font(.appBody)
                         .foregroundStyle(Color.appOnSurfaceVariant)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
         }

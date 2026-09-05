@@ -34,6 +34,11 @@ struct HeroAmountField: View {
                 .font(.appDisplayLg)
                 .foregroundStyle(Color.appPrimary)
                 .textFieldStyle(.plain)
+                // Money in, digits out — the sanitizer already rejects
+                // everything else, so give touch users the matching keyboard.
+                #if os(iOS)
+                .keyboardType(.decimalPad)
+                #endif
                 .onChange(of: text.wrappedValue) { _, newValue in
                     let sanitized = HeroAmountField.sanitize(newValue)
                     if sanitized != newValue { text.wrappedValue = sanitized }

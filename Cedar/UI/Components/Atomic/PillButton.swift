@@ -57,7 +57,12 @@ struct PillButton: View {
                         .fontWeight(.thin)
                 }
                 labelText
+                    .lineLimit(1)
             }
+            // A pill is all-or-nothing: refuse compression rather than wrap
+            // the label letter-by-letter into a tall oval. Parents must give
+            // it room (stack rows on narrow canvases), not squeeze it.
+            .fixedSize()
             .foregroundStyle(foreground)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)

@@ -151,6 +151,8 @@ struct BalanceCompositionStrip: View {
                 .foregroundStyle(Color.appOnSurface)
                 .monospacedDigit()
         }
+        .lineLimit(1)
+        .fixedSize()
     }
 
     // MARK: Formatting

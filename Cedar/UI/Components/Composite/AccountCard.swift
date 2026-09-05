@@ -103,6 +103,10 @@ struct AccountCard: View {
                         numeralColor: .appOnSurface,
                         prefixColor: .appOnSurfaceVariant
                     )
+                    // A balance never wraps mid-number — shrink to fit narrow
+                    // cards instead.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     if let change = periodChange {
                         DeltaPill(
                             label: change.label,
@@ -337,6 +341,9 @@ struct AccountCard: View {
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.65))
         }
+        // The chip reads as one unit ("↗ $14 in") — never letter-wrapped.
+        .lineLimit(1)
+        .fixedSize()
     }
 
     // MARK: Add-new card
