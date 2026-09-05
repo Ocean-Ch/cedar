@@ -16,8 +16,22 @@ class AppDatabase {
         return try AppDatabase(queue: queue)
     }
 
-    /// Creates an on-disk database at the given path.
+    /// Creates an on-disk database at the given path, creating the enclosing
+    /// directory first if it does not exist.
+    ///
+    /// macOS always has `Library/Application Support`; on iOS it is not created
+    /// until something writes there, and `DatabaseQueue(path:)` does not create
+    /// missing parents. Without this, the first launch on a phone throws and the
+    /// app has no database.
     static func make(atPath path: String) throws -> AppDatabase {
+        let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
+        do {
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: true
+            )
+        } catch {
+            throw AppError.databaseError(error)
+        }
         let queue = try DatabaseQueue(path: path)
         return try AppDatabase(queue: queue)
     }
