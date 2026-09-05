@@ -115,10 +115,14 @@ struct iPhoneRootView: View {
         .sheet(isPresented: $showNewBudget, onDismiss: reloadAfterBudget) {
             NewBudgetView(viewModel: newBudgetViewModel)
         }
-        // Launch-time work, identical to the macOS shell: kick a bank sync and
-        // refresh FX rates, then reload the money-facing screens.
+        // Launch-time work, identical to the macOS shell: sync banks if due
+        // (again whenever the app returns to the foreground) and refresh FX
+        // rates, then reload the money-facing screens.
         .task {
-            settingsViewModel.bankSync.syncAllOnLaunch()
+            settingsViewModel.bankSync.autoSyncIfDue()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Platform.didBecomeActiveNotification)) { _ in
+            settingsViewModel.bankSync.autoSyncIfDue()
         }
         .task {
             do {

@@ -91,8 +91,9 @@ final class PlaidSyncEngine {
         working.lastErrorMessage = nil
         try? connections.save(working)
 
-        guard let accessToken = keychain.getAccessToken(keychainTag: working.keychainTag) else {
-            return finish(working, with: report, error: "Missing access token in Keychain")
+        let lookup = keychain.accessTokenLookup(keychainTag: working.keychainTag)
+        guard case .found(let accessToken) = lookup else {
+            return finish(working, with: report, error: lookup.failureMessage ?? "Keychain error")
         }
 
         // Cache the rule list once per sync — rules rarely change mid-sync
@@ -320,8 +321,9 @@ final class PlaidSyncEngine {
     /// too — the caller owns that consent (the Settings Reconcile button is
     /// an explicit user action).
     func reconcileBalances(connection: PlaidConnection) async -> String? {
-        guard keychain.getAccessToken(keychainTag: connection.keychainTag) != nil else {
-            return "Missing access token in Keychain"
+        let lookup = keychain.accessTokenLookup(keychainTag: connection.keychainTag)
+        guard case .found = lookup else {
+            return lookup.failureMessage ?? "Keychain error"
         }
         do {
             let signedTargets = try await snapshotBalances(connection: connection)

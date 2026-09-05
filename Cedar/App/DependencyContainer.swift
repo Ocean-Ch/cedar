@@ -68,7 +68,7 @@ class DependencyContainer {
 
     // MARK: - Transaction Use Cases
 
-    lazy var createTransaction = CreateTransactionUseCase(transactions: transactionRepo, accounts: accountRepo)
+    lazy var createTransaction = CreateTransactionUseCase(transactions: transactionRepo, accounts: accountRepo, tags: tagRepo)
     lazy var updateTransaction = UpdateTransactionUseCase(transactions: transactionRepo, accounts: accountRepo, tags: tagRepo)
     lazy var deleteTransaction = DeleteTransactionUseCase(transactions: transactionRepo)
     lazy var getTransaction = GetTransactionUseCase(transactions: transactionRepo)

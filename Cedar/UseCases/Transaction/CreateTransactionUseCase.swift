@@ -25,10 +25,16 @@ struct CreateTransactionUseCase {
 
     private let transactions: TransactionRepositoryProtocol
     private let accounts: AccountRepositoryProtocol
+    private let tags: TagRepositoryProtocol
 
-    init(transactions: TransactionRepositoryProtocol, accounts: AccountRepositoryProtocol) {
+    init(
+        transactions: TransactionRepositoryProtocol,
+        accounts: AccountRepositoryProtocol,
+        tags: TagRepositoryProtocol
+    ) {
         self.transactions = transactions
         self.accounts = accounts
+        self.tags = tags
     }
 
     func execute(_ input: Input) throws -> Transaction {
@@ -68,6 +74,11 @@ struct CreateTransactionUseCase {
         )
 
         try transactions.save(transaction)
+        // Tags live in their own join table, so they need a second write —
+        // the same one UpdateTransactionUseCase makes.
+        if !input.tagIds.isEmpty {
+            try tags.setTags(input.tagIds, for: transaction.id)
+        }
         return transaction
     }
 }

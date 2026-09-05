@@ -183,12 +183,20 @@ struct ContentView: View {
         }) {
             NewBudgetView(viewModel: newBudgetViewModel)
         }
-        // Kick off Plaid sync once per launch if any connections exist.
-        // Errors are surfaced on per-connection rows in Settings, so this
-        // fires and forgets.
+        // Kick off Plaid sync on launch if any connections exist. Throttled
+        // inside autoSyncIfDue, so a quick quit-and-relaunch won't re-hit Plaid.
+        // Errors surface on per-connection rows in Settings — fire and forget.
         .task {
-            settingsViewModel.bankSync.syncAllOnLaunch()
+            settingsViewModel.bankSync.autoSyncIfDue()
         }
+        // Re-sync when the app returns to the foreground so balances and
+        // transactions stay current without the user reaching for "Sync Now".
+        // autoSyncIfDue's throttle means focus-flipping never hammers Plaid.
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            settingsViewModel.bankSync.autoSyncIfDue()
+        }
+        #endif
         // Refresh FX rates once per launch, then reload the money-facing
         // screens so converted aggregates reflect today's rates. Fire-and-
         // forget: on failure the cached snapshot (loaded at init) still drives

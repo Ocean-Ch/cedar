@@ -151,6 +151,15 @@ struct AccountCard: View {
             }
         }
         .padding(AppSpacing.md)
+        // Fill the grid cell rather than hugging the content. Cards in a row
+        // carry different numbers of optional sections (sync badge, flow row,
+        // budget bar), so hugging left short cards vertically centered in a
+        // row sized by its tallest sibling — tags and balances no longer lined
+        // up across the row. Filling top-aligned puts the slack at the bottom
+        // of the card where it reads as breathing room. LazyVGrid proposes the
+        // row height to each cell, so `.infinity` resolves to that, not to the
+        // whole viewport.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.appSurfaceContainerLowest)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .hoverActionContext()
