@@ -5,9 +5,11 @@ import SwiftUI
 // Where the money went, by category — a core screen, so it gets a tab.
 // Layout (top → bottom):
 //
-//   1. Large serif title; "+" adds a category, the sort glyph opens the
-//      sort menu.
-//   2. Month navigator, full width.
+//   1. No page title (the tab bar names the screen); "+" adds a category,
+//      the sort glyph opens the sort menu.
+//   2. Month navigator. The chevrons are the visible affordance; a
+//      horizontal swipe anywhere on the month's summary (toggle + share
+//      section) is the shortcut they hint at.
 //   3. Expense / Income toggle. One control drives both the share section
 //      and the grid — the desktop's two side-by-side panels plus a separate
 //      All/Expense/Income filter collapse into this.
@@ -41,9 +43,15 @@ struct iPhoneCategoriesView: View {
     private var content: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: iPhoneLayout.sectionGap) {
-                monthRow
-                kindToggle
-                shareSection
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    monthRow
+                    kindToggle
+                }
+                VStack(alignment: .leading, spacing: iPhoneLayout.sectionGap) {
+                    shareSection
+                }
+                .contentShape(Rectangle())
+                .highPriorityGesture(monthSwipe)
                 grid
                 tagsSection
                 trailingLinks
@@ -53,8 +61,8 @@ struct iPhoneCategoriesView: View {
             .padding(.bottom, AppSpacing.xl)
         }
         .background(Color.appSurface)
-        .navigationTitle("Categories")
-        .navigationBarTitleDisplayMode(.large)
+        .iPhoneSoftEdge()
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 sortMenu
@@ -157,6 +165,24 @@ private extension iPhoneCategoriesView {
     }
 
     var isIncome: Bool { viewModel.kindFilter == .income }
+
+    /// Swipe left → next month, right → previous. Only a clearly horizontal
+    /// drag qualifies, so the page still scrolls under a diagonal flick.
+    var monthSwipe: some Gesture {
+        DragGesture(minimumDistance: 32, coordinateSpace: .local)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > abs(dy) * 1.5 else { return }
+                withAnimation(.snappy(duration: 0.25)) {
+                    if dx < 0, viewModel.canGoNext {
+                        viewModel.goNextMonth()
+                    } else if dx > 0, viewModel.canGoPrevious {
+                        viewModel.goPreviousMonth()
+                    }
+                }
+            }
+    }
 
     var kindToggle: some View {
         SegmentedPillPicker<CategoryKind>(

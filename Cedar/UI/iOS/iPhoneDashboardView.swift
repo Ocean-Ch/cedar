@@ -33,22 +33,35 @@ struct iPhoneDashboardView: View {
     @State private var pendingDelete: Transaction?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: iPhoneLayout.sectionGap) {
-                hero
-                trajectory
-                if viewModel.unseenUncategorizedCount > 0 {
-                    reviewNudge
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: iPhoneLayout.sectionGap) {
+                    hero
+                    trajectory
+                    if viewModel.unseenUncategorizedCount > 0 {
+                        reviewNudge
+                    }
+                    budgetHealth
+                        .id("budgetHealth")
+                    topCategories
+                    recentActivity
                 }
-                budgetHealth
-                topCategories
-                recentActivity
+                .padding(.horizontal, iPhoneLayout.margin)
+                .padding(.top, AppSpacing.sm)
+                .padding(.bottom, AppSpacing.xl)
             }
-            .padding(.horizontal, iPhoneLayout.margin)
-            .padding(.top, AppSpacing.sm)
-            .padding(.bottom, AppSpacing.xl)
+            #if DEBUG
+            .onAppear {
+                if iPhoneDebugRoute.route == "scrolled" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        proxy.scrollTo("budgetHealth", anchor: .top)
+                    }
+                }
+            }
+            #endif
         }
         .background(Color.appSurface)
+        .iPhoneSoftEdge()
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -214,7 +227,7 @@ private extension iPhoneDashboardView {
                         BudgetHealthRings(
                             slices: viewModel.budgetUtilizationSlices,
                             centerLabel: viewModel.overallUtilizationFormatted,
-                            size: 140,
+                            size: 156,
                             mode: .utilization,
                             centerSubLabel: "USED"
                         )

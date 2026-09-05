@@ -119,6 +119,14 @@ extension Font {
         cormorant(FontName.cormorantRegular, size: 24, relativeTo: .title2)
     }
 
+    /// Regular serif at a caller-chosen size, for the one place type must
+    /// scale with geometry rather than hierarchy: the label inside a ring
+    /// chart, which shrinks with the chart. Clamped so it never drops below
+    /// a legible size or grows past the headline token.
+    static func appSerifFitted(_ size: CGFloat) -> Font {
+        cormorant(FontName.cormorantRegular, size: min(max(size, 14), 24), relativeTo: .title2)
+    }
+
     /// 32pt · Italic — editorial quotes, archetype panels.
     static var appHeadlineItalic: Font {
         cormorant(FontName.cormorantItalic, size: 32, relativeTo: .title)
