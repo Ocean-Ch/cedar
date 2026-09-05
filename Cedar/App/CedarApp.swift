@@ -9,7 +9,13 @@ struct CedarApp: App {
     init() {
         let dbURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
             .first!.appendingPathComponent(PlaidEnvironment.current.databaseFileName)
-        let db = (try? AppDatabase.make(atPath: dbURL.path)) ?? (try! AppDatabase.makeInMemory())
+        // An on-disk database is not optional for a finance app: the previous
+        // in-memory fallback here turned a failed open into silent data loss —
+        // on iOS it fired on every launch, because Application Support does not
+        // exist yet, so nothing the user entered ever persisted. `make(atPath:)`
+        // now creates that directory, leaving only genuinely unrecoverable
+        // failures (no disk, no permission), which should be loud.
+        let db = try! AppDatabase.make(atPath: dbURL.path)
         container = DependencyContainer(db: db)
         // Force-touch the theme manager + preferences so their inits run and
         // the static mirrors (`Theme.current`, `AppPreferences.displayCurrencyCode`)
