@@ -11,7 +11,8 @@ struct iPhoneSettingsView: View {
     var body: some View {
         SettingsView(viewModel: viewModel)
             .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(.inline)
+            .iPhoneSoftEdge()
     }
 }
 #endif

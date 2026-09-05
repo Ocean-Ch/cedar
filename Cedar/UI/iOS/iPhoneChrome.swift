@@ -163,9 +163,44 @@ struct iPhoneRowGroup<Content: View>: View {
     }
 }
 
-/// A single disclosure row inside an `iPhoneRowGroup` — icon, label, optional
-/// value, chevron. Used for the quiet navigational rows (Transfers, Rules,
-/// Connect your bank) that would be pills or cards on the desktop.
+/// The face of a disclosure row — icon, label, optional value, chevron.
+/// Wrap it in a `NavigationLink` to push, or use `iPhoneDisclosureRow` for
+/// an action. (A Button inside a NavigationLink would swallow the tap.)
+struct iPhoneDisclosureLabel: View {
+    let icon: String
+    let label: String
+    var value: String? = nil
+
+    var body: some View {
+        HStack(spacing: AppSpacing.md) {
+            Image(systemName: icon)
+                .imageScale(.medium)
+                .fontWeight(.thin)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .frame(width: 24)
+            Text(label)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+            Spacer(minLength: AppSpacing.sm)
+            if let value {
+                Text(value)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .monospacedDigit()
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
+        }
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.vertical, AppSpacing.md)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A single disclosure row inside an `iPhoneRowGroup` that fires an action.
+/// Used for the quiet rows (Rules, Connect your bank, Restore Defaults) that
+/// would be pills or cards on the desktop.
 struct iPhoneDisclosureRow: View {
     let icon: String
     let label: String
@@ -174,32 +209,30 @@ struct iPhoneDisclosureRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: AppSpacing.md) {
-                Image(systemName: icon)
-                    .imageScale(.medium)
-                    .fontWeight(.thin)
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .frame(width: 24)
-                Text(label)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurface)
-                Spacer(minLength: AppSpacing.sm)
-                if let value {
-                    Text(value)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .monospacedDigit()
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.6))
-            }
-            .padding(.horizontal, AppSpacing.md)
-            .padding(.vertical, AppSpacing.md)
-            .contentShape(Rectangle())
+            iPhoneDisclosureLabel(icon: icon, label: label, value: value)
         }
         .buttonStyle(.plain)
     }
+}
+
+// MARK: - Scroll edge
+// iOS 26 dims and clips content as it scrolls under the bar (the "hard"
+// scroll-edge effect) — a dark plate behind the status bar that reads as
+// chrome from another product, and a hero figure sliced in half mid-scroll.
+// The soft style fades content into the page's own surface tone instead.
+
+struct iPhoneSoftEdgeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func iPhoneSoftEdge() -> some View { modifier(iPhoneSoftEdgeModifier()) }
 }
 #endif
 

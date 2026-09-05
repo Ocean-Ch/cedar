@@ -5,7 +5,7 @@ import SwiftUI
 // Holdings on the phone. The desktop page is a grid of rich cards under three
 // control rows; the phone is a list. Layout (top → bottom):
 //
-//   1. Large serif title "Holdings" in the navigation bar; its "+" opens a
+//   1. No page title (the tab bar names the screen); the bar's "+" opens a
 //      menu of the page's own actions (Add Account · Connect Bank · Sync).
 //   2. Composition — assets vs liabilities, on the page surface.
 //   3. Range pills — the one control on the page; it governs the per-row
@@ -55,8 +55,10 @@ struct iPhoneAccountsView: View {
             .padding(.bottom, AppSpacing.xl)
         }
         .background(Color.appSurface)
-        .navigationTitle("Holdings")
-        .navigationBarTitleDisplayMode(.large)
+        .iPhoneSoftEdge()
+        // No page title: the tab bar already names the screen, and the
+        // composition figures are the page's own headline.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 addMenu
@@ -211,13 +213,11 @@ private extension iPhoneAccountsView {
             iPhoneRowGroup {
                 if showTransfers {
                     NavigationLink(value: TransfersDestination()) {
-                        iPhoneDisclosureRow(
+                        iPhoneDisclosureLabel(
                             icon: "arrow.left.arrow.right",
                             label: "Transfers",
-                            value: "\(viewModel.transfers.count)",
-                            action: {}
+                            value: "\(viewModel.transfers.count)"
                         )
-                        .allowsHitTesting(false)
                     }
                     .buttonStyle(.plain)
                 }
@@ -277,8 +277,9 @@ struct iPhoneTransfersView: View {
         .listRowSpacing(AppSpacing.sm)
         .scrollContentBackground(.hidden)
         .background(Color.appSurface)
+        .iPhoneSoftEdge()
         .navigationTitle("Transfers")
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
             NewTransactionView(viewModel: viewModel.makeTransactionEditViewModel(for: txn))
         }

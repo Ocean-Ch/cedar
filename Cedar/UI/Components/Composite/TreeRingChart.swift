@@ -38,15 +38,21 @@ struct TreeRingChart: View {
     /// using `.utilization` typically pass "USED" or leave empty.
     var centerSubLabel: String? = nil
 
-    // Ring geometry
-    private let lineWidth: CGFloat = 14
-    private let ringGap: CGFloat = 6
+    // Ring geometry. Rings fill the band between the outer edge and a clear
+    // centre hole (`centerHoleFraction` of the diameter) so the centre label
+    // never collides with the innermost ring — however many rings there are,
+    // however small the chart. Stroke and gap shrink together when the band
+    // is too tight for the full-size stroke.
+    private let maxLineWidth: CGFloat = 14
+    private let centerHoleFraction: CGFloat = 0.26
 
     var body: some View {
         GeometryReader { geo in
             let size = min(geo.size.width, geo.size.height)
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
             let totalValue = slices.reduce(0) { $0 + $1.value }
+
+            let geometry = ringGeometry(size: size, count: slices.count)
 
             ZStack {
                 // Radial tree-ring texture background
@@ -57,14 +63,14 @@ struct TreeRingChart: View {
 
                 // Rings — outermost first
                 ForEach(Array(slices.enumerated()), id: \.offset) { index, slice in
-                    let radius = ringRadius(for: index, totalCount: slices.count, size: size)
+                    let radius = geometry.radius(for: index)
                     let ratio = ringRatio(for: slice, totalValue: totalValue)
 
                     Circle()
                         .trim(from: 0, to: ratio)
                         .stroke(
                             slice.color,
-                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                            style: StrokeStyle(lineWidth: geometry.lineWidth, lineCap: .round)
                         )
                         .frame(width: radius * 2, height: radius * 2)
                         .rotationEffect(.degrees(-90))
@@ -74,17 +80,19 @@ struct TreeRingChart: View {
                     Circle()
                         .stroke(
                             slice.color.opacity(0.12),
-                            style: StrokeStyle(lineWidth: lineWidth)
+                            style: StrokeStyle(lineWidth: geometry.lineWidth)
                         )
                         .frame(width: radius * 2, height: radius * 2)
                         .position(center)
                 }
 
-                // Center label
+                // Center label — sized to the hole, so it shrinks with the chart.
                 VStack(spacing: 2) {
                     Text(centerLabel)
-                        .font(.appHeadlineSm)
+                        .font(.appSerifFitted(size * 0.11))
                         .foregroundStyle(Color.appOnSurface)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
 
                     if !slices.isEmpty, let sub = centerSubLabel ?? defaultCenterSubLabel {
                         Text(sub)
@@ -114,12 +122,28 @@ struct TreeRingChart: View {
     }
 
     // MARK: - Radius calculation
-    // Outermost ring (index 0) has the largest radius.
+    // Outermost ring (index 0) has the largest radius. The band available to
+    // rings is the space between the outer edge and the centre hole; each
+    // ring takes an equal slot of it, stroke at 70% of the slot, capped at
+    // the full-size stroke.
 
-    private func ringRadius(for index: Int, totalCount: Int, size: CGFloat) -> CGFloat {
-        let maxRadius = (size / 2) - (lineWidth / 2)
-        let step = lineWidth + ringGap
-        return maxRadius - CGFloat(index) * step
+    private struct RingGeometry {
+        let outerRadius: CGFloat
+        let step: CGFloat
+        let lineWidth: CGFloat
+        func radius(for index: Int) -> CGFloat {
+            outerRadius - (lineWidth / 2) - CGFloat(index) * step
+        }
+    }
+
+    private func ringGeometry(size: CGFloat, count: Int) -> RingGeometry {
+        let outerRadius = size / 2
+        let holeRadius = size * centerHoleFraction
+        let band = max(outerRadius - holeRadius, 0)
+        let slots = CGFloat(max(count, 1))
+        let fullStep = maxLineWidth / 0.7
+        let step = min(fullStep, band / slots)
+        return RingGeometry(outerRadius: outerRadius, step: step, lineWidth: step * 0.7)
     }
 
     // MARK: - Radial tree-ring texture

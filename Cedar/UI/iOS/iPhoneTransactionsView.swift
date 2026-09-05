@@ -4,8 +4,8 @@ import SwiftUI
 // MARK: - iPhoneTransactionsView
 // The ledger on the phone. Layout (top → bottom):
 //
-//   1. Large serif title "Activity"; "+" logs a transaction. Search lives in
-//      the navigation bar (pull down to reveal), scoped to merchants.
+//   1. No page title (the tab bar names the screen); "+" logs a transaction.
+//      Search lives in the navigation bar, scoped to merchants.
 //   2. In / Out for the active filter scope — a quiet tonal strip.
 //   3. Filter chips in a horizontal rail: date, category, tag, and the
 //      Uncategorized review toggle (only while something needs review).
@@ -38,8 +38,8 @@ struct iPhoneTransactionsView: View {
         .listRowSpacing(AppSpacing.sm)
         .scrollContentBackground(.hidden)
         .background(Color.appSurface)
-        .navigationTitle("Activity")
-        .navigationBarTitleDisplayMode(.large)
+        .iPhoneSoftEdge()
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(
             text: Binding(
                 get: { viewModel.searchText },

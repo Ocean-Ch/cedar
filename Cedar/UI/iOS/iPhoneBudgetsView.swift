@@ -5,11 +5,12 @@ import SwiftUI
 // Budget planning on the phone. The rings are the strongest visual in the
 // app and carry the page; everything else stays quiet beneath them.
 //
-//   1. Large serif title; "+" adds a budget.
+//   1. No page title (the tab bar names the screen); "+" adds a budget.
 //   2. Utilization rings, centered, full width.
 //   3. This Month · Pace, side by side.
-//   4. Allocation — one card per budgeted category. Long-press → Edit /
-//      Delete.
+//   4. Allocation — a two-column grid of compact tiles, one per budgeted
+//      category, so several budgets read at a glance. Tap → edit;
+//      long-press → Edit / Delete.
 
 struct iPhoneBudgetsView: View {
     var viewModel: BudgetsViewModel
@@ -29,8 +30,8 @@ struct iPhoneBudgetsView: View {
             .padding(.bottom, AppSpacing.xl)
         }
         .background(Color.appSurface)
-        .navigationTitle("Budgets")
-        .navigationBarTitleDisplayMode(.large)
+        .iPhoneSoftEdge()
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Budget", systemImage: "plus", action: onAddBudget)
@@ -150,15 +151,17 @@ private extension iPhoneBudgetsView {
             }
 
             if viewModel.hasBudgets {
-                VStack(spacing: AppSpacing.sm + 4) {
+                let columns = [GridItem(.flexible(), spacing: AppSpacing.sm + 4), GridItem(.flexible(), spacing: AppSpacing.sm + 4)]
+                LazyVGrid(columns: columns, spacing: AppSpacing.sm + 4) {
                     ForEach(viewModel.categoryRows) { row in
-                        BudgetCard(category: row.category, summary: row.summary)
-                            .contentShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-                            .onTapGesture { editingRow = row }
-                            .contextMenu {
-                                Button { editingRow = row } label: { Label("Edit Budget", systemImage: "pencil") }
-                                Button(role: .destructive) { pendingDelete = row } label: { Label("Delete Budget", systemImage: "trash") }
-                            }
+                        Button { editingRow = row } label: {
+                            BudgetTile(category: row.category, summary: row.summary)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button { editingRow = row } label: { Label("Edit Budget", systemImage: "pencil") }
+                            Button(role: .destructive) { pendingDelete = row } label: { Label("Delete Budget", systemImage: "trash") }
+                        }
                     }
                 }
             } else {
