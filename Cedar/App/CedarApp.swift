@@ -22,6 +22,11 @@ struct CedarApp: App {
         // match the user's persisted choices before the first view renders.
         _ = container.themeManager
         _ = container.preferences
+        // Push any Plaid secret still in the pre-migration file-based keychain
+        // into the synced one, so a second device can see it at all. Cheap and
+        // idempotent: attribute-only probes, and a no-op once everything has
+        // moved (and always, on iOS, which has no file-based keychain).
+        container.plaidKeychain.migrateLegacyItemsToSyncedKeychain()
         registerBundleFonts()
         #if DEBUG
         // Seed synthetic multi-currency demo data into the isolated

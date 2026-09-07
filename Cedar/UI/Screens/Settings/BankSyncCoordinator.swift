@@ -172,6 +172,7 @@ final class BankSyncCoordinator {
     private let createConnection: CreatePlaidConnectionUseCase
     private let deleteConnection: DeletePlaidConnectionUseCase
     private let unlinkAccount: UnlinkPlaidAccountUseCase
+    private let resetCursor: ResetPlaidConnectionCursorUseCase
     private let saveMapping: SavePlaidAccountMappingUseCase
     private let getAccounts: GetAccountsUseCase
     private let syncEngine: PlaidSyncEngine
@@ -193,6 +194,7 @@ final class BankSyncCoordinator {
         self.createConnection = container.createPlaidConnection
         self.deleteConnection = container.deletePlaidConnection
         self.unlinkAccount = container.unlinkPlaidAccount
+        self.resetCursor = container.resetPlaidConnectionCursor
         self.saveMapping = container.savePlaidAccountMapping
         self.getAccounts = container.getAccounts
         self.syncEngine = container.plaidSyncEngine
@@ -687,6 +689,47 @@ final class BankSyncCoordinator {
                 // Surface any newly-granted-but-unlinked account from this sync
                 // without a manual "check" step.
                 self.refreshAvailableAccounts(connection: connection, silent: true)
+            }
+        }
+    }
+
+    /// Connections currently replaying their full Plaid history. Drives the
+    /// re-import button's spinner, and guards against a second pass being
+    /// started while one is in flight.
+    var reimportingConnectionIds: Set<UUID> = []
+
+    /// Clears this connection's cursor and syncs, so Plaid replays everything
+    /// it has rather than only what changed since the last pass.
+    ///
+    /// The recovery for transactions that were skipped at import — typically
+    /// because their Plaid account wasn't mapped to a Cedar account yet, which
+    /// is the state every freshly installed device starts in. Those sit behind
+    /// the cursor, and no ordinary sync will offer them again.
+    ///
+    /// Additive by construction: replayed transactions arrive as `added`, and
+    /// that path skips any `plaidTransactionId` already on a Plaid-sourced row,
+    /// so existing rows keep their categories, tags, notes and transfer pairs.
+    /// Map the accounts first — anything still unmapped is skipped again, and
+    /// the cursor will have moved past it a second time.
+    func reimportAllTransactions(connection: PlaidConnection) {
+        guard !reimportingConnectionIds.contains(connection.id) else { return }
+        errorMessage = nil
+        let reset: PlaidConnection
+        do {
+            reset = try resetCursor.execute(.init(id: connection.id))
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        reimportingConnectionIds.insert(connection.id)
+        Task { [weak self] in
+            guard let self else { return }
+            _ = await self.syncEngine.sync(connection: reset)
+            await MainActor.run {
+                try? self.suggestCategories.execute()
+                self.reimportingConnectionIds.remove(connection.id)
+                self.refreshConnections()
+                self.refreshAvailableAccounts(connection: reset, silent: true)
             }
         }
     }

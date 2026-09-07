@@ -38,9 +38,10 @@ enum KeychainLookup {
 }
 
 /// Stores Plaid BYOK secrets (client_id, secret, per-connection access tokens) in
-/// the user's iCloud Keychain. Each item is `kSecClassGenericPassword` with
-/// `kSecAttrSynchronizable = true` so credentials follow the user between
-/// devices.
+/// the user's iCloud Keychain. Each item is `kSecClassGenericPassword` in the
+/// data protection keychain with `kSecAttrSynchronizable = true`, so
+/// credentials follow the user between devices — see the note above
+/// `syncedNamespace` for why that choice is spelled out twice over.
 ///
 /// Access tokens are scoped per `plaid_connection.id` using the keychainTag
 /// stored alongside the row, so disconnecting one institution removes only
@@ -51,9 +52,9 @@ struct PlaidKeychainService {
 
     /// Combined client_id + secret blob. Stored as a single Keychain item
     /// (JSON-encoded `PlaidCredentials`) so opening the credentials sheet
-    /// reads ONE item, not two. On macOS Debug builds (ad-hoc signed) every
-    /// Keychain read can trigger an ACL prompt; halving the read count
-    /// halves the prompt count.
+    /// reads ONE item, not two — halving the reads that can stall on a locked
+    /// keychain, and (for items still in the pre-migration file-based
+    /// keychain) halving the ACL prompts.
     ///
     /// Suffixed by `PlaidEnvironment` so sandbox credentials live under a
     /// distinct account and never overwrite the production pair (production
@@ -101,27 +102,93 @@ struct PlaidKeychainService {
     /// therefore read as production — acceptable, since the cleanup path
     /// retires them.
     func allAccessTokenTags() -> [String] {
-        var query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
-            kSecReturnAttributes as String: kCFBooleanTrue as Any,
-            kSecMatchLimit as String: kSecMatchLimitAll,
-        ]
-        if Self.useICloudKeychain {
-            query[kSecAttrSynchronizable as String] = kCFBooleanTrue as Any
-        }
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let items = result as? [[String: Any]] else { return [] }
         let suffix = PlaidEnvironment.current.keychainSuffix
-        return items
-            .compactMap { $0[kSecAttrAccount as String] as? String }
+        // Both namespaces, unioned: a token written before the data protection
+        // migration is still a live Plaid Item, and missing it here would make
+        // orphan detection offer to re-Link a bank Cedar can already reach.
+        var accounts: Set<String> = []
+        for namespace in [Self.syncedNamespace, Self.legacyNamespace] {
+            var query = self.query(account: nil, in: namespace)
+            query[kSecReturnAttributes as String] = kCFBooleanTrue as Any
+            query[kSecMatchLimit as String] = kSecMatchLimitAll
+            var result: AnyObject?
+            guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+                  let items = result as? [[String: Any]]
+            else { continue }
+            accounts.formUnion(items.compactMap { $0[kSecAttrAccount as String] as? String })
+        }
+        return accounts
             .filter { $0.hasPrefix(Self.accessTokenAccountPrefix) }
             .filter { tag in
                 // Sandbox: only ".sandbox"-suffixed. Production: anything not
                 // suffixed with ".sandbox" (covers legacy un-suffixed tokens).
                 suffix.isEmpty ? !tag.hasSuffix(".sandbox") : tag.hasSuffix(suffix)
             }
+            .sorted()
+    }
+
+    /// Copies every Cedar secret still living in the pre-migration file-based
+    /// keychain into the synced one, so the user's other devices can see it.
+    /// Returns the number of items copied.
+    ///
+    /// The read path in `lookup` already copies items forward, but only for an
+    /// item something happens to read — credentials when the sheet opens, an
+    /// access token when that bank syncs. A device that has never done either
+    /// sees nothing, which is exactly the state a freshly installed iPhone is
+    /// in: it cannot read what it cannot see. So the Mac has to push, eagerly,
+    /// at launch.
+    ///
+    /// Idempotent and non-destructive. Items already present in the synced
+    /// namespace are skipped without reading their data (attribute-only
+    /// queries raise no ACL prompt), and the file-based original is always
+    /// left in place — a Plaid access token is not re-derivable, and the cost
+    /// of a stale duplicate is far below the cost of a lost token.
+    @discardableResult
+    func migrateLegacyItemsToSyncedKeychain() -> Int {
+        var enumerate = query(account: nil, in: Self.legacyNamespace)
+        enumerate[kSecReturnAttributes as String] = kCFBooleanTrue as Any
+        enumerate[kSecMatchLimit as String] = kSecMatchLimitAll
+
+        var result: AnyObject?
+        guard SecItemCopyMatching(enumerate as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]]
+        else { return 0 }
+
+        var copied = 0
+        var alreadySynced = 0
+        var failures: [(String, OSStatus)] = []
+        for account in items.compactMap({ $0[kSecAttrAccount as String] as? String }) {
+            // Already synced — skip before touching any item's data.
+            var probe = baseQuery(account: account)
+            probe[kSecReturnAttributes as String] = kCFBooleanTrue as Any
+            probe[kSecMatchLimit as String] = kSecMatchLimitOne
+            if SecItemCopyMatching(probe as CFDictionary, nil) == errSecSuccess {
+                alreadySynced += 1
+                continue
+            }
+
+            guard case .found(let value) = lookup(query: legacyBaseQuery(account: account)),
+                  let data = value.data(using: .utf8)
+            else { continue }
+            let status = write(data, query: baseQuery(account: account))
+            if status == errSecSuccess { copied += 1 } else { failures.append((account, status)) }
+        }
+
+        // Whether this device may write iCloud-synced Keychain items is a
+        // property of how it was signed, and it fails silently — the items
+        // simply never appear on the other device. Say so here rather than
+        // leaving it to be inferred from an empty screen on the iPhone.
+        if copied > 0 || !failures.isEmpty {
+            print("[Cedar] Keychain sync migration: \(copied) copied, "
+                + "\(alreadySynced) already synced, \(failures.count) failed")
+            for (account, status) in failures {
+                let reason = (SecCopyErrorMessageString(status, nil) as String?) ?? "Keychain error"
+                print("[Cedar]   \(account) → \(reason) (OSStatus \(status))"
+                    + (status == errSecMissingEntitlement
+                       ? " — this build cannot write iCloud-synced items" : ""))
+            }
+        }
+        return copied
     }
 
     /// Recovers the `plaid_connection.id` encoded in a token account key,
@@ -193,55 +260,92 @@ struct PlaidKeychainService {
 
     // MARK: - Keychain primitives
 
-    // iCloud Keychain sync requires the app to be signed with a real Team
-    // ID and the matching `keychain-access-groups` / iCloud entitlement.
-    // Debug builds are signed ad-hoc ("Sign to Run Locally"), where
-    // requesting `kSecAttrSynchronizable = true` fails with
-    // `errSecMissingEntitlement` (-34018). So: Debug → local Keychain,
-    // Release → iCloud. The two namespaces don't collide (the
-    // synchronizable flag is part of item identity), so a Debug-saved
-    // credential is invisible to Release and vice versa — that's the
-    // intentional separation.
-    private static let useICloudKeychain: Bool = {
-        #if DEBUG
-        return false
-        #else
-        return true
-        #endif
-    }()
+    // Cedar keeps its Plaid secrets in the DATA PROTECTION keychain with
+    // `kSecAttrSynchronizable = true`, so they follow the user's Apple ID to
+    // every device. That is what lets the iPhone build reuse the Mac's
+    // credentials and access tokens instead of Linking each bank a second
+    // time — a fresh Link burns a Plaid Item slot, which costs real money
+    // under BYOK.
+    //
+    // Per TN3137, `SecItem` picks its implementation from the query itself:
+    // pass either `kSecUseDataProtectionKeychain` or `kSecAttrSynchronizable`
+    // and it talks to the data protection keychain; pass neither and it talks
+    // to the legacy file-based one. Both keys are set explicitly below rather
+    // than leaning on the synchronizable flag alone, because which keychain
+    // is addressed is load-bearing and shouldn't be an implicit side effect.
+    //
+    // Cedar used to write to the file-based keychain in DEBUG builds, back
+    // when those were ad-hoc signed ("Sign to Run Locally") and requesting
+    // synchronizable failed with `errSecMissingEntitlement` (-34018). Both
+    // targets now sign with a real team, so that split is gone. Items written
+    // under it are still on disk though, and the synchronizable flag is part
+    // of item identity — so they are invisible to the queries above. Hence
+    // `legacyNamespace` and the read/delete fallbacks below: no token is
+    // stranded, and none is deleted to accomplish that.
 
-    private func baseQuery(account: String) -> [String: Any] {
+    /// Attributes identifying the data protection keychain, iCloud-synced.
+    /// The namespace Cedar writes to.
+    /// Computed, not stored: `[String: Any]` isn't `Sendable`, so a static
+    /// `let` of one is rejected under strict concurrency.
+    private static var syncedNamespace: [String: Any] { [
+        kSecUseDataProtectionKeychain as String: kCFBooleanTrue as Any,
+        kSecAttrSynchronizable as String: kCFBooleanTrue as Any,
+    ] }
+
+    /// Attributes identifying the pre-migration file-based keychain — namely
+    /// none at all, which is exactly what routes `SecItem` there. Read from
+    /// and deleted from, never written to except as an entitlement fallback.
+    private static var legacyNamespace: [String: Any] { [:] }
+
+    /// A query for `account` (or, when nil, every Cedar item) in `namespace`.
+    private func query(account: String?, in namespace: [String: Any]) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.service,
-            kSecAttrAccount as String: account,
         ]
-        if Self.useICloudKeychain {
-            query[kSecAttrSynchronizable as String] = kCFBooleanTrue as Any
-        }
-        return query
+        if let account { query[kSecAttrAccount as String] = account }
+        return query.merging(namespace) { _, replacement in replacement }
+    }
+
+    private func baseQuery(account: String) -> [String: Any] {
+        query(account: account, in: Self.syncedNamespace)
+    }
+
+    private func legacyBaseQuery(account: String) -> [String: Any] {
+        query(account: account, in: Self.legacyNamespace)
     }
 
     private func set(_ value: String, account: String) throws {
         guard let data = value.data(using: .utf8) else {
             throw AppError.validationFailed("Could not encode keychain value")
         }
-        let query = baseQuery(account: account)
-        let attributes: [String: Any] = [kSecValueData as String: data]
-
-        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-        if status == errSecItemNotFound {
-            var insert = query
-            insert[kSecValueData as String] = data
-            let addStatus = SecItemAdd(insert as CFDictionary, nil)
-            guard addStatus == errSecSuccess else {
-                throw AppError.databaseError(Self.keychainError(addStatus))
-            }
-            return
-        }
-        guard status == errSecSuccess else {
+        let status = write(data, query: baseQuery(account: account))
+        if status == errSecSuccess { return }
+        guard status == errSecMissingEntitlement else {
             throw AppError.databaseError(Self.keychainError(status))
         }
+        // Signed without the entitlement the data protection keychain needs —
+        // a free personal team, or a signing setup that has come loose. The
+        // file-based keychain still works there, and that is precisely how
+        // Cedar behaved before this change, so degrade to it rather than
+        // failing the save: the worst case is the old behaviour, not a broken
+        // app. Such an item stays device-local until signing is fixed, at
+        // which point the read path copies it forward.
+        let fallback = write(data, query: legacyBaseQuery(account: account))
+        guard fallback == errSecSuccess else {
+            throw AppError.databaseError(Self.keychainError(fallback))
+        }
+    }
+
+    /// Update-then-insert against a single namespace. Returns the `OSStatus`
+    /// instead of throwing so `set` can branch on `errSecMissingEntitlement`.
+    private func write(_ data: Data, query: [String: Any]) -> OSStatus {
+        let attributes: [String: Any] = [kSecValueData as String: data]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        guard status == errSecItemNotFound else { return status }
+        var insert = query
+        insert[kSecValueData as String] = data
+        return SecItemAdd(insert as CFDictionary, nil)
     }
 
     private func get(account: String) -> String? {
@@ -253,8 +357,36 @@ struct PlaidKeychainService {
     /// for reasons that are nothing like "absent" — a locked keychain, a
     /// dismissed ACL prompt, a missing entitlement — and collapsing them all
     /// into `nil` turns every one of them into a misleading "not found".
+    ///
+    /// Falls back to the pre-migration namespace on a miss, and copies any
+    /// item found there forward so it reaches the user's other devices. The
+    /// original is deliberately left in place: a Plaid access token is not
+    /// re-derivable, and moving one is a worse trade than leaving a duplicate.
     private func lookup(account: String) -> KeychainLookup {
-        var query = baseQuery(account: account)
+        let primary = lookup(query: baseQuery(account: account))
+        guard case .absent = primary else { return primary }
+
+        let legacy = lookup(query: legacyBaseQuery(account: account))
+        switch legacy {
+        case .found(let value):
+            // Best effort — the value is already in hand either way.
+            if let data = value.data(using: .utf8) {
+                _ = write(data, query: baseQuery(account: account))
+            }
+            return legacy
+        case .failed:
+            // "Absent from the synced namespace, refused by the legacy one"
+            // is a refusal, not an absence. Reporting it as `.absent` would
+            // tell the user to re-link a bank whose token is sitting right
+            // there behind a locked keychain.
+            return legacy
+        case .absent:
+            return primary
+        }
+    }
+
+    private func lookup(query: [String: Any]) -> KeychainLookup {
+        var query = query
         query[kSecReturnData as String] = kCFBooleanTrue as Any
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
@@ -274,8 +406,10 @@ struct PlaidKeychainService {
     }
 
     private func delete(account: String) {
-        let query = baseQuery(account: account)
-        SecItemDelete(query as CFDictionary)
+        SecItemDelete(baseQuery(account: account) as CFDictionary)
+        // The pre-migration copy too, or the read fallback would resurrect a
+        // token the user just disconnected.
+        SecItemDelete(legacyBaseQuery(account: account) as CFDictionary)
     }
 
     private static func keychainError(_ status: OSStatus) -> NSError {

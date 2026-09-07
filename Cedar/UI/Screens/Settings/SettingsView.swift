@@ -22,6 +22,7 @@ struct SettingsView: View {
     @State private var expandedConnections: Set<UUID> = []
     @State private var showSyncActionGuide = false
     @State private var pendingReconcile: PlaidConnection?
+    @State private var pendingReimport: PlaidConnection?
 
     init(viewModel: SettingsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -107,6 +108,25 @@ struct SettingsView: View {
             Button("Cancel", role: .cancel) { pendingReconcile = nil }
         } message: { connection in
             Text(reconcileMessage(for: connection))
+        }
+        // Re-import replays the bank's whole history, so it confirms first —
+        // less because it is risky (it only ever adds) than because on a large
+        // ledger it is long-running, and the user should know why.
+        .alert(
+            "Re-import all transactions from \(pendingReimport?.institutionName ?? "this bank")?",
+            isPresented: Binding(
+                get: { pendingReimport != nil },
+                set: { if !$0 { pendingReimport = nil } }
+            ),
+            presenting: pendingReimport
+        ) { connection in
+            Button("Re-import") {
+                viewModel.bankSync.reimportAllTransactions(connection: connection)
+                pendingReimport = nil
+            }
+            Button("Cancel", role: .cancel) { pendingReimport = nil }
+        } message: { _ in
+            Text("Asks your bank for its full history again, and adds any transaction Cedar is missing — most often ones that arrived before their account was linked. Transactions you already have keep their categories, tags, and notes; nothing is duplicated or overwritten. Link the accounts you want first, then run this.")
         }
         // Credentials/Link/mapping sheets + disconnect/unlink alerts, hosted
         // by the shared modifier so Accounts can drive the same coordinator.
@@ -628,6 +648,7 @@ private extension SettingsView {
         let available = viewModel.bankSync.availableAccountsByConnection[connection.id]
         let isChecking = viewModel.bankSync.checkingForNewAccounts.contains(connection.id)
         let isRelinking = viewModel.bankSync.relinkingConnectionId == connection.id
+        let isReimporting = viewModel.bankSync.reimportingConnectionIds.contains(connection.id)
         return VStack(alignment: .leading, spacing: AppSpacing.sm) {
             if !linked.isEmpty {
                 manageSubheading("Linked")
@@ -663,6 +684,24 @@ private extension SettingsView {
                     Spacer()
                 }
                 Text("Opened a new account or card your bank hasn't shared yet? Add it here.")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+
+                HStack(spacing: AppSpacing.sm) {
+                    PillButton(
+                        icon: "arrow.down.doc",
+                        label: "Re-import all transactions…",
+                        style: .secondary
+                    ) {
+                        pendingReimport = connection
+                    }
+                    .disabled(isReimporting)
+                    .help("Replays this bank's full history and adds anything Cedar is missing. Existing transactions keep their categories and tags — nothing is duplicated.")
+                    if isReimporting { ProgressView().controlSize(.small) }
+                    Spacer()
+                }
+                .padding(.top, AppSpacing.xs)
+                Text("Missing older transactions? This asks your bank for everything again.")
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }

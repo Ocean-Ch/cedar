@@ -143,6 +143,9 @@ class DependencyContainer {
         links: plaidAccountLinkRepo
     )
     lazy var unlinkPlaidAccount = UnlinkPlaidAccountUseCase(links: plaidAccountLinkRepo)
+    lazy var resetPlaidConnectionCursor = ResetPlaidConnectionCursorUseCase(
+        connections: plaidConnectionRepo
+    )
 
     // MARK: - Report Use Cases
 
