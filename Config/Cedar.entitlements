@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Required for the data protection keychain, which is where Cedar keeps its
+	  Plaid secrets so they sync between the Mac and the iPhone. Without a
+	  keychain access group the app has no keychain identity, and every write
+	  to that keychain fails with errSecMissingEntitlement (-34018) — silently,
+	  as far as the UI is concerned.
+
+	  $(AppIdentifierPrefix) expands to the team id, giving
+	  BL28B363Z5.com.oceanchen.Cedar. Both targets share it because they share
+	  a bundle id, which is the whole reason the Mac and the phone can see each
+	  other's items; this is the app's own default group, not cross-app
+	  Keychain Sharing.
+
+	  Shared by the macOS and iOS targets. Declaring it is also what makes
+	  Xcode attach a provisioning profile to the Mac build — macOS apps sign
+	  without one otherwise, which is exactly how the entitlement went missing.
+	-->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.oceanchen.Cedar</string>
+	</array>
+</dict>
+</plist>

@@ -35,6 +35,7 @@ targets:
         # Keychain item at launch.
         DEVELOPMENT_TEAM: BL28B363Z5
         CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Config/Cedar.entitlements
 
   # iPhone build of Cedar. Shares the entire Cedar/ source tree with the macOS
   # target — the domain, use-case, repository, and database layers are pure
@@ -53,11 +54,24 @@ targets:
       - package: GRDB
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.CedarMobile
+        # Deliberately the SAME bundle id as the macOS target. Keychain items
+        # land in the access group `<TeamID>.<bundle id>` by default, so a
+        # distinct id would put the Mac's and the phone's Plaid credentials in
+        # different groups — mutually invisible even with iCloud Keychain on.
+        # One id spanning a Mac and an iOS app is supported (it's the basis of
+        # universal purchase) and avoids needing the Keychain Sharing
+        # capability, which free personal teams cannot enable.
+        PRODUCT_BUNDLE_IDENTIFIER: com.oceanchen.Cedar
         SWIFT_VERSION: "6.0"
         GENERATE_INFOPLIST_FILE: YES
         TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        # Signing a build onto a physical iPhone needs a real team; ad-hoc
+        # ("Sign to Run Locally") is simulator-only. Same team as the macOS
+        # target so both resolve to the same keychain access group.
+        DEVELOPMENT_TEAM: BL28B363Z5
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: Config/Cedar.entitlements
 
   CedarTests:
     type: bundle.unit-test
