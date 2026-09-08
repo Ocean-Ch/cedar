@@ -1,9 +1,14 @@
-.PHONY: reset-db reset-sandbox-db reset-mock-db mock clean-derived
+.PHONY: reset-db reset-sandbox-db reset-mock-db mock iphone clean-derived
 
 # Path to the full Xcode toolchain (xcodebuild lives here). Falls back to
 # whatever `xcode-select` points at. Override if Xcode is elsewhere:
 #   make mock XCODE_DEVELOPER_DIR=/path/to/Xcode.app/Contents/Developer
 XCODE_DEVELOPER_DIR ?= $(shell [ -d /Applications/Xcode.app/Contents/Developer ] && echo /Applications/Xcode.app/Contents/Developer || xcode-select -p)
+
+# Prints the identifier of the sole connected iPhone, or nothing when there is
+# not exactly one to choose from (so `make iphone` can fall back to asking).
+# `devicectl`'s identifier is a CoreDevice UUID, not the UDID xcodebuild uses.
+PICK_IPHONE = xcrun devicectl list devices --json-output - 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin).get('result',{}).get('devices',[]);i=[x['identifier'] for x in d if x.get('hardwareProperties',{}).get('platform')=='iOS' and x.get('connectionProperties',{}).get('tunnelState')!='unavailable'];print(i[0] if len(i)==1 else '')"
 
 # Builds and launches the Cedar-Mock scheme, which seeds synthetic
 # multi-currency (CAD + USD) demo data into the isolated cedar-mock.sqlite on
@@ -62,6 +67,56 @@ reset-mock-db:
 	      "$(HOME)/Library/Application Support/cedar-mock.sqlite-wal" \
 	      "$(HOME)/Library/Application Support/cedar-mock.sqlite-shm"
 	@echo "Done. Run \`make mock\` (or the Cedar-Mock scheme) to reseed demo data."
+
+# Builds CedarMobile and installs it on a connected iPhone. Plug the phone in
+# (or pair it over Wi-Fi in Xcode's Devices window) and unlock it first.
+#
+# Worth having as one command because a free personal team's provisioning
+# profile expires after SEVEN DAYS — the app stops launching, and the only
+# cure is rebuilding it. An enrolled Apple Developer Program account raises
+# that to a year.
+#
+# Builds for `generic/platform=iOS` rather than a specific device: signing and
+# the resulting binary are identical, and it avoids having to resolve the
+# device's UDID (which is a different identifier from the CoreDevice UUID that
+# `devicectl` wants for the install). -allowProvisioningUpdates lets Xcode mint
+# or renew the profile without a trip through its UI.
+#
+# The device is auto-detected when exactly one iPhone is connected. Override
+# for a specific one (identifier from `xcrun devicectl list devices`):
+#   make iphone DEVICE=5F020A59-6E72-582B-84A4-ABB8B0B1AAB6
+iphone:
+	@command -v xcodegen >/dev/null 2>&1 || { echo "xcodegen not found. Install it: brew install xcodegen"; exit 1; }
+	@echo "Regenerating Xcode project…"
+	@xcodegen generate >/dev/null
+	@echo "Building CedarMobile (Debug, device)…"
+	@DEVELOPER_DIR="$(XCODE_DEVELOPER_DIR)" xcodebuild -scheme CedarMobile -configuration Debug \
+	  -destination 'generic/platform=iOS' -allowProvisioningUpdates build -quiet
+	@DEVICE="$(DEVICE)"; \
+	  if [ -z "$$DEVICE" ]; then DEVICE="$$($(PICK_IPHONE))"; fi; \
+	  if [ -z "$$DEVICE" ]; then \
+	    echo "Could not pick an iPhone automatically. Connect exactly one, unlock it,"; \
+	    echo "and make sure it is trusted — then retry, or name one explicitly:"; \
+	    echo "  make iphone DEVICE=<identifier>"; \
+	    xcrun devicectl list devices 2>/dev/null | sed 's/^/  /'; \
+	    exit 1; \
+	  fi; \
+	  SETTINGS="$$(DEVELOPER_DIR="$(XCODE_DEVELOPER_DIR)" xcodebuild -scheme CedarMobile -configuration Debug \
+	    -destination 'generic/platform=iOS' -showBuildSettings 2>/dev/null)"; \
+	  DIR="$$(printf '%s\n' "$$SETTINGS" | sed -n 's/^ *BUILT_PRODUCTS_DIR = //p' | head -1)"; \
+	  APP="$$(printf '%s\n' "$$SETTINGS" | sed -n 's/^ *FULL_PRODUCT_NAME = //p' | head -1)"; \
+	  if [ ! -d "$$DIR/$$APP" ]; then echo "Could not locate built app at $$DIR/$$APP"; exit 1; fi; \
+	  echo "Installing $$APP onto $$DEVICE…"; \
+	  if ! xcrun devicectl device install app --device "$$DEVICE" "$$DIR/$$APP" >/dev/null 2>&1; then \
+	    echo ""; \
+	    echo "Install FAILED — the build is fine, the phone was not reachable."; \
+	    echo "Unlock it, keep it plugged in (or paired over Wi-Fi in Xcode >"; \
+	    echo "Window > Devices and Simulators), then run \`make iphone\` again."; \
+	    exit 1; \
+	  fi; \
+	  echo "Installed."; \
+	  echo "On a new certificate the phone also needs: Settings > General >"; \
+	  echo "VPN & Device Management > Apple Development > Trust"
 
 # Removes the repo-local build/ directory. Builds belong in the default
 # DerivedData (~/Library/Developer/Xcode/DerivedData/Cedar-<hash>); a stray
