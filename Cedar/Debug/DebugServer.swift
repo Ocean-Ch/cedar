@@ -290,7 +290,7 @@ final class DebugServer: @unchecked Sendable {
         "/db/query?sql=SELECT%20...",
         "POST /actions/sync {connectionId?}",
         "POST /actions/reconcile-balances {connectionId?}",
-        "POST /actions/mark-transfer {firstId, secondId}",
+        "POST /actions/mark-transfer {firstId, secondId} — different accounts, or an exact reversal within one account",
         "POST /actions/unmark-transfer {id}",
         "POST /actions/set-category {transactionId, categoryId | categoryName | clear:true}",
         "POST /actions/mark-seen {ids: [uuid]}",
@@ -1216,14 +1216,17 @@ final class DebugServer: @unchecked Sendable {
         guard let existing = try container.transactionRepo.fetch(id: id) else {
             return (400, Self.errorJSON("no transaction with id \(id.uuidString)"))
         }
-        // Plaid owns the ledger facts on synced rows; editing them here would
-        // silently drift Cedar away from the bank. Cedar-owned annotations
-        // stay editable (note here, category via /actions/set-category).
-        if existing.importSource == "plaid" {
-            let blocked = ["amount", "date", "merchant"].filter { params[$0] != nil }
+        // Plaid owns the ledger facts on synced rows; editing amount or date
+        // here would silently drift Cedar's balances away from the bank.
+        // The merchant is a display label — the app's edit sheet already lets
+        // the user rename it — so it stays editable, with a warning that a
+        // later Plaid modification of the row restores the bank's name.
+        let isPlaid = existing.importSource == "plaid"
+        if isPlaid {
+            let blocked = ["amount", "date"].filter { params[$0] != nil }
             if !blocked.isEmpty {
                 return (400, Self.errorJSON(
-                    "this transaction was imported from Plaid; bank-owned fields cannot be edited (rejected: \(blocked.joined(separator: ", "))) — note is editable, category via /actions/set-category"))
+                    "this transaction was imported from Plaid; bank-owned fields cannot be edited (rejected: \(blocked.joined(separator: ", "))) — merchant and note are editable, category via /actions/set-category"))
             }
         }
         var amount: Decimal?
@@ -1257,10 +1260,14 @@ final class DebugServer: @unchecked Sendable {
             date: date,
             merchant: params["merchant"] as? String,
             note: params["note"] as? String))
-        return (200, try Self.encodeJSON([
+        var response = [
             "ok": "true", "transactionId": updated.id.uuidString,
             "merchant": updated.merchant, "amount": Self.money(updated.amount),
-            "date": ISO8601DateFormatter().string(from: updated.date)]))
+            "date": ISO8601DateFormatter().string(from: updated.date)]
+        if isPlaid, params["merchant"] != nil {
+            response["warning"] = "renamed a Plaid-imported row — if the bank later modifies this transaction, sync restores the bank's merchant name"
+        }
+        return (200, try Self.encodeJSON(response))
     }
 
     @MainActor
@@ -1442,10 +1449,10 @@ final class DebugServer: @unchecked Sendable {
             filter.tagId = match.id
         }
         if let from = query["from"].flatMap(Self.parseDate) {
-            // The repo's interval filter is inclusive on both ends and
-            // transaction dates sit at midnight UTC, so a bare `to` date
-            // includes that day's rows.
-            let to = query["to"].flatMap(Self.parseDate) ?? Date()
+            // The repo's interval filter is inclusive on both ends; a bare
+            // `to` date widens to the end of that day so rows timed later
+            // than midnight (manual entries) aren't silently dropped.
+            let to = query["to"].flatMap(Self.parseDate).map(Self.endOfDay) ?? Date()
             filter.interval = DateInterval(start: min(from, to), end: max(from, to))
         }
         let limit = Int(query["limit"] ?? "") ?? 200
@@ -1774,13 +1781,21 @@ final class DebugServer: @unchecked Sendable {
         let now = Date()
         let monthStart = calendar.dateInterval(of: .month, for: now)?.start ?? now
         let from = query["from"].flatMap(Self.parseDate) ?? monthStart
-        let to = query["to"].flatMap(Self.parseDate) ?? now
+        let to = query["to"].flatMap(Self.parseDate).map(Self.endOfDay) ?? now
         let interval = DateInterval(start: min(from, to), end: max(from, to))
         let kind: CategoryKind = (query["kind"] == "income") ? .income : .expense
 
         let rows = try container.getSpendingByCategory.execute(
             .init(interval: interval, includeSubcategories: true, kind: kind))
         let total = rows.reduce(Decimal.zero) { $0 + $1.amount }
+        // The report only sums categorized rows. Surface how many same-sign,
+        // non-transfer rows it skipped so a caller doesn't read `total` as
+        // the whole picture (an uncategorized leg can be the half of a pair
+        // that would have offset a categorized one).
+        let uncategorizedCount = try container.getTransactions
+            .execute(filter: TransactionFilter(interval: interval, isUncategorized: true))
+            .filter { $0.transferPairId == nil && (kind == .expense ? $0.amount < 0 : $0.amount > 0) }
+            .count
         let rowDTOs = rows.map { r in
             SpendingRowDTO(
                 categoryId: r.category.id.uuidString, categoryName: r.category.name,
@@ -1788,7 +1803,8 @@ final class DebugServer: @unchecked Sendable {
         }
         return SpendingResponseDTO(
             from: interval.start, to: interval.end, kind: kind.rawValue,
-            total: Self.money(total), rows: rowDTOs)
+            total: Self.money(total), rows: rowDTOs,
+            uncategorizedCount: uncategorizedCount)
     }
 
     // MARK: - Encoding helpers
@@ -1838,6 +1854,14 @@ final class DebugServer: @unchecked Sendable {
     /// Local start-of-day, not UTC: the UI formats dates in the local zone,
     /// so a UTC-midnight row renders one day early everywhere west of
     /// Greenwich. Local parsing keeps agent-created rows on the day asked for.
+    /// The last instant of `date`'s day — makes a bare `to=YYYY-MM-DD`
+    /// inclusive of the whole day under the repo's closed interval filter.
+    private static func endOfDay(_ date: Date) -> Date {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        return (calendar.date(byAdding: .day, value: 1, to: start) ?? start).addingTimeInterval(-1)
+    }
+
     private static func parseDate(_ s: String) -> Date? {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -2107,6 +2131,8 @@ private struct SpendingResponseDTO: Encodable {
     let kind: String
     let total: String
     let rows: [SpendingRowDTO]
+    /// Rows in range with no category — excluded from `total`.
+    let uncategorizedCount: Int
 }
 
 private struct DBQueryDTO: Encodable {

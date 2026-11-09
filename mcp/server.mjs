@@ -98,7 +98,7 @@ tool(
 
 tool(
   "cedar_transactions",
-  "List transactions with filters. Transfer legs carry a transferPairId; needsReview=true means unseen/uncategorized. Amounts are signed strings (negative = money out). Each row lists its tag names (absent when it has none).",
+  "List transactions with filters. Transfer legs carry a transferPairId; needsReview=true means unseen/uncategorized. Amounts are signed strings (negative = money out). Each row lists its tag names (absent when it has none). Rows are verbose (~40 lines each): a full month at a high limit overflows the response, so for month-scale analysis start from cedar_spending_report and use cedar_query (e.g. GROUP BY merchant, ORDER BY amount) to drill in, or narrow with q/accountId/uncategorized.",
   {
     accountId: z.string().uuid().optional(),
     review: z.boolean().optional().describe("Only rows flagged for review (unseen)"),
@@ -166,10 +166,10 @@ tool(
 
 tool(
   "cedar_spending_report",
-  "Spending or income by category over a date range (defaults to the current month). Transfer legs are excluded. Amounts are in the display currency, rounded to cents; percentOfTotal is 0-100.",
+  "Spending or income by category over a date range (defaults to the current month; `to` is inclusive). Transfer legs are excluded, and so are UNCATEGORIZED rows — uncategorizedCount says how many were skipped (list them with cedar_transactions uncategorized:true). An unexpectedly large category is worth drilling into: a bank reversal (e.g. a returned card payment, Plaid category BANK_FEES_INSUFFICIENT_FUNDS) is counted as spending while its offsetting leg sits uncategorized. Amounts are in the display currency, rounded to cents; percentOfTotal is 0-100.",
   {
     from: z.string().optional().describe("YYYY-MM-DD"),
-    to: z.string().optional().describe("YYYY-MM-DD"),
+    to: z.string().optional().describe("YYYY-MM-DD, inclusive"),
     kind: z.enum(["expense", "income"]).optional().describe("Default expense"),
   },
   (args) => call("GET", "/reports/spending", { query: args })
@@ -207,7 +207,7 @@ tool(
 
 tool(
   "cedar_mark_transfer",
-  "Pair two existing transactions as one internal transfer (one negative leg, one positive, different accounts; cross-currency legs with different magnitudes are fine). Paired transfers drop out of spending/income reports. The pair is stamped transferSource:'manual', so sync's automatic reconcile pass never unlinks it — only cedar_unmark_transfer does.",
+  "Pair two existing transactions as one internal transfer (one negative leg, one positive, different accounts; cross-currency legs with different magnitudes are fine). Also pairs a REVERSAL within one account — a charge and the exactly equal, opposite entry that undoes it, e.g. a card payment the bank returned. This is the durable way to take a reversal out of reports (clearing a category is not: the post-sync backfill re-categorizes it). Paired transfers drop out of spending/income reports. The pair is stamped transferSource:'manual', so sync's automatic reconcile pass never unlinks it — only cedar_unmark_transfer does.",
   {
     firstId: z.string().uuid().describe("Transaction id of one leg"),
     secondId: z.string().uuid().describe("Transaction id of the other leg"),
@@ -224,7 +224,7 @@ tool(
 
 tool(
   "cedar_set_category",
-  "Categorize one transaction (stamps the category as user-intent 'manual' and clears its review flag). Identify the category by id or by exact name (case-insensitive). Pass clear:true instead to uncategorize — the row re-enters the review queue (follow with cedar_mark_seen to acknowledge it).",
+  "Categorize one transaction (stamps the category as user-intent 'manual' and clears its review flag). Identify the category by id or by exact name (case-insensitive). Pass clear:true instead to uncategorize — the row re-enters the review queue (follow with cedar_mark_seen to acknowledge it). Clearing is NOT durable: the backfill pass after every sync re-categorizes uncategorized rows from rules and the Plaid map. To keep a row out of reports, pair it (cedar_mark_transfer) instead.",
   {
     transactionId: z.string().uuid(),
     categoryId: z.string().uuid().optional(),
@@ -475,7 +475,7 @@ tool(
 
 tool(
   "cedar_update_transaction",
-  "Edit a transaction's amount, date, merchant, or note. On Plaid-imported rows the bank-owned facts (amount, date, merchant) are refused so Cedar never silently drifts from the bank — only note is editable there; use cedar_set_category for the category.",
+  "Edit a transaction's amount, date, merchant, or note. On Plaid-imported rows amount and date are refused so Cedar's balances never drift from the bank; merchant (a display label — e.g. rename an opaque processor name like \"AWX\" to the real merchant) and note stay editable. A Plaid modification of the row later restores the bank's merchant name. Use cedar_set_category for the category.",
   {
     transactionId: z.string().uuid(),
     amount: z.string().optional().describe('Signed decimal string, e.g. "-12.34"'),

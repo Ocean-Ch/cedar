@@ -78,7 +78,7 @@ production scheme these mutate **real data**.
 |---|---|---|
 | `/actions/sync` | `{connectionId?}` | Plaid sync (one or all connections) + categorization backfill |
 | `/actions/reconcile-balances` | `{connectionId?}` | rewrite opening balances so live balances match the bank right now |
-| `/actions/mark-transfer` | `{firstId, secondId}` | pair two transactions as an internal transfer |
+| `/actions/mark-transfer` | `{firstId, secondId}` | pair two transactions as an internal transfer (different accounts, or an exact reversal within one account) |
 | `/actions/unmark-transfer` | `{id}` | unpair (either leg's id) |
 | `/actions/set-category` | `{transactionId, categoryId \| categoryName \| clear:true}` | categorize (stamps `manual`, clears review) |
 | `/actions/mark-seen` | `{ids: [uuid]}` | acknowledge review rows without categorizing |
@@ -100,7 +100,7 @@ production scheme these mutate **real data**.
 | `/actions/update-account` | `{accountId, name?, type?, currency?}` | rename/retype (currency refused on Plaid-linked) |
 | `/actions/delete-account` | `{accountId, confirm?}` | omit `confirm` for a dry-run blast-radius preview; Plaid-linked accounts refused |
 | `/actions/create-transaction` | `{accountId, date, amount, merchant, note?, categoryId? \| categoryName?, tagIds? \| tagNames?, currency?}` | record a manual row |
-| `/actions/update-transaction` | `{transactionId, amount?, currency?, date?, merchant?, note?}` | edit; bank-owned fields refused on Plaid rows |
+| `/actions/update-transaction` | `{transactionId, amount?, currency?, date?, merchant?, note?}` | edit; amount/date refused on Plaid rows (merchant + note editable) |
 | `/actions/delete-transaction` | `{transactionId}` | delete (both legs when it is a transfer) |
 
 ## MCP server
