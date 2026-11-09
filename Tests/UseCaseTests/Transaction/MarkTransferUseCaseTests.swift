@@ -45,12 +45,38 @@ final class MarkTransferUseCaseTests: XCTestCase {
         XCTAssertEqual(savedIn.transferSource, .manual)
     }
 
-    func test_rejectsSameAccount() throws {
+    /// A returned card payment: +1,700 payment then −1,700 reversal on the
+    /// same card. Nothing moved, so the pair must be allowed and drop out.
+    func test_pairsSameAccountReversal() throws {
+        let card = UUID()
+        let payment = txn("1700", account: card)
+        let reversal = txn("-1700", account: card)
+        try repo.save(payment); try repo.save(reversal)
+
+        try mark.execute(.init(firstId: reversal.id, secondId: payment.id))
+
+        let savedPayment = try XCTUnwrap(repo.fetch(id: payment.id))
+        let savedReversal = try XCTUnwrap(repo.fetch(id: reversal.id))
+        XCTAssertNotNil(savedPayment.transferPairId)
+        XCTAssertEqual(savedPayment.transferPairId, savedReversal.transferPairId)
+        XCTAssertEqual(savedReversal.transferSource, .manual)
+    }
+
+    /// Same account but unequal magnitudes is two unrelated rows, not a reversal.
+    func test_rejectsSameAccount_whenAmountsDontCancel() throws {
         let account = UUID()
         let out = txn("-100", account: account)
-        let inflow = txn("100", account: account)
+        let inflow = txn("90", account: account)
         try repo.save(out); try repo.save(inflow)
         XCTAssertThrowsError(try mark.execute(.init(firstId: out.id, secondId: inflow.id)))
+    }
+
+    func test_isReversal() {
+        let account = UUID()
+        XCTAssertTrue(MarkTransferUseCase.isReversal(txn("-50", account: account), txn("50", account: account)))
+        XCTAssertFalse(MarkTransferUseCase.isReversal(txn("-50", account: account), txn("49.99", account: account)))
+        XCTAssertFalse(MarkTransferUseCase.isReversal(txn("-50", account: account), txn("50", account: UUID())),
+                       "different accounts are an ordinary transfer, not a reversal")
     }
 
     func test_rejectsSameSign() throws {

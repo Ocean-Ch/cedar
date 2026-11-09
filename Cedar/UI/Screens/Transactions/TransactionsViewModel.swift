@@ -351,15 +351,17 @@ final class TransactionsViewModel {
     // MARK: - Transfer pairing
 
     /// Candidate counter-legs for pairing `source` as a transfer: opposite sign,
-    /// a different account, not already part of a transfer, and posting within
-    /// two weeks. Nearest by date first, so the likeliest match sits on top.
+    /// a different account (or, in the same account, an exact reversal such as
+    /// a returned card payment), not already part of a transfer, and posting
+    /// within two weeks. Nearest by date first, so the likeliest match sits on top.
     func transferCandidates(for source: Transaction) -> [Transaction] {
         let window: TimeInterval = 14 * 24 * 60 * 60
         return allTransactions
             .filter { candidate in
                 candidate.id != source.id
                     && candidate.transferPairId == nil
-                    && candidate.accountId != source.accountId
+                    && (candidate.accountId != source.accountId
+                        || MarkTransferUseCase.isReversal(candidate, source))
                     && (candidate.amount < 0) != (source.amount < 0)
                     && abs(candidate.date.timeIntervalSince(source.date)) <= window
             }

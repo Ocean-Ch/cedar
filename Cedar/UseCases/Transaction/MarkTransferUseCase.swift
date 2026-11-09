@@ -8,6 +8,12 @@ import Foundation
 /// cross-currency Wise move where −$4,980 USD out ≠ +C$6,900 CAD in — which the
 /// automatic equal-magnitude matcher in `PlaidSyncEngine` can't detect. Paired
 /// transfers drop out of spending / income reports.
+///
+/// Also pairs a **reversal** within one account: a charge and the equal,
+/// opposite entry that undoes it — e.g. a card payment the bank returned
+/// (+$1,700 "MOBILE PAYMENT", then −$1,700 "RETURNED CHECK"). Nothing moved,
+/// so neither leg should count. Same-account legs must match in magnitude
+/// exactly; anything else is two unrelated rows, not a reversal.
 struct MarkTransferUseCase {
 
     struct Input {
@@ -32,13 +38,16 @@ struct MarkTransferUseCase {
         guard first.transferPairId == nil, second.transferPairId == nil else {
             throw AppError.validationFailed("One of these is already part of a transfer.")
         }
-        guard first.accountId != second.accountId else {
-            throw AppError.validationFailed("A transfer must move between two different accounts.")
-        }
         // A transfer is money leaving one account and arriving in another —
         // exactly one outgoing (negative) and one incoming (positive) leg.
         guard (first.amount < 0) != (second.amount < 0) else {
             throw AppError.validationFailed("A transfer needs one outgoing and one incoming transaction.")
+        }
+        if first.accountId == second.accountId {
+            guard Self.isReversal(first, second) else {
+                throw AppError.validationFailed(
+                    "Two transactions in the same account can only be paired when one exactly reverses the other (equal and opposite amounts).")
+            }
         }
 
         let pairId = UUID()
@@ -49,5 +58,12 @@ struct MarkTransferUseCase {
         first.transferSource = .manual
         second.transferSource = .manual
         try transactions.saveAll([first, second])
+    }
+
+    /// Two rows in the same account that cancel out exactly — the only
+    /// same-account shape that may be paired. Shared with the UI's candidate
+    /// picker so it offers exactly what this use case accepts.
+    static func isReversal(_ a: Transaction, _ b: Transaction) -> Bool {
+        a.accountId == b.accountId && a.amount + b.amount == 0 && a.amount != 0
     }
 }
