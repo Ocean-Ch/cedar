@@ -1757,7 +1757,8 @@ final class DebugServer: @unchecked Sendable {
             accounts: accounts,
             transactions: transactions,
             netWorth: nw.netWorth,
-            nonAccountNetWorth: nw.assetsTotal - nw.liabilitiesTotal
+            nonAccountNetWorth: nw.assetsTotal - nw.liabilitiesTotal,
+            valueSnapshots: try container.getAccountValueHistory.execute()
         )
         return NetWorthHistoryResponseDTO(
             currency: AppPreferences.displayCurrencyCode,

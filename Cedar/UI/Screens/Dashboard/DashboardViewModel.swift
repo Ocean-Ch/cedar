@@ -121,6 +121,7 @@ final class DashboardViewModel {
     private let getNetWorthUseCase: GetNetWorthUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let getAccountsUseCase: GetAccountsUseCase
+    private let getAccountValueHistoryUseCase: GetAccountValueHistoryUseCase
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
@@ -134,6 +135,7 @@ final class DashboardViewModel {
         self.getNetWorthUseCase = container.getNetWorth
         self.getTransactionsUseCase = container.getTransactions
         self.getAccountsUseCase = container.getAccounts
+        self.getAccountValueHistoryUseCase = container.getAccountValueHistory
         self.getCategoriesUseCase = container.getCategories
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
@@ -369,7 +371,8 @@ final class DashboardViewModel {
             accounts: allAccounts,
             transactions: allTransactions,
             netWorth: netWorth,
-            nonAccountNetWorth: nonAccountNetWorth
+            nonAccountNetWorth: nonAccountNetWorth,
+            valueSnapshots: try getAccountValueHistoryUseCase.execute()
         )
 
         netWorthHistory = points.map { NetWorthDataPoint(date: $0.date, amount: $0.amount) }

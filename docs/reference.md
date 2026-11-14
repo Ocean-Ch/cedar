@@ -9,6 +9,8 @@
 ### Account
 A financial account the user owns. Every transaction belongs to one. Types span everyday banking and brokerage: chequing, savings, credit, investment, cash. Each account carries an opening balance recorded at creation; the **live balance is always derived** (`openingBalance + Σ posted transactions`) — never edited directly. Pending transactions stay visible in lists but are excluded from balances and net worth (see `Sequence.posted`), so the total tracks the bank's posted balance and doesn't drift when a pending charge later posts. Each account holds a single currency.
 
+The exception is a **market-valued account** — a brokerage linked through Plaid Investments. Its value moves with prices, which no transaction records, so each sync stores the brokerage's reported value as one `AccountValueSnapshot` per day, and the latest snapshot *is* the live balance (`AccountBalanceCalculator`). The same snapshots draw that account's line in net-worth history. Its current positions live in `InvestmentHolding`, replaced on every sync.
+
 ### Transaction
 A single money event — in, out, or a transfer between accounts. Signed `amount` (negative = expense, positive = income), always denominated in the owning account's currency. An entry made in another currency is converted at the cached rate on save, with the entered figure preserved as `originalAmount`/`originalCurrency` (display provenance only — never summed). Has exactly **one category** and zero or more **tags**. Optional note and receipt path. Transfers are represented as two linked transactions joined by a shared `transferPairId`; transfers are excluded from spending reports. Pending vs. posted is tracked for bank imports.
 

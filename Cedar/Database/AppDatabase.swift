@@ -49,6 +49,7 @@ class AppDatabase {
         Migration_009_TransactionOriginalCurrency.register(in: &migrator)
         Migration_010_LocalMidnightDates.register(in: &migrator)
         Migration_011_UpdatedAt.register(in: &migrator)
+        Migration_012_InvestmentValues.register(in: &migrator)
         try migrator.migrate(queue)
     }
 }

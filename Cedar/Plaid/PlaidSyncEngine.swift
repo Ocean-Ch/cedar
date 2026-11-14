@@ -33,6 +33,8 @@ final class PlaidSyncEngine {
     private let rules: RuleRepositoryProtocol
     private let tags: TagRepositoryProtocol
     private let categories: CategoryRepositoryProtocol
+    private let valueSnapshots: AccountValueSnapshotRepositoryProtocol
+    private let holdings: InvestmentHoldingRepositoryProtocol
 
     init(
         api: PlaidAPIClient,
@@ -43,8 +45,12 @@ final class PlaidSyncEngine {
         transactions: TransactionRepositoryProtocol,
         rules: RuleRepositoryProtocol,
         tags: TagRepositoryProtocol,
-        categories: CategoryRepositoryProtocol
+        categories: CategoryRepositoryProtocol,
+        valueSnapshots: AccountValueSnapshotRepositoryProtocol,
+        holdings: InvestmentHoldingRepositoryProtocol
     ) {
+        self.valueSnapshots = valueSnapshots
+        self.holdings = holdings
         self.api = api
         self.keychain = keychain
         self.connections = connections
@@ -102,40 +108,65 @@ final class PlaidSyncEngine {
 
         var cursor = working.cursor
         do {
-            var pageCount = 0
-            while true {
-                pageCount += 1
-                let page = try await api.syncTransactions(
-                    accessToken: accessToken,
-                    cursor: cursor
-                )
+            // Ask Plaid which products this Item has before calling any
+            // product endpoint. Calling one the Item lacks doesn't fail — it
+            // quietly adds that product and its monthly subscription (e.g.
+            // `/transactions/sync` on a brokerage linked for investments).
+            // `/accounts/get` is free and returns the balances recorded below.
+            let accountsResponse = try await api.getAccounts(accessToken: accessToken)
+            let products = Self.products(of: accountsResponse.item)
 
-                let pageReport = try applyPage(page, rules: activeRules)
-                report.added += pageReport.added
-                report.modified += pageReport.modified
-                report.removed += pageReport.removed
-                report.skipped += pageReport.skipped
-
-                cursor = page.next_cursor
-                working.cursor = cursor
-                try? connections.save(working)
-
-                if !page.has_more { break }
-                // Defensive cap — Plaid pages should terminate, but guard
-                // against an unexpected infinite loop.
-                if pageCount > 50 { break }
+            if products.contains(.transactions) {
+                var pageCount = 0
+                while true {
+                    pageCount += 1
+                    let page = try await api.syncTransactions(
+                        accessToken: accessToken,
+                        cursor: cursor
+                    )
+    
+                    let pageReport = try applyPage(page, rules: activeRules)
+                    report.added += pageReport.added
+                    report.modified += pageReport.modified
+                    report.removed += pageReport.removed
+                    report.skipped += pageReport.skipped
+    
+                    cursor = page.next_cursor
+                    working.cursor = cursor
+                    try? connections.save(working)
+    
+                    if !page.has_more { break }
+                    // Defensive cap — Plaid pages should terminate, but guard
+                    // against an unexpected infinite loop.
+                    if pageCount > 50 { break }
+                }
+                // Now that this connection's pages are in the ledger, first undo any
+                // stale transfer classifications (orphaned legs, or pairs the gate no
+                // longer allows), then link the two legs of any internal transfer
+                // (e.g. a credit-card payment) so they drop out of spending reports.
+                reconcileTransferPairs()
+                pairTransfers()
             }
-            // Now that this connection's pages are in the ledger, first undo any
-            // stale transfer classifications (orphaned legs, or pairs the gate no
-            // longer allows), then link the two legs of any internal transfer
-            // (e.g. a credit-card payment) so they drop out of spending reports.
-            reconcileTransferPairs()
-            pairTransfers()
-            // Best-effort: stamp each link with the bank's reported balance so
-            // drift (transactions Plaid never delivered) is detectable. A
-            // failure here must not fail the sync — the ledger is already
-            // consistent, only the drift snapshot goes stale.
-            _ = try? await snapshotBalances(connection: working)
+
+            if products.contains(.investments) {
+                // Positions and today's market value for each linked
+                // brokerage account. Covered by the Item's Investments
+                // Holdings subscription, so every sync is free.
+                let holdingsResponse = try await api.getInvestmentHoldings(accessToken: accessToken)
+                applyHoldings(holdingsResponse, connectionId: working.id)
+            }
+
+            if !products.contains(.transactions) {
+                // A brokerage link can carry non-investment accounts too
+                // (Fidelity's Cash Management, a margin card). With no
+                // ledger coming in for them, they follow the balance Plaid
+                // reports instead of freezing at their opening balance.
+                recordReportedValues(accountsResponse.accounts, connectionId: working.id)
+            }
+
+            // Stamp each link with the bank's reported balance so drift
+            // (transactions Plaid never delivered) is detectable.
+            stampBalances(accountsResponse.accounts, connectionId: working.id)
             working.lastSyncedAt = Date()
             working.syncStatus = .idle
             working.lastErrorMessage = nil
@@ -292,10 +323,17 @@ final class PlaidSyncEngine {
             return [:]
         }
         let response = try await api.getAccounts(accessToken: accessToken)
-        let connectionLinks = (try? links.fetch(connectionId: connection.id)) ?? []
+        return stampBalances(response.accounts, connectionId: connection.id)
+    }
+
+    /// Stamps each mapped link with its Plaid-reported balance (see
+    /// `snapshotBalances`) and returns the signed balance per Cedar account.
+    @discardableResult
+    func stampBalances(_ plaidAccounts: [PlaidAccount], connectionId: UUID) -> [UUID: Decimal] {
+        let connectionLinks = (try? links.fetch(connectionId: connectionId)) ?? []
         let now = Date()
         var signedByCedarId: [UUID: Decimal] = [:]
-        for plaidAccount in response.accounts {
+        for plaidAccount in plaidAccounts {
             guard var link = connectionLinks.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
                   let rawBalance = plaidAccount.balances.current,
                   let account = try? accounts.fetch(id: link.cedarAccountId)
@@ -681,6 +719,110 @@ final class PlaidSyncEngine {
         formatter.timeZone = .current
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter.date(from: string)
+    }
+
+    // MARK: - Investments
+
+    /// The products an Item has, as far as Cedar's two flows care. An Item
+    /// that reports no product lists at all is treated as `transactions` —
+    /// the only kind Cedar created before brokerages were supported.
+    static func products(of item: PlaidItem) -> Set<PlaidProduct> {
+        if item.products == nil && item.billed_products == nil {
+            return [.transactions]
+        }
+        return Set(PlaidProduct.allCases.filter { item.has($0) })
+    }
+
+    /// Applies one `/investments/holdings/get` response: for every investment
+    /// account on the connection that is mapped to a Cedar account, replaces
+    /// its positions and records today's market value as that account's
+    /// `AccountValueSnapshot` — which from then on is its live balance.
+    ///
+    /// The value is the brokerage's own account balance (positions plus
+    /// uninvested cash), falling back to the sum of position values when the
+    /// brokerage reports no balance. Internal so tests can drive it with a
+    /// hand-built response.
+    func applyHoldings(
+        _ response: InvestmentHoldingsResponse,
+        connectionId: UUID,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        let connectionLinks = (try? links.fetch(connectionId: connectionId)) ?? []
+        let securitiesById = Dictionary(
+            response.securities.map { ($0.security_id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let holdingsByAccount = Dictionary(grouping: response.holdings, by: \.account_id)
+        let today = calendar.startOfDay(for: now)
+
+        for plaidAccount in response.accounts where plaidAccount.type == "investment" {
+            guard let link = connectionLinks.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
+                  let account = try? accounts.fetch(id: link.cedarAccountId)
+            else { continue }
+
+            let positions: [InvestmentHolding] = (holdingsByAccount[plaidAccount.account_id] ?? []).map { holding in
+                let security = securitiesById[holding.security_id]
+                return InvestmentHolding(
+                    id: UUID(),
+                    accountId: account.id,
+                    securityId: holding.security_id,
+                    ticker: security?.ticker_symbol,
+                    name: security?.name ?? security?.ticker_symbol ?? "Unknown security",
+                    securityType: security?.type,
+                    quantity: Self.preciseDecimal(from: holding.quantity),
+                    price: Self.preciseDecimal(from: holding.institution_price),
+                    value: Self.decimal(from: holding.institution_value),
+                    costBasis: holding.cost_basis.map { Self.decimal(from: $0) },
+                    currency: holding.iso_currency_code
+                        ?? security?.iso_currency_code
+                        ?? plaidAccount.balances.iso_currency_code
+                        ?? account.currency,
+                    asOf: Self.parseDate(holding.institution_price_as_of) ?? now
+                )
+            }
+            try? holdings.replace(accountId: account.id, with: positions)
+
+            let value = plaidAccount.balances.current.map { Self.decimal(from: $0) }
+                ?? positions.reduce(Decimal.zero) { $0 + $1.value }
+            try? valueSnapshots.save(
+                AccountValueSnapshot(accountId: account.id, date: today, value: value, recordedAt: now)
+            )
+        }
+    }
+
+    /// Records today's Plaid-reported balance as an `AccountValueSnapshot` for
+    /// every mapped non-investment account on a connection that has no
+    /// Transactions product — making those accounts market-valued too, since
+    /// nothing else would ever move their balance. Investment accounts are
+    /// skipped: `applyHoldings` records their value. Signed like
+    /// `stampBalances` (debts negative). Internal for tests.
+    func recordReportedValues(
+        _ plaidAccounts: [PlaidAccount],
+        connectionId: UUID,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) {
+        let connectionLinks = (try? links.fetch(connectionId: connectionId)) ?? []
+        let today = calendar.startOfDay(for: now)
+        for plaidAccount in plaidAccounts where plaidAccount.type != "investment" {
+            guard let link = connectionLinks.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
+                  let rawBalance = plaidAccount.balances.current,
+                  let account = try? accounts.fetch(id: link.cedarAccountId)
+            else { continue }
+            let magnitude = Self.decimal(from: rawBalance)
+            let signed = account.type == .credit ? -magnitude : magnitude
+            try? valueSnapshots.save(
+                AccountValueSnapshot(accountId: account.id, date: today, value: signed, recordedAt: now)
+            )
+        }
+    }
+
+    /// Full-precision conversion for quantities and unit prices — fractional
+    /// shares and sub-cent fund prices don't fit `decimal(from:)`'s two
+    /// places. Swift's shortest round-trip description avoids binary noise.
+    private static func preciseDecimal(from double: Double) -> Decimal {
+        Decimal(string: "\(double)") ?? Decimal(double)
     }
 
     // MARK: - Finalization

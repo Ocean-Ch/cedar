@@ -10,6 +10,7 @@ import SwiftUI
 // Plaid flow has three distinct entry points:
 //   • First-time setup — "Set Up Bank Sync" → credentials → Link → mapping
 //   • Connect another  — "Connect Another"  → Link → mapping
+//   • Link a brokerage — "Link a Brokerage" → Link (investments) → mapping
 //   • Add an account   — "Add a new account" on a connection → update-mode
 //                        Link (existing Item, no new slot) → re-check accounts
 //
@@ -127,6 +128,11 @@ final class BankSyncCoordinator {
     /// show a spinner on "Check Now".
     var isCheckingHostedCompletion = false
     var hasCredentials: Bool { keychain.hasCredentials }
+
+    /// The product a *new* Item will be created for. Set by the entry point
+    /// ("Connect Another" vs "Link a Brokerage") and read when the link token
+    /// is requested — which may be one hop later, after the credentials sheet.
+    private var pendingLinkProduct: PlaidProduct = .transactions
 
     // Credentials sheet bindings
     var clientIDInput: String = ""
@@ -269,6 +275,7 @@ final class BankSyncCoordinator {
     /// the Keychain.
     func startFirstTimeSetup() {
         errorMessage = nil
+        pendingLinkProduct = .transactions
         clientIDInput = ""
         secretInput = ""
         phase = .enteringCredentials
@@ -277,7 +284,20 @@ final class BankSyncCoordinator {
     /// Tap on "Connect Another Institution" — credentials already exist
     /// by definition, so straight to Link.
     func startConnectAnother() {
+        startNewItemLink(product: .transactions)
+    }
+
+    /// Tap on "Link a Brokerage" — the same new-Item Link, created for
+    /// Plaid Investments instead of Transactions, so brokerage accounts
+    /// (Fidelity, Schwab…) are offered and synced as holdings + market value.
+    /// Uses one Plaid Item slot like any new connection.
+    func startConnectBrokerage() {
+        startNewItemLink(product: .investments)
+    }
+
+    private func startNewItemLink(product: PlaidProduct) {
         errorMessage = nil
+        pendingLinkProduct = product
         if hasCredentials {
             requestLinkToken()
         } else {
@@ -344,7 +364,8 @@ final class BankSyncCoordinator {
             do {
                 let response = try await api.createLinkToken(
                     clientUserID: userID,
-                    accessToken: relinkAccessToken
+                    accessToken: relinkAccessToken,
+                    product: self.pendingLinkProduct
                 )
                 await MainActor.run {
                     guard let urlString = response.hosted_link_url,

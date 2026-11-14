@@ -28,6 +28,8 @@ class DependencyContainer {
     lazy var plaidConnectionRepo: PlaidConnectionRepositoryProtocol = GRDBPlaidConnectionRepository(db: db)
     lazy var plaidAccountLinkRepo: PlaidAccountLinkRepositoryProtocol = GRDBPlaidAccountLinkRepository(db: db)
     lazy var exchangeRateRepo: ExchangeRateRepositoryProtocol = GRDBExchangeRateRepository(db: db)
+    lazy var accountValueSnapshotRepo: AccountValueSnapshotRepositoryProtocol = GRDBAccountValueSnapshotRepository(db: db)
+    lazy var investmentHoldingRepo: InvestmentHoldingRepositoryProtocol = GRDBInvestmentHoldingRepository(db: db)
 
     // MARK: - Plaid services
     lazy var plaidKeychain: PlaidKeychainService = PlaidKeychainService()
@@ -41,7 +43,9 @@ class DependencyContainer {
         transactions: transactionRepo,
         rules: ruleRepo,
         tags: tagRepo,
-        categories: categoryRepo
+        categories: categoryRepo,
+        valueSnapshots: accountValueSnapshotRepo,
+        holdings: investmentHoldingRepo
     )
 
     /// Shared across Settings (full management UI) and Accounts (one-tap
@@ -64,7 +68,7 @@ class DependencyContainer {
     lazy var updateAccount = UpdateAccountUseCase(accounts: accountRepo)
     lazy var deleteAccount = DeleteAccountUseCase(accounts: accountRepo, transactions: transactionRepo)
     lazy var getAccounts = GetAccountsUseCase(accounts: accountRepo)
-    lazy var getAccountBalance = GetAccountBalanceUseCase(accounts: accountRepo, transactions: transactionRepo)
+    lazy var getAccountBalance = GetAccountBalanceUseCase(accounts: accountRepo, transactions: transactionRepo, valueSnapshots: accountValueSnapshotRepo)
 
     // MARK: - Transaction Use Cases
 
@@ -149,7 +153,8 @@ class DependencyContainer {
 
     // MARK: - Report Use Cases
 
-    lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, transactions: transactionRepo, assets: assetRepo, liabilities: liabilityRepo)
+    lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, transactions: transactionRepo, assets: assetRepo, liabilities: liabilityRepo, valueSnapshots: accountValueSnapshotRepo)
+    lazy var getAccountValueHistory = GetAccountValueHistoryUseCase(valueSnapshots: accountValueSnapshotRepo)
     lazy var getSpendingByCategory = GetSpendingByCategoryUseCase(transactions: transactionRepo, categories: categoryRepo, accounts: accountRepo)
 
     // MARK: - Exchange rates (multi-currency)

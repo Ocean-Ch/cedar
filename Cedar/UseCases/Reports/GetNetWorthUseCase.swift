@@ -2,9 +2,11 @@ import Foundation
 
 /// Computes the user's net worth from accounts, assets, and liabilities.
 ///
-/// Account values are *live* balances — opening balance plus every
-/// transaction recorded against the account. Net worth therefore moves in
-/// step with the ledger without needing any materialized account totals.
+/// Account values are *live* balances (see `AccountBalanceCalculator`) —
+/// opening balance plus every posted transaction for ledger accounts, the
+/// latest market value for brokerages linked through Plaid Investments. Net
+/// worth therefore moves in step with the ledger and the market without
+/// needing any materialized account totals.
 struct GetNetWorthUseCase {
 
     struct NetWorthLineItem {
@@ -31,31 +33,34 @@ struct GetNetWorthUseCase {
     private let transactions: TransactionRepositoryProtocol
     private let assets: AssetRepositoryProtocol
     private let liabilities: LiabilityRepositoryProtocol
+    private let valueSnapshots: AccountValueSnapshotRepositoryProtocol
 
     init(
         accounts: AccountRepositoryProtocol,
         transactions: TransactionRepositoryProtocol,
         assets: AssetRepositoryProtocol,
-        liabilities: LiabilityRepositoryProtocol
+        liabilities: LiabilityRepositoryProtocol,
+        valueSnapshots: AccountValueSnapshotRepositoryProtocol
     ) {
         self.accounts = accounts
         self.transactions = transactions
         self.assets = assets
         self.liabilities = liabilities
+        self.valueSnapshots = valueSnapshots
     }
 
     func execute() throws -> Output {
         let allAccounts = try accounts.fetchAll()
-        let allTransactions = try transactions.fetchAll(filter: TransactionFilter())
         let allAssets = try assets.fetchAll()
         let allLiabilities = try liabilities.fetchAll()
 
-        let txByAccount = Dictionary(grouping: allTransactions, by: { $0.accountId })
+        let balancesById = AccountBalanceCalculator.balances(
+            accounts: allAccounts,
+            transactions: try transactions.fetchAll(filter: TransactionFilter()),
+            valueSnapshots: try valueSnapshots.fetchAll()
+        )
         let liveBalances: [(account: Account, balance: Decimal)] = allAccounts.map { account in
-            // Pending rows are excluded so net worth tracks the bank's posted
-            // balance (see `Sequence.posted`).
-            let sum = (txByAccount[account.id] ?? []).posted.reduce(Decimal.zero) { $0 + $1.amount }
-            return (account, account.openingBalance + sum)
+            (account, balancesById[account.id] ?? account.openingBalance)
         }
 
         // Convert every account balance into the user's display currency so a

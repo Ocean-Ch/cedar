@@ -1,6 +1,9 @@
 import Foundation
 
-/// Computes the live balance for an account as `openingBalance + sum(posted transactions)`.
+/// Computes the live balance for an account. See `AccountBalanceCalculator`
+/// for the rule: ledger accounts are `openingBalance + sum(posted
+/// transactions)`; market-valued accounts (brokerages linked through Plaid
+/// Investments) are their latest value snapshot.
 ///
 /// Transfers between accounts are *included* in the sum on each side: a
 /// transfer-out is a real outflow on the source account, and the matching
@@ -20,10 +23,16 @@ struct GetAccountBalanceUseCase {
 
     private let accounts: AccountRepositoryProtocol
     private let transactions: TransactionRepositoryProtocol
+    private let valueSnapshots: AccountValueSnapshotRepositoryProtocol
 
-    init(accounts: AccountRepositoryProtocol, transactions: TransactionRepositoryProtocol) {
+    init(
+        accounts: AccountRepositoryProtocol,
+        transactions: TransactionRepositoryProtocol,
+        valueSnapshots: AccountValueSnapshotRepositoryProtocol
+    ) {
         self.accounts = accounts
         self.transactions = transactions
+        self.valueSnapshots = valueSnapshots
     }
 
     /// Computes the live balance for a single account.
@@ -31,21 +40,22 @@ struct GetAccountBalanceUseCase {
         guard let account = try accounts.fetch(id: input.id) else {
             throw AppError.notFound
         }
-        let all = try transactions.fetchAll(filter: TransactionFilter(accountId: input.id))
-        let txTotal = all.posted.reduce(Decimal.zero) { $0 + $1.amount }
-        return account.openingBalance + txTotal
+        let balances = AccountBalanceCalculator.balances(
+            accounts: [account],
+            transactions: try transactions.fetchAll(filter: TransactionFilter(accountId: input.id)),
+            valueSnapshots: try valueSnapshots.fetchAll().filter { $0.accountId == input.id }
+        )
+        return balances[account.id] ?? account.openingBalance
     }
 
     /// Computes live balances for every account in one pass. Cheaper than
     /// calling `execute(_:)` N times because it issues a single transaction
     /// fetch and buckets the results by account.
     func executeAll() throws -> [UUID: Decimal] {
-        let allAccounts = try accounts.fetchAll()
-        let allTransactions = try transactions.fetchAll(filter: TransactionFilter())
-        let txByAccount = Dictionary(grouping: allTransactions, by: { $0.accountId })
-        return Dictionary(uniqueKeysWithValues: allAccounts.map { account in
-            let sum = (txByAccount[account.id] ?? []).posted.reduce(Decimal.zero) { $0 + $1.amount }
-            return (account.id, account.openingBalance + sum)
-        })
+        AccountBalanceCalculator.balances(
+            accounts: try accounts.fetchAll(),
+            transactions: try transactions.fetchAll(filter: TransactionFilter()),
+            valueSnapshots: try valueSnapshots.fetchAll()
+        )
     }
 }
