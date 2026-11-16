@@ -107,4 +107,79 @@ final class NetWorthHistoryCalculatorTests: XCTestCase {
             calendar: utc, now: now)
         XCTAssertTrue(points.isEmpty)
     }
+
+    // MARK: - Market-valued accounts
+
+    private func snapshot(_ value: String, on date: Date, account: UUID) -> AccountValueSnapshot {
+        AccountValueSnapshot(accountId: account, date: utc.startOfDay(for: date),
+                             value: Decimal(string: value)!, recordedAt: date)
+    }
+
+    /// $2,000 leaves the bank on the 12th for a brokerage linked on the 14th.
+    /// With the deposit also recorded on the brokerage side, the money is in
+    /// exactly one place every day — no dip, no double count — and after the
+    /// link the brokerage follows its daily market values.
+    func test_marketAccount_followsSnapshots_andDepositPlacesMoneyBeforeLink() {
+        let bank = account("USD", created: day(2026, 1, 10, hour: 8))
+        let brokerage = account("USD", created: day(2026, 1, 14, hour: 8))
+        let txs = [
+            tx("-2000", on: day(2026, 1, 12), account: bank.id),
+            tx("2000", on: day(2026, 1, 12), account: brokerage.id),
+        ]
+        let snapshots = [
+            snapshot("2000", on: day(2026, 1, 14), account: brokerage.id),
+            snapshot("2100", on: day(2026, 1, 15), account: brokerage.id),
+        ]
+
+        // Today: bank 1,000 + brokerage 2,100 (its latest value).
+        let points = NetWorthHistoryCalculator.build(
+            accounts: [bank, brokerage], transactions: txs,
+            netWorth: 3100, nonAccountNetWorth: 0,
+            valueSnapshots: snapshots,
+            converter: usdOnly, displayCurrency: "USD",
+            calendar: utc, now: now)
+
+        XCTAssertEqual(points.map(\.amount), [3000, 3000, 3000, 3000, 3000, 3100])
+    }
+
+    /// Without any brokerage-side transactions, nothing says when the money
+    /// arrived, so the first market value is carried back unchanged.
+    func test_marketAccount_withoutTransactions_carriesFirstValueBack() {
+        let bank = account("USD", created: day(2026, 1, 10, hour: 8))
+        let brokerage = account("USD", created: day(2026, 1, 14, hour: 8))
+        let txs = [tx("-2000", on: day(2026, 1, 12), account: bank.id)]
+        let snapshots = [
+            snapshot("2000", on: day(2026, 1, 14), account: brokerage.id),
+            snapshot("2100", on: day(2026, 1, 15), account: brokerage.id),
+        ]
+
+        let points = NetWorthHistoryCalculator.build(
+            accounts: [bank, brokerage], transactions: txs,
+            netWorth: 3100, nonAccountNetWorth: 0,
+            valueSnapshots: snapshots,
+            converter: usdOnly, displayCurrency: "USD",
+            calendar: utc, now: now)
+
+        XCTAssertEqual(points.map(\.amount), [5000, 5000, 3000, 3000, 3000, 3100])
+    }
+
+    /// Market moves show up on the day they were recorded, and a gap between
+    /// syncs holds the last known value.
+    func test_marketAccount_holdsLastValueAcrossGaps() {
+        let brokerage = account("USD", created: day(2026, 1, 12, hour: 8))
+        let snapshots = [
+            snapshot("1000", on: day(2026, 1, 12), account: brokerage.id),
+            snapshot("1100", on: day(2026, 1, 14), account: brokerage.id),
+        ]
+
+        let points = NetWorthHistoryCalculator.build(
+            accounts: [brokerage], transactions: [],
+            netWorth: 1100, nonAccountNetWorth: 0,
+            valueSnapshots: snapshots,
+            converter: usdOnly, displayCurrency: "USD",
+            calendar: utc, now: now)
+
+        // Jan 12 … Jan 15: 1000, 1000 (no sync on the 13th), 1100, 1100.
+        XCTAssertEqual(points.map(\.amount), [1000, 1000, 1100, 1100])
+    }
 }

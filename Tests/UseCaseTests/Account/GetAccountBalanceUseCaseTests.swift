@@ -8,17 +8,20 @@ final class GetAccountBalanceUseCaseTests: XCTestCase {
 
     private var accounts: MockAccountRepository!
     private var transactions: MockTransactionRepository!
+    private var snapshots: MockAccountValueSnapshotRepository!
     private var sut: GetAccountBalanceUseCase!
 
     override func setUp() {
         super.setUp()
         accounts = MockAccountRepository()
         transactions = MockTransactionRepository()
-        sut = GetAccountBalanceUseCase(accounts: accounts, transactions: transactions)
+        snapshots = MockAccountValueSnapshotRepository()
+        sut = GetAccountBalanceUseCase(accounts: accounts, transactions: transactions,
+                                       valueSnapshots: snapshots)
     }
 
     override func tearDown() {
-        accounts = nil; transactions = nil; sut = nil
+        accounts = nil; transactions = nil; snapshots = nil; sut = nil
         super.tearDown()
     }
 
@@ -81,5 +84,42 @@ final class GetAccountBalanceUseCaseTests: XCTestCase {
         try transactions.save(txn("-250.50", account: acc.id))
 
         XCTAssertEqual(try sut.execute(.init(id: acc.id)), Decimal(string: "749.5")!)
+    }
+
+    // MARK: - Market-valued accounts
+
+    private func snapshot(_ value: String, account: UUID, daysAgo: Int) -> AccountValueSnapshot {
+        let day = Calendar.current.startOfDay(
+            for: Calendar.current.date(byAdding: .day, value: -daysAgo, to: Date())!)
+        return AccountValueSnapshot(accountId: account, date: day,
+                                    value: Decimal(string: value)!, recordedAt: Date())
+    }
+
+    /// A brokerage's balance is what the market says today — the latest
+    /// snapshot — not its opening balance plus a ledger that records no
+    /// price moves.
+    func test_execute_marketValuedAccount_usesLatestSnapshot() throws {
+        let acc = account("2000")
+        try accounts.save(acc)
+        try transactions.save(txn("500", account: acc.id))   // a manual deposit
+        try snapshots.save(snapshot("2480.10", account: acc.id, daysAgo: 3))
+        try snapshots.save(snapshot("2611.42", account: acc.id, daysAgo: 0))
+
+        XCTAssertEqual(try sut.execute(.init(id: acc.id)), Decimal(string: "2611.42")!,
+                       "latest market value; the deposit is already inside it")
+    }
+
+    func test_executeAll_mixesLedgerAndMarketAccounts() throws {
+        let bank = account("100")
+        let brokerage = account("0")
+        try accounts.save(bank)
+        try accounts.save(brokerage)
+        try transactions.save(txn("-40", account: bank.id))
+        try snapshots.save(snapshot("5000", account: brokerage.id, daysAgo: 1))
+
+        let balances = try sut.executeAll()
+
+        XCTAssertEqual(balances[bank.id], Decimal(string: "60")!, "ledger account unaffected")
+        XCTAssertEqual(balances[brokerage.id], Decimal(string: "5000")!)
     }
 }

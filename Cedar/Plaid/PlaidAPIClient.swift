@@ -35,9 +35,13 @@ struct PlaidAPIClient {
     /// mode* against an existing Item — used to re-authorize a connection and
     /// grant Cedar a newly-opened account without adding a second Item (so no
     /// extra Plaid slot is consumed). New-connection calls omit it.
+    ///
+    /// `product` picks what a new Item is created for — `.investments` for a
+    /// brokerage. Ignored in update mode, which can't change an Item's products.
     func createLinkToken(
         clientUserID: String,
-        accessToken: String? = nil
+        accessToken: String? = nil,
+        product: PlaidProduct = .transactions
     ) async throws -> CreateLinkTokenResponse {
         let creds = try credentials()
         var body: [String: Any] = [
@@ -77,7 +81,7 @@ struct PlaidAPIClient {
             body["access_token"] = accessToken
             body["update"] = ["account_selection_enabled": true]
         } else {
-            body["products"] = ["transactions"]
+            body["products"] = [product.rawValue]
         }
         return try await post("/link/token/create", body: body)
     }
@@ -182,6 +186,22 @@ struct PlaidAPIClient {
             "access_token": accessToken,
         ]
         return try await post("/accounts/get", body: body)
+    }
+
+    /// Current positions for every investment account on the Item, with the
+    /// securities they reference and each account's balance. Covered by the
+    /// Item's Investments Holdings subscription (billed monthly per Item, not
+    /// per call), so calling it on every sync costs nothing extra. Only call
+    /// it on an Item that already has `investments` — on any other Item it
+    /// would add the product and start that subscription.
+    func getInvestmentHoldings(accessToken: String) async throws -> InvestmentHoldingsResponse {
+        let creds = try credentials()
+        let body: [String: Any] = [
+            "client_id": creds.clientID,
+            "secret": creds.secret,
+            "access_token": accessToken,
+        ]
+        return try await post("/investments/holdings/get", body: body)
     }
 
     /// Tells Plaid to delete the Item entirely. Frees the Trial-plan
@@ -366,6 +386,47 @@ struct PlaidInstitution: Decodable {
 struct PlaidItem: Decodable {
     let item_id: String
     let institution_id: String?
+    /// Products added to the Item. Usually equal to `billed_products`; both are
+    /// read so a product counts as present if either list carries it.
+    var products: [String]? = nil
+    var billed_products: [String]? = nil
+
+    /// Whether the Item already has `product`, so calling that product's
+    /// endpoints won't add it (and a new subscription) as a side effect.
+    func has(_ product: PlaidProduct) -> Bool {
+        (products ?? []).contains(product.rawValue)
+            || (billed_products ?? []).contains(product.rawValue)
+    }
+}
+
+struct InvestmentHoldingsResponse: Decodable {
+    let accounts: [PlaidAccount]
+    let holdings: [PlaidHolding]
+    let securities: [PlaidSecurity]
+}
+
+/// One position in an investment account. `institution_value` is the
+/// brokerage's own valuation (quantity × its last price).
+struct PlaidHolding: Decodable {
+    let account_id: String
+    let security_id: String
+    let quantity: Double
+    let institution_price: Double
+    let institution_value: Double
+    let cost_basis: Double?
+    let iso_currency_code: String?
+    let institution_price_as_of: String?
+}
+
+/// Security details shared by every holding that references it.
+struct PlaidSecurity: Decodable {
+    let security_id: String
+    let name: String?
+    let ticker_symbol: String?
+    /// cash, cryptocurrency, derivative, equity, etf, fixed income, loan,
+    /// mutual fund, other.
+    let type: String?
+    let iso_currency_code: String?
 }
 
 struct PlaidAccount: Decodable {

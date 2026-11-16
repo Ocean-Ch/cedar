@@ -360,8 +360,13 @@ private extension SettingsView {
                             Divider().overlay(Color.appOutlineVariant.opacity(0.3))
                         }
                     }
-                    HStack {
+                    HStack(spacing: AppSpacing.sm) {
                         Spacer()
+                        PillButton(
+                            label: "Link a Brokerage",
+                            style: .secondary,
+                            action: { viewModel.bankSync.startConnectBrokerage() }
+                        )
                         PillButton(
                             label: "Connect Another Institution",
                             style: .secondary,
