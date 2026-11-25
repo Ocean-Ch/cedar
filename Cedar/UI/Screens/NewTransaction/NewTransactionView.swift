@@ -32,7 +32,8 @@ struct NewTransactionView: View {
             errorMessage: viewModel.errorMessage,
             primaryLabel: viewModel.saveButtonLabel,
             primaryAction: { viewModel.save() },
-            didSave: viewModel.didSave
+            didSave: viewModel.didSave,
+            startsFocused: !viewModel.isEditing
         ) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 kindToggleSection
@@ -41,10 +42,7 @@ struct NewTransactionView: View {
                 contextSection
                 recurrenceSection
 
-                Divider()
-                    .overlay(Color.appOutlineVariant.opacity(0.4))
-                    .padding(.vertical, AppSpacing.xs)
-
+                // Space, not a rule, separates the essentials from the extras.
                 tagsSection
                 memoSection
                 receiptAttachRow
@@ -92,7 +90,10 @@ private extension NewTransactionView {
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
             HStack(alignment: .center, spacing: AppSpacing.md) {
-                HeroAmountField(mode: .editable(text: $viewModel.amountText))
+                HeroAmountField(
+                    mode: .editable(text: $viewModel.amountText),
+                    currencyCode: viewModel.effectiveCurrency
+                )
                 // Entry denomination — defaults to the account's currency;
                 // picking another converts on save (rate hint below).
                 InlineDropdownPicker(
@@ -114,10 +115,6 @@ private extension NewTransactionView {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
-            Rectangle()
-                .fill(Color.appOutlineVariant.opacity(0.6))
-                .frame(height: 1)
-                .padding(.top, AppSpacing.xs)
         }
     }
 }
@@ -227,10 +224,7 @@ private extension NewTransactionView {
             }
         }
         .padding(AppSpacing.md)
-        .overlay {
-            RoundedRectangle(cornerRadius: AppRadius.lg)
-                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
-        }
+        .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLow))
         .animation(.easeInOut(duration: 0.2), value: viewModel.isRepeating)
     }
 
@@ -393,7 +387,8 @@ private extension NewTransactionView {
             .padding(.horizontal, AppSpacing.md)
             .padding(.vertical, AppSpacing.sm + 2)
             .overlay {
-                RoundedRectangle(cornerRadius: AppRadius.lg)
+                // Dashed: a drop zone, not a field.
+                RoundedRectangle(cornerRadius: AppRadius.xl)
                     .stroke(
                         Color.appOutlineVariant.opacity(0.5),
                         style: StrokeStyle(lineWidth: 1, dash: [4, 3])

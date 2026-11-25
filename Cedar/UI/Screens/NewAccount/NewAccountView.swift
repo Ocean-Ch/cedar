@@ -87,10 +87,6 @@ private extension NewAccountView {
 
             HeroAmountField(mode: .editable(text: $viewModel.openingBalanceText))
 
-            Rectangle()
-                .fill(Color.appOutlineVariant.opacity(0.6))
-                .frame(height: 1)
-                .padding(.top, AppSpacing.xs)
 
             Text("Recorded as of today's date.")
                 .font(.appBody)

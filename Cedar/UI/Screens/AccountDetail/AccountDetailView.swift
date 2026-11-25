@@ -428,7 +428,6 @@ private extension AccountDetailView {
             VStack(spacing: 0) {
                 holdingsHeaderRow
                 ForEach(viewModel.holdingDisplays) { holding in
-                    Divider().overlay(Color.appOutlineVariant.opacity(0.4))
                     holdingRow(holding)
                 }
             }
@@ -473,7 +472,7 @@ private extension AccountDetailView {
                         .lineLimit(1)
                         .fixedSize()
                 }
-                .appLabelStyle()
+                .font(.appCaption)
                 .foregroundStyle(Color.appOnSurfaceVariant)
             }
             .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)

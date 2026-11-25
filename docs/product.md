@@ -44,6 +44,18 @@ Sectioning is achieved through tonal shifts in the surface palette (`surface` �
 
 Aggregate numbers (net worth, account balances, hero totals) use Cormorant Garamond at Light or Regular. Individual transactions, labels, form fields, and chrome use Inter. Never override the serif's weight — escalate hierarchy with size and color, not boldness. The serif is already designed.
 
+### Two shapes, never mixed in a control
+
+Capsules are controls — buttons, pills, toggles, segmented tracks, chips, search (`AppRadius.full`). Rounded rectangles are surfaces — cards, panels, sheets, and form fields (`AppRadius.xl`). Fields are softly filled, never outlined. Smaller radii are for small inner marks only. A screen that sets a 4pt square beside a capsule beside a 12pt "almost pill" reads as assembled, not designed.
+
+### Capitals are for labels, not sentences
+
+`appLabelStyle` (uppercase, tracked) is for short labels — a field name, a section eyebrow, a figure's caption. A sentence explaining a control uses `appCaptionStyle`, in sentence case. A capitalised sentence is shouted, and harder to read.
+
+### Forms are working surfaces
+
+A sheet's title names the task at sheet size (`appHeadlineSm`), and names it the same way as the button that opened it ("New Transaction"). Its amount is set at form size (`appDisplayMd`), not hero size. An edit sheet opens with nothing selected.
+
 ### Generous whitespace, intentional asymmetry
 
 If a layout feels slightly crowded, double the padding. Hero numbers offset left; descriptive context offset right. The grid should breathe.

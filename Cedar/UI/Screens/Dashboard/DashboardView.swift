@@ -136,7 +136,7 @@ private extension DashboardView {
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurface)
                 Text("Categorize them, or mark them as seen to keep them out of the way.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 

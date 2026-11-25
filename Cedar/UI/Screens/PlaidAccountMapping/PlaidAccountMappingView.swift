@@ -45,7 +45,7 @@ struct PlaidAccountMappingView: View {
                 .font(.appHeadlineSm)
                 .foregroundStyle(Color.appPrimary)
             Text("We found \(viewModel.rows.count) \(viewModel.rows.count == 1 ? "account" : "accounts"). Choose where each one should land in Cedar.")
-                .appLabelStyle()
+                .appCaptionStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
         }
     }
@@ -55,7 +55,6 @@ struct PlaidAccountMappingView: View {
     private func rowCard(_ row: PlaidAccountMappingViewModel.Row) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             rowHeader(row)
-            Divider().overlay(Color.appOutlineVariant.opacity(0.4))
             kindPicker(row)
             switch row.kind {
             case .createNew:
@@ -155,7 +154,7 @@ struct PlaidAccountMappingView: View {
     private func linkExistingFields(_ row: PlaidAccountMappingViewModel.Row) -> some View {
         if viewModel.existingAccounts.isEmpty {
             Text("No existing Cedar accounts. Create a new one above.")
-                .appLabelStyle()
+                .appCaptionStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
         } else {
             SearchableSinglePicker(

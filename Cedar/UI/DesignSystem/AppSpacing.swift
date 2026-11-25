@@ -19,7 +19,10 @@ enum AppSpacing {
 }
 
 // MARK: - Corner Radius Scale
-// Source of truth: docs/design-philosophy.md §4
+// Two shape families, never mixed within a control:
+//   • Capsules (`full`) — controls: buttons, pills, toggles, chips, search.
+//   • Rounded rectangles (`xl`) — surfaces: cards, panels, sheets, fields.
+// `lg` / `default` are for small inner marks only (icon badges, swatches).
 
 enum AppRadius {
     /// 2pt — minimal, almost square. Small chips, tags.
@@ -28,6 +31,8 @@ enum AppRadius {
     static let lg:         CGFloat = 4
     /// 8pt — large panels, modals. Preferred for most containers.
     static let xl:         CGFloat = 8
-    /// 12pt — pills, avatar circles.
-    static let full:       CGFloat = 12
+    /// A true capsule at any height — pills, chips, segmented tracks,
+    /// search. (Was 12pt, which drew almost-but-not-quite pills beside real
+    /// `Capsule()`s.)
+    static let full:       CGFloat = 999
 }

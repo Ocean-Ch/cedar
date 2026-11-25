@@ -23,7 +23,8 @@ struct EditAccountView: View {
             errorMessage: viewModel.errorMessage,
             primaryLabel: "Save Changes",
             primaryAction: { viewModel.save() },
-            didSave: viewModel.didSave
+            didSave: viewModel.didSave,
+            startsFocused: false
         ) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 nameField
@@ -92,10 +93,6 @@ private extension EditAccountView {
                 )
             )
 
-            Rectangle()
-                .fill(Color.appOutlineVariant.opacity(0.6))
-                .frame(height: 1)
-                .padding(.top, AppSpacing.xs)
 
             Text("Updated automatically through transactions.")
                 .font(.appBody)

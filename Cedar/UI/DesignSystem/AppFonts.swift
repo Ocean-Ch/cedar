@@ -109,6 +109,12 @@ extension Font {
         cormorant(FontName.cormorantLight, size: 56, relativeTo: .largeTitle)
     }
 
+    /// 44pt · Light (300) — the amount a form is about (new transaction,
+    /// account balance). A form is a working surface, not a hero moment.
+    static var appDisplayMd: Font {
+        cormorant(FontName.cormorantLight, size: 44, relativeTo: .largeTitle)
+    }
+
     /// 32pt · Regular (400) — page titles, section headers.
     static var appHeadline: Font {
         cormorant(FontName.cormorantRegular, size: 32, relativeTo: .title)
@@ -157,6 +163,12 @@ extension Font {
         Font.custom(FontName.interMedium, size: 11, relativeTo: .caption)
     }
 
+    /// 12pt · Regular (400) — supporting sentences under a control. Use
+    /// via `.appCaptionStyle()`; never uppercased.
+    static var appCaption: Font {
+        Font.custom(FontName.interRegular, size: 12, relativeTo: .caption)
+    }
+
     /// 13pt · System monospaced — copyable config values shown verbatim
     /// (e.g. the Plaid OAuth redirect URI). Monospace signals "copy this
     /// exactly" and keeps long technical strings legible.
@@ -168,6 +180,26 @@ extension Font {
         #else
         Font.system(.footnote, design: .monospaced)   // 13pt at default size
         #endif
+    }
+}
+
+// MARK: - Caption style modifier
+// Sentences that support a control — a setting's explanation, a sheet's
+// footnote. Sentence case: ALL CAPS is for short labels; a capitalised
+// sentence is shouted, and harder to read.
+
+struct AppCaptionStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.appCaption)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+extension View {
+    /// Applies the Caption typography role: Inter 12pt Regular, sentence case.
+    func appCaptionStyle() -> some View {
+        modifier(AppCaptionStyle())
     }
 }
 

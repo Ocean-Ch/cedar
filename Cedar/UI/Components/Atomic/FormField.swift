@@ -1,8 +1,8 @@
 import SwiftUI
 
 // MARK: - FormField
-// Bordered pill with the label sitting *inside* the container on top of the
-// value. The single field vocabulary across every modal form sheet — text
+// A softly filled field with the label sitting *inside* it, on top of the
+// value — tone, not a border, marks the field. The single field vocabulary across every modal form sheet — text
 // inputs, dropdown triggers, and date/popover triggers all wear this same
 // silhouette so a form reads as one coherent surface.
 //
@@ -27,10 +27,7 @@ struct FormField<Content: View>: View {
         .padding(.vertical, AppSpacing.sm + 2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .overlay {
-            RoundedRectangle(cornerRadius: AppRadius.lg)
-                .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
-        }
+        .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLow))
     }
 }
 

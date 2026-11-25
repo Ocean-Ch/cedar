@@ -43,7 +43,7 @@ private extension RulesView {
                     .font(.appHeadline)
                     .foregroundStyle(Color.appOnSurface)
                 Text("Run in order on every new transaction. A rule's category is trusted — it skips review.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
@@ -104,7 +104,7 @@ private extension RulesView {
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
             Text("Create one here, or right-click any transaction and choose “Always categorize like this…”.")
-                .appLabelStyle()
+                .appCaptionStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
                 .multilineTextAlignment(.center)
         }

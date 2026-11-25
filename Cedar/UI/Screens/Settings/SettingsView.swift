@@ -44,6 +44,11 @@ struct SettingsView: View {
                 versionFooter
             }
             .frame(maxWidth: 880, alignment: .leading)
+            #if os(macOS)
+            // Narrower than other pages (it's a form), but it starts at the
+            // same left edge — centring it made the page jump on switching.
+            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
+            #endif
             #if os(iOS)
             .padding(.horizontal, AppSpacing.md + AppSpacing.xs)
             .padding(.vertical, AppSpacing.sm)
@@ -205,7 +210,7 @@ private extension SettingsView {
                     .foregroundStyle(Color.appOnSurface)
                 if let caption {
                     Text(caption)
-                        .appLabelStyle()
+                        .appCaptionStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
                 }
             }
@@ -358,10 +363,7 @@ private extension SettingsView {
                 } else {
                     ForEach(viewModel.bankSync.connections) { connection in
                         bankSyncRow(connection)
-                            .padding(.vertical, AppSpacing.xs)
-                        if connection.id != viewModel.bankSync.connections.last?.id {
-                            Divider().overlay(Color.appOutlineVariant.opacity(0.3))
-                        }
+                            .padding(.vertical, AppSpacing.sm)
                     }
                     HStack(spacing: AppSpacing.sm) {
                         Spacer()
@@ -526,12 +528,12 @@ private extension SettingsView {
     /// no extra slot); Forget removes a dead / wrong-environment token.
     var recoverableConnectionsSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Divider().overlay(Color.appOutlineVariant.opacity(0.3))
+            TaperedBranchDivider()
             Text("Recover a previous connection")
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurface)
             Text("These banks still have a saved access token but lost their sync record. Restore reuses the existing Plaid connection — no new login, no extra Plaid slot.")
-                .appLabelStyle()
+                .appCaptionStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(viewModel.bankSync.orphanedTokenTags, id: \.self) { tag in
@@ -712,7 +714,7 @@ private extension SettingsView {
                     Spacer()
                 }
                 Text("Opened a new account or card your bank hasn't shared yet? Add it here.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
 
                 HStack(spacing: AppSpacing.sm) {
@@ -730,7 +732,7 @@ private extension SettingsView {
                 }
                 .padding(.top, AppSpacing.xs)
                 Text("Missing older transactions? This asks your bank for everything again.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
             .padding(.leading, AppSpacing.md)
@@ -774,10 +776,6 @@ private extension SettingsView {
                     .fixedSize()
                 }
                 .padding(.vertical, AppSpacing.sm)
-
-                if acct.account_id != accounts.last?.account_id {
-                    Divider().overlay(Color.appOutlineVariant.opacity(0.25))
-                }
             }
         }
         .padding(.leading, AppSpacing.md)
@@ -810,10 +808,6 @@ private extension SettingsView {
                     .fixedSize()
                 }
                 .padding(.vertical, AppSpacing.sm)
-
-                if row.id != rows.last?.id {
-                    Divider().overlay(Color.appOutlineVariant.opacity(0.25))
-                }
             }
         }
         .padding(.leading, AppSpacing.md)
@@ -941,7 +935,7 @@ private extension SettingsView {
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurface)
                 Text("Re-syncs re-imported the same bank transactions.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
             Spacer(minLength: AppSpacing.sm)
