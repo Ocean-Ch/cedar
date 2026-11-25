@@ -36,6 +36,9 @@ struct DeltaPill: View {
             isPositive ? Color.appPrimaryFixed : Color.appSecondaryContainer
         )
         .clipShape(Capsule())
+        .lineLimit(1)
+        // A figure must never break across lines ("+15." / "9%").
+        .fixedSize()
     }
 }
 

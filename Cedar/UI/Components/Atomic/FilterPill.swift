@@ -20,6 +20,7 @@ struct FilterPill: View {
             FilterPillLabel(label: label, isActive: isActive, showsChevron: showsChevron)
         }
         .buttonStyle(.plain)
+        .fixedSize()
     }
 }
 
@@ -56,6 +57,7 @@ private struct FilterPillLabel: View {
         HStack(spacing: AppSpacing.xs) {
             Text(label)
                 .appLabelStyle()
+                .lineLimit(1)
                 .foregroundStyle(
                     isActive ? Color.appOnSurface : Color.appOnSurfaceVariant
                 )

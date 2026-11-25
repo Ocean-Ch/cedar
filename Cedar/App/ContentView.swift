@@ -128,6 +128,12 @@ struct ContentView: View {
             #endif
         }
         .navigationSplitViewStyle(.balanced)
+        #if os(macOS)
+        // The window's floor: every screen keeps ~700pt beside the sidebar,
+        // enough for its controls to re-flow (`ViewThatFits`) rather than
+        // squeeze. Below it nothing reads well, so the window stops there.
+        .frame(minWidth: 920, minHeight: 700)
+        #endif
         .onChange(of: detailAccount) { _, account in
             if account == nil { accountsViewModel.load() }
         }
@@ -157,7 +163,7 @@ struct ContentView: View {
             NewTransactionView(viewModel: newTransactionViewModel)
                 // Keep the modal aligned with the design reference instead of
                 // collapsing to a fitted width on macOS.
-                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+                .transactionSheetFrame()
         }
         .sheet(isPresented: $showNewAccount, onDismiss: {
             guard newAccountViewModel.didSave else { return }

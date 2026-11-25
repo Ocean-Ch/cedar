@@ -27,6 +27,9 @@ struct SegmentedPillPicker<Value: Hashable>: View {
         .padding(AppSpacing.xs)
         .background(Color.appSurfaceBright.opacity(0.8))
         .clipShape(Capsule())
+        // Never compress: a squeezed picker wraps its labels a letter per
+        // line. Rows that can't fit it re-flow instead (`ViewThatFits`).
+        .fixedSize()
     }
 
     private func pill(_ segment: Segment) -> some View {
@@ -36,6 +39,7 @@ struct SegmentedPillPicker<Value: Hashable>: View {
         } label: {
             Text(segment.label)
                 .appLabelStyle()
+                .lineLimit(1)
                 .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appPrimary)
                 .padding(.horizontal, AppSpacing.sm)
                 .padding(.vertical, AppSpacing.xs)

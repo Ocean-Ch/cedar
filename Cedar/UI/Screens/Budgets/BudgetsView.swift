@@ -30,7 +30,11 @@ struct BudgetsView: View {
                 TaperedBranchDivider()
                 allocationLedgerSection
             }
+            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
             .padding(AppSpacing.xl)
+            // Fill the scroll view, so it — and its scrollbar — span the
+            // window; the capped column above sits centered inside.
+            .frame(maxWidth: .infinity)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
@@ -176,7 +180,9 @@ private extension BudgetsView {
             }
 
             if viewModel.hasBudgets {
-                let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+                // As many as fit at a readable width — a fixed three squeezed
+                // each card in a narrow window.
+                let columns = [GridItem(.adaptive(minimum: 240), spacing: AppSpacing.md)]
                 LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                     ForEach(viewModel.categoryRows) { row in
                         BudgetCard(
@@ -193,12 +199,26 @@ private extension BudgetsView {
         }
     }
 
+    /// Says what a budget is before asking for one — a bare button under an
+    /// empty ring read as a broken screen, not a starting point.
     var emptyAllocationState: some View {
-        PillButton(label: "Add Budget", style: .secondary, size: .large) {
-            onAddBudget?()
+        VStack(spacing: AppSpacing.md) {
+            Text("No budgets yet")
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appOnSurface)
+            Text("Give a category a monthly or weekly limit, and Cedar tracks how fast you're spending against it — here and on the dashboard.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+                .fixedSize(horizontal: false, vertical: true)
+            PillButton(label: "Add Budget", style: .secondary, size: .large) {
+                onAddBudget?()
+            }
+            .padding(.top, AppSpacing.xs)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, AppSpacing.xxl * 1.5)
+        .padding(.vertical, AppSpacing.xxl)
     }
 }
 

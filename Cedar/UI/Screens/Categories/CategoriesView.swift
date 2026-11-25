@@ -40,7 +40,11 @@ struct CategoriesView: View {
                 gridSection
                 tagsSection
             }
+            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
             .padding(AppSpacing.xl)
+            // Fill the scroll view, so it — and its scrollbar — span the
+            // window; the capped column above sits centered inside.
+            .frame(maxWidth: .infinity)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
@@ -192,23 +196,40 @@ private extension CategoriesView {
     /// the taxonomy, so they sit with the other taxonomy actions rather than
     /// competing with the month pill in the header.
     var gridControlsSection: some View {
-        HStack(alignment: .center, spacing: AppSpacing.md) {
-            kindFilterPills
-            PillButton(label: "Add Category", style: .secondary) {
-                onAddCategory?()
+        // One line when there's room; otherwise the actions take a second
+        // line under the filter and sort, which keep their opposite edges.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: AppSpacing.md) {
+                kindFilterPills
+                categoryActions
+                Spacer(minLength: AppSpacing.md)
+                sortMenu
             }
-            utilityPill(icon: "arrow.triangle.branch", label: "Rules") {
-                showRules = true
-            }
-            .help("Auto-categorization rules — run on every new transaction.")
-            if viewModel.missingSystemCount > 0 {
-                utilityPill(icon: "arrow.counterclockwise", label: "Restore Defaults") {
-                    viewModel.restoreDefaults()
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                HStack(alignment: .center, spacing: AppSpacing.md) {
+                    kindFilterPills
+                    Spacer(minLength: AppSpacing.md)
+                    sortMenu
                 }
-                .help("Re-add the \(viewModel.missingSystemCount) built-in \(viewModel.missingSystemCount == 1 ? "category" : "categories") you've removed.")
+                HStack(alignment: .center, spacing: AppSpacing.md) { categoryActions }
             }
-            Spacer()
-            sortMenu
+        }
+    }
+
+    @ViewBuilder
+    var categoryActions: some View {
+        PillButton(label: "Add Category", style: .secondary) {
+            onAddCategory?()
+        }
+        utilityPill(icon: "arrow.triangle.branch", label: "Rules") {
+            showRules = true
+        }
+        .help("Auto-categorization rules — run on every new transaction.")
+        if viewModel.missingSystemCount > 0 {
+            utilityPill(icon: "arrow.counterclockwise", label: "Restore Defaults") {
+                viewModel.restoreDefaults()
+            }
+            .help("Re-add the \(viewModel.missingSystemCount) built-in \(viewModel.missingSystemCount == 1 ? "category" : "categories") you've removed.")
         }
     }
 
@@ -230,6 +251,7 @@ private extension CategoriesView {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .fixedSize()
     }
 
     var sortMenu: some View {

@@ -11,6 +11,11 @@ enum AppSpacing {
     static let lg:  CGFloat = 24
     static let xl:  CGFloat = 32
     static let xxl: CGFloat = 48
+
+    /// Widest a screen's content column grows on the Mac. Past it the page
+    /// keeps its width and the window's extra room becomes margin, so card
+    /// rows and ledgers stay scannable on a wide or ultrawide display.
+    static let pageMaxWidth: CGFloat = 1240
 }
 
 // MARK: - Corner Radius Scale

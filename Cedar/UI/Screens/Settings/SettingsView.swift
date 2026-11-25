@@ -50,6 +50,9 @@ struct SettingsView: View {
             #else
             .padding(.horizontal, AppSpacing.xl)
             .padding(.vertical, AppSpacing.lg)
+            // Fill the scroll view, so it — and its scrollbar — span the
+            // window; the capped column above sits centered inside.
+            .frame(maxWidth: .infinity)
             #endif
         }
         .background(Color.appSurface)
@@ -596,14 +599,37 @@ private extension SettingsView {
             bankActionPills(connection)
         }
         #else
-        HStack(spacing: AppSpacing.sm) {
-            bankActionPills(connection)
+        // One band when it fits; in a narrow window Disconnect drops to its
+        // own line, still apart from the safe actions and on the far edge.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: AppSpacing.sm) {
+                bankActionPills(connection)
+            }
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                HStack(spacing: AppSpacing.sm) { safeBankActionPills(connection) }
+                HStack {
+                    Spacer(minLength: 0)
+                    disconnectPill(connection)
+                }
+            }
         }
         #endif
     }
 
     @ViewBuilder
     func bankActionPills(_ connection: PlaidConnection) -> some View {
+        safeBankActionPills(connection)
+
+        // Destructive action sits apart from the safe ones.
+        #if os(macOS)
+        Spacer(minLength: AppSpacing.md)
+        #endif
+
+        disconnectPill(connection)
+    }
+
+    @ViewBuilder
+    func safeBankActionPills(_ connection: PlaidConnection) -> some View {
         PillButton(icon: nil, label: "Sync Now", style: .secondary) {
             viewModel.bankSync.syncNow(connection: connection)
         }
@@ -632,12 +658,9 @@ private extension SettingsView {
         }
         .disabled(isSyncing(connection))
         .help("Re-derive opening balances so Cedar matches the balances this bank reports right now. Rarely needed.")
+    }
 
-        // Destructive action sits apart from the safe ones.
-        #if os(macOS)
-        Spacer(minLength: AppSpacing.md)
-        #endif
-
+    func disconnectPill(_ connection: PlaidConnection) -> some View {
         PillButton(icon: nil, label: "Disconnect", style: .destructive) {
             viewModel.bankSync.requestDisconnect(connection)
         }

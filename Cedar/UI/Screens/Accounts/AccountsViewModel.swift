@@ -423,9 +423,12 @@ final class AccountsViewModel {
         guard let stats = periodStatsMap[account.id] else { return (nil, nil, nil, nil, nil) }
         let chips = stats.chipValues(for: account.type)
         // Always return formatted values (even $0) so every card renders the
-        // flow row and keeps a consistent height across the grid.
-        let inflow = formatCurrency(chips.inflow, code: account.currency)
-        let outflow = formatCurrency(chips.outflow, code: account.currency)
+        // flow row and keeps a consistent height across the grid — except on
+        // a market-valued account, whose ledger never sees its spending or
+        // income: there "$0 in · $0 out" would be a claim, not a figure.
+        let isMarketValued = !(valueSnapshotsByAccount[account.id] ?? []).isEmpty
+        let inflow = isMarketValued ? nil : formatCurrency(chips.inflow, code: account.currency)
+        let outflow = isMarketValued ? nil : formatCurrency(chips.outflow, code: account.currency)
         // Transfer chips surface only when non-zero — an extra chip on every
         // card would be noise. Gross per direction, never netted.
         let transfersIn = chips.transfersIn == 0

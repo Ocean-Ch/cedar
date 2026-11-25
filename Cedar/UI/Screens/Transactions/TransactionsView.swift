@@ -31,13 +31,17 @@ struct TransactionsView: View {
                 }
                 transactionTable
             }
+            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
             .padding(AppSpacing.xl)
+            // Fill the scroll view, so it — and its scrollbar — span the
+            // window; the capped column above sits centered inside.
+            .frame(maxWidth: .infinity)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
             NewTransactionView(viewModel: viewModel.makeEditViewModel(for: txn))
-                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+                .transactionSheetFrame()
         }
         .alert(
             "Delete this transaction?",
@@ -90,38 +94,58 @@ private extension TransactionsView {
 // MARK: - Filter row
 
 private extension TransactionsView {
+    /// One line when there's room; otherwise search and the count drop to
+    /// a second line rather than squeezing the pills.
     var filterRow: some View {
-        HStack(spacing: AppSpacing.sm) {
-            FilterPillMenu(label: viewModel.dateFilterLabel, isActive: viewModel.isDateFilterActive) {
-                dateFilterPicker
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: AppSpacing.sm) {
+                filterPills
+                Spacer(minLength: AppSpacing.md)
+                searchField
+                transactionCount
             }
-            FilterPillMenu(label: viewModel.categoryFilterLabel, isActive: viewModel.isCategoryFilterActive) {
-                categoryFilterPicker
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                HStack(spacing: AppSpacing.sm) { filterPills }
+                HStack(spacing: AppSpacing.sm) {
+                    searchField
+                    Spacer(minLength: AppSpacing.md)
+                    transactionCount
+                }
             }
-            FilterPillMenu(label: viewModel.tagFilterLabel, isActive: viewModel.isTagFilterActive) {
-                tagFilterPicker
-            }
-
-            // The review entry point: every uncategorized, non-transfer row.
-            // Hidden while there's nothing uncategorized; kept visible while
-            // active (even at zero) so it can still be toggled off.
-            if viewModel.isReviewFilterActive || viewModel.uncategorizedCount > 0 {
-                FilterPill(
-                    label: "Uncategorized (\(viewModel.uncategorizedCount))",
-                    isActive: viewModel.isReviewFilterActive,
-                    showsChevron: false,
-                    action: { viewModel.toggleReviewFilter() }
-                )
-            }
-
-            Spacer()
-
-            searchField
-
-            Text("Showing \(viewModel.totalCount) Transactions")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
         }
+    }
+
+    @ViewBuilder
+    var filterPills: some View {
+        FilterPillMenu(label: viewModel.dateFilterLabel, isActive: viewModel.isDateFilterActive) {
+            dateFilterPicker
+        }
+        FilterPillMenu(label: viewModel.categoryFilterLabel, isActive: viewModel.isCategoryFilterActive) {
+            categoryFilterPicker
+        }
+        FilterPillMenu(label: viewModel.tagFilterLabel, isActive: viewModel.isTagFilterActive) {
+            tagFilterPicker
+        }
+
+        // The review entry point: every uncategorized, non-transfer row.
+        // Hidden while there's nothing uncategorized; kept visible while
+        // active (even at zero) so it can still be toggled off.
+        if viewModel.isReviewFilterActive || viewModel.uncategorizedCount > 0 {
+            FilterPill(
+                label: "Uncategorized (\(viewModel.uncategorizedCount))",
+                isActive: viewModel.isReviewFilterActive,
+                showsChevron: false,
+                action: { viewModel.toggleReviewFilter() }
+            )
+        }
+    }
+
+    var transactionCount: some View {
+        Text("Showing \(viewModel.totalCount) Transactions")
+            .appLabelStyle()
+            .foregroundStyle(Color.appOnSurfaceVariant)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     /// Live merchant search, styled as a wide sibling of the filter pills:
