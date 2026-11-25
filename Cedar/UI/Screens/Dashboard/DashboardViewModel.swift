@@ -130,6 +130,18 @@ final class DashboardViewModel {
 
     // MARK: - Init
 
+    /// A Top Categories row's drill-in: that category this month — the
+    /// period the card's figures cover.
+    func makeCategoryTransactionsViewModel(for category: Category) -> CategoryTransactionsViewModel {
+        let now = Date()
+        return CategoryTransactionsViewModel(
+            container: container,
+            category: category,
+            period: Calendar.current.dateInterval(of: .month, for: now),
+            periodLabel: now.formatted(.dateTime.month(.wide).year())
+        )
+    }
+
     init(container: DependencyContainer) {
         self.container = container
         self.getNetWorthUseCase = container.getNetWorth

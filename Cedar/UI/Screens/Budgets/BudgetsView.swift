@@ -15,6 +15,8 @@ struct BudgetsView: View {
     @State private var viewModel: BudgetsViewModel
     @State private var editingRow: CategoryBudgetRow?
     @State private var pendingDelete: CategoryBudgetRow?
+    /// The budget whose spending is open in the drill-in sheet.
+    @State private var viewingRow: CategoryBudgetRow?
     var onAddBudget: (() -> Void)?
 
     init(viewModel: BudgetsViewModel, onAddBudget: (() -> Void)? = nil) {
@@ -38,6 +40,9 @@ struct BudgetsView: View {
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
+        .sheet(item: $viewingRow, onDismiss: { viewModel.load() }) { row in
+            CategoryTransactionsView(viewModel: viewModel.makeCategoryTransactionsViewModel(for: row))
+        }
         .sheet(item: $editingRow, onDismiss: { viewModel.load() }) { row in
             NewBudgetView(viewModel: viewModel.makeEditViewModel(for: row.budget))
         }
@@ -191,6 +196,10 @@ private extension BudgetsView {
                             onEdit: { editingRow = row },
                             onDelete: { pendingDelete = row }
                         )
+                        // Whole-card tap shows what the budget is made of —
+                        // the hover edit/delete buttons sit above it and win.
+                        .contentShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+                        .onTapGesture { viewingRow = row }
                     }
                 }
             } else {

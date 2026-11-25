@@ -170,7 +170,8 @@ private extension CategoriesView {
             totalLabel: viewModel.periodTotalLabel,
             totalFormatted: viewModel.expenseTotalFormatted,
             emptyMessage: "Tag a few expenses to surface where it goes.",
-            legendColumns: 1
+            legendColumns: 1,
+            onSelect: { openCategory(id: $0.id) }
         )
     }
 
@@ -181,8 +182,14 @@ private extension CategoriesView {
             totalLabel: viewModel.periodTotalLabel,
             totalFormatted: viewModel.incomeTotalFormatted,
             emptyMessage: "Tag a few inflows to surface income sources.",
-            legendColumns: 1
+            legendColumns: 1,
+            onSelect: { openCategory(id: $0.id) }
         )
+    }
+
+    /// A panel row opens the same drill-in as the category's card.
+    func openCategory(id: UUID) {
+        viewingCategory = viewModel.categories.first { $0.id == id }
     }
 }
 
@@ -297,7 +304,9 @@ private extension CategoriesView {
 
 private extension CategoriesView {
     var gridSection: some View {
-        let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        // As many as fit at a readable card width (a fixed four left the
+        // amount no room beside its "vs Oct" label in a narrow window).
+        let columns = [GridItem(.adaptive(minimum: 200), spacing: AppSpacing.md)]
         return LazyVGrid(columns: columns, spacing: AppSpacing.md) {
             ForEach(viewModel.filteredCategories) { category in
                 CategoryTaxonomyCard(

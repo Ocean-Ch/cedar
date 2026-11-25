@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - DashboardView
 // Content-area only. The sidebar and toolbar live in ContentView — do not add them here.
 // Layout (top to bottom):
-//   1. Aggregate value header (label + display balance + delta pill)
+//   1. Net worth header (label + display balance + delta pill)
 //   2. Two-column chart row: net-worth line card (~60%) | Budget Health card (~40%)
 //   3. Top Categories card: vivid per-category tiles showing this month's leading spend
 //   4. Recent Activity section: SectionHeader + TransactionRow list
@@ -16,6 +16,7 @@ struct DashboardView: View {
     @State private var selectedChartRange: ChartRange = .allTime
     @State private var editingTransaction: Transaction?
     @State private var pendingDelete: Transaction?
+    @State private var viewingCategory: Category?
     @State private var hoveredNetWorthPoint: NetWorthDataPoint? = nil
     private let topCardHeight: CGFloat = 430
     var onNavigateToBudgets: (() -> Void)?
@@ -72,7 +73,10 @@ struct DashboardView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { txn in
-            Text("\(txn.merchant) will be permanently removed.")
+            Text(DeleteTransactionMessage.text(for: txn))
+        }
+        .sheet(item: $viewingCategory, onDismiss: { viewModel.load() }) { category in
+            CategoryTransactionsView(viewModel: viewModel.makeCategoryTransactionsViewModel(for: category))
         }
     }
 }
@@ -82,7 +86,8 @@ struct DashboardView: View {
 private extension DashboardView {
     var headerSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Aggregate Value")
+            // Same name as the chart below it — one figure, one name.
+            Text("Net Worth")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
@@ -396,10 +401,11 @@ private extension DashboardView {
         CategoryDistributionPanel(
             title: "Top Categories",
             items: viewModel.topCategories,
-            totalLabel: "Tracked Total",
+            totalLabel: "This Month",
             totalFormatted: topCategoriesTotalFormatted,
             emptyMessage: "Categorize a few transactions to surface your leading spend.",
-            legendColumns: 2
+            legendColumns: 2,
+            onSelect: { viewingCategory = viewModel.categoryMap[$0.id] }
         )
     }
 

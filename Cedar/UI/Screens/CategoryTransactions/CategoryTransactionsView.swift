@@ -1,8 +1,9 @@
 import SwiftUI
 
 // MARK: - CategoryTransactionsView
-// Drill-in sheet from the Categories grid: every transaction assigned to the
-// tapped category, newest first. The one mutation offered here is removal —
+// Drill-in sheet for a category — from the Categories grid, the dashboard's
+// Top Categories, or a budget: its transactions for the period the user was
+// looking at (or all time), newest first. The one mutation offered here is removal —
 // hover a row to evict it from the category (with a brief undo window).
 // Everything else (re-categorizing, editing, transfer pairing) stays on the
 // Transactions screen; this surface answers "what's actually in here?".
@@ -37,6 +38,7 @@ struct CategoryTransactionsView: View {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         #endif
         .onAppear { viewModel.load() }
+        .onChange(of: viewModel.showsAllTime) { _, _ in viewModel.load() }
     }
 
     /// Floats over the list's bottom edge after a removal: "Removed from
@@ -82,6 +84,16 @@ private extension CategoryTransactionsView {
             }
 
             Spacer()
+
+            if let periodLabel = viewModel.periodLabel {
+                SegmentedPillPicker<Bool>(
+                    segments: [
+                        .init(label: periodLabel, value: false),
+                        .init(label: "All time", value: true),
+                    ],
+                    selection: $viewModel.showsAllTime
+                )
+            }
 
             // The close button is desktop chrome; on iPhone the navigation
             // bar's back chevron dismisses the pushed screen.
@@ -132,7 +144,7 @@ private extension CategoryTransactionsView {
             Spacer()
         } else if viewModel.transactions.isEmpty {
             Spacer()
-            Text("No transactions in this category yet.")
+            Text(viewModel.emptyMessage)
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurfaceVariant)
                 .padding(AppSpacing.xl)

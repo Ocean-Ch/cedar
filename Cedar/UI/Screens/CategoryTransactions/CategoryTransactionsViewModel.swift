@@ -1,9 +1,12 @@
 import SwiftUI
 
 // MARK: - CategoryTransactionsViewModel
-// Backs the drill-in sheet opened by tapping a card on the Categories grid:
-// every transaction assigned to one category, newest first (repository
-// default order), with a per-currency net total for the header. Rows can be
+// Backs the drill-in sheet opened by tapping a category — a Categories card,
+// a dashboard Top Categories row, or a budget: the transactions assigned to
+// it, newest first (repository default order), with a per-currency net total
+// for the header. Opens on the period the user was looking at (the month on
+// the Categories screen, a budget's current period) so the list adds up to
+// the figure they tapped; one toggle widens it to all time. Rows can be
 // evicted from the category in place (with a brief undo window); everything
 // else about a transaction is still edited on the Transactions screen.
 
@@ -25,6 +28,13 @@ final class CategoryTransactionsViewModel {
     // MARK: - State
 
     let category: Category
+    /// The period the sheet opened on, and its label ("November 2026"). Nil
+    /// when opened without one — then it only ever shows all time.
+    let period: DateInterval?
+    let periodLabel: String?
+    /// Off: just `period`. On: every transaction in the category.
+    /// The view reloads when this flips.
+    var showsAllTime: Bool = false
     var transactions: [Transaction] = []
     var accountMap: [UUID: Account] = [:]
     var errorMessage: String? = nil
@@ -38,8 +48,15 @@ final class CategoryTransactionsViewModel {
 
     // MARK: - Init
 
-    init(container: DependencyContainer, category: Category) {
+    init(
+        container: DependencyContainer,
+        category: Category,
+        period: DateInterval? = nil,
+        periodLabel: String? = nil
+    ) {
         self.category = category
+        self.period = period
+        self.periodLabel = periodLabel
         self.getTransactionsUseCase = container.getTransactions
         self.getAccountsUseCase = container.getAccounts
         self.updateTransactionUseCase = container.updateTransaction
@@ -58,6 +75,13 @@ final class CategoryTransactionsViewModel {
         return MoneyFormat.aggregate(breakdown)
     }
 
+    var emptyMessage: String {
+        if !showsAllTime, let periodLabel {
+            return "Nothing in \(category.name) in \(periodLabel)."
+        }
+        return "No transactions in this category yet."
+    }
+
     var countLabel: String {
         transactions.count == 1 ? "1 transaction" : "\(transactions.count) transactions"
     }
@@ -69,7 +93,10 @@ final class CategoryTransactionsViewModel {
         errorMessage = nil
         do {
             transactions = try getTransactionsUseCase.execute(
-                filter: TransactionFilter(categoryId: category.id)
+                filter: TransactionFilter(
+                    categoryId: category.id,
+                    interval: showsAllTime ? nil : period
+                )
             )
             let accounts = try getAccountsUseCase.execute()
             accountMap = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })

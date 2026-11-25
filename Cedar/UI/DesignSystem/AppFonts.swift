@@ -99,7 +99,7 @@ extension Font {
 
     // ── Serif / Wealth tokens ──────────────────────────────────────────────
 
-    /// 66pt · Light (300) — the dashboard's Aggregate Value hero figure.
+    /// 66pt · Light (300) — the dashboard's net worth hero figure.
     static var appDisplayXl: Font {
         cormorant(FontName.cormorantLight, size: 66, relativeTo: .largeTitle)
     }
