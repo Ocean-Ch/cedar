@@ -151,8 +151,9 @@ private extension CategoryTransactionsView {
             Spacer()
         } else {
             ScrollView {
-                VStack(spacing: AppSpacing.sm) {
-                    ForEach(viewModel.transactions) { txn in
+                // The sheet is the surface; the list inside it is the same
+                // day-grouped list as everywhere else.
+                TransactionList(transactions: viewModel.transactions) { txn in
                         // Category name is omitted from the meta line — every
                         // row here shares the sheet's category; the account
                         // name is the distinguishing context.
@@ -166,13 +167,12 @@ private extension CategoryTransactionsView {
                                 withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
                                     viewModel.removeFromCategory(txn)
                                 }
-                            }
+                            },
+                            showsDate: false
                         )
-                    }
                 }
-                .padding(.horizontal, AppSpacing.xl)
-                .padding(.bottom, AppSpacing.xl)
-                .padding(.top, AppSpacing.sm)
+                .padding(.horizontal, AppSpacing.md)
+                .padding(.bottom, AppSpacing.lg)
             }
         }
     }

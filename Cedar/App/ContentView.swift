@@ -96,7 +96,7 @@ struct ContentView: View {
             SidebarView(selection: selection, onSelect: { destination in
                 detailAccount = nil
                 selection = destination
-            })
+            }, bankSync: container.bankSyncCoordinator)
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
             .id(themeManager.current.id)
         } detail: {

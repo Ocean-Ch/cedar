@@ -319,8 +319,7 @@ private extension AccountDetailView {
                 }
                 .padding(AppSpacing.md)
             } else {
-                VStack(spacing: AppSpacing.sm) {
-                    ForEach(viewModel.displayedTransactions) { txn in
+                TransactionList(transactions: viewModel.displayedTransactions) { txn in
                         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                         TransactionRow(
                             transaction: txn,
@@ -334,9 +333,9 @@ private extension AccountDetailView {
                             pairedLegs: viewModel.pairedLegs(for: txn),
                             onUnmarkTransfer: txn.transferPairId != nil
                                 ? { viewModel.unmarkTransfer(txn.id) }
-                                : nil
+                                : nil,
+                            showsDate: false
                         )
-                        .padding(.horizontal, AppSpacing.md)
                         .contextMenu {
                             if txn.transferPairId != nil {
                                 Button {
@@ -351,9 +350,7 @@ private extension AccountDetailView {
                                 Label("Delete", systemImage: "trash")
                             }
                         }
-                    }
                 }
-                .padding(.vertical, AppSpacing.sm)
             }
 
             if viewModel.hasMore {

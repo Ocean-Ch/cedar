@@ -262,18 +262,13 @@ private extension TransactionsView {
 private extension TransactionsView {
     var transactionTable: some View {
         VStack(alignment: .leading, spacing: 0) {
-            tableHeader
-                .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, AppSpacing.sm)
-
             if viewModel.displayedTransactions.isEmpty {
                 Text(emptyStateMessage)
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .padding(AppSpacing.md)
             } else {
-                VStack(spacing: AppSpacing.sm) {
-                    ForEach(viewModel.displayedTransactions) { txn in
+                TransactionList(transactions: viewModel.displayedTransactions) { txn in
                         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                         let account = viewModel.accountMap[txn.accountId]
                         HStack(spacing: AppSpacing.sm) {
@@ -289,13 +284,13 @@ private extension TransactionsView {
                                 pairedLegs: viewModel.pairedLegs(for: txn),
                                 onUnmarkTransfer: txn.transferPairId != nil
                                     ? { viewModel.unmarkTransfer(txn.id) }
-                                    : nil
+                                    : nil,
+                                showsDate: false
                             )
                             if viewModel.isReviewFilterActive, txn.categoryId == nil, txn.transferPairId == nil {
                                 reviewRowActions(txn)
                             }
                         }
-                        .padding(.horizontal, AppSpacing.md)
                         .contextMenu {
                             if txn.transferPairId == nil {
                                 categoryPickerMenu(for: txn)
@@ -324,9 +319,7 @@ private extension TransactionsView {
                                 }
                             }
                         }
-                    }
                 }
-                .padding(.top, AppSpacing.sm)
             }
 
             if viewModel.hasMore {
@@ -347,30 +340,6 @@ private extension TransactionsView {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 
-    var tableHeader: some View {
-        HStack(spacing: AppSpacing.md) {
-            sortableHeaderLabel("Date")
-                .frame(width: 100, alignment: .leading)
-            sortableHeaderLabel("Description")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            sortableHeaderLabel("Category")
-                .frame(width: 140, alignment: .leading)
-            sortableHeaderLabel("Amount")
-                .frame(width: 100, alignment: .trailing)
-        }
-    }
-
-    func sortableHeaderLabel(_ label: String) -> some View {
-        HStack(spacing: 4) {
-            Text(label)
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-            Image(systemName: "chevron.up.chevron.down")
-                .imageScale(.small)
-                .fontWeight(.thin)
-                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.5))
-        }
-    }
 }
 
 // MARK: - Review row actions
