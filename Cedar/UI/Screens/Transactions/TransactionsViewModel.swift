@@ -13,6 +13,9 @@ final class TransactionsViewModel {
     var allTransactions: [Transaction] = []   // unfiltered — used for stat cards
     var categoryMap: [UUID: Category] = [:]
     var accountMap: [UUID: Account] = [:]
+    /// Market-valued accounts — where an outflow can be recorded as a
+    /// transfer in (see `BrokerageContribution`).
+    var transferDestinations: [Account] = []
     var tags: [Tag] = []
     var isLoading = false
     var errorMessage: String? = nil
@@ -223,6 +226,8 @@ final class TransactionsViewModel {
     private let updateTransactionUseCase: UpdateTransactionUseCase
     private let markTransferUseCase: MarkTransferUseCase
     private let unmarkTransferUseCase: UnmarkTransferUseCase
+    private let markTransferToAccountUseCase: MarkTransferToAccountUseCase
+    private let getAccountValueHistoryUseCase: GetAccountValueHistoryUseCase
     private let markSeenUseCase: MarkSeenUseCase
     private let container: DependencyContainer
 
@@ -238,6 +243,8 @@ final class TransactionsViewModel {
         self.updateTransactionUseCase = container.updateTransaction
         self.markTransferUseCase = container.markTransfer
         self.unmarkTransferUseCase = container.unmarkTransfer
+        self.markTransferToAccountUseCase = container.markTransferToAccount
+        self.getAccountValueHistoryUseCase = container.getAccountValueHistory
         self.markSeenUseCase = container.markSeen
     }
 
@@ -385,6 +392,26 @@ final class TransactionsViewModel {
         }
     }
 
+    /// Market-valued accounts `source` can be recorded as moving into: only
+    /// for money going out, never its own account, and same currency.
+    func transferDestinations(for source: Transaction) -> [Account] {
+        guard source.amount < 0, source.transferPairId == nil else { return [] }
+        let currency = accountMap[source.accountId]?.currency
+        return transferDestinations.filter {
+            $0.id != source.accountId && (currency == nil || $0.currency == currency)
+        }
+    }
+
+    @MainActor
+    func markTransfer(_ id: UUID, toAccount accountId: UUID) {
+        do {
+            try markTransferToAccountUseCase.execute(.init(transactionId: id, toAccountId: accountId))
+            load()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     @MainActor
     func unmarkTransfer(_ id: UUID) {
         do {
@@ -452,6 +479,8 @@ final class TransactionsViewModel {
     private func loadAccounts() throws {
         let accs = try getAccountsUseCase.execute()
         accountMap = Dictionary(uniqueKeysWithValues: accs.map { ($0.id, $0) })
+        transferDestinations = BrokerageContribution.destinations(
+            accounts: accs, valueSnapshots: try getAccountValueHistoryUseCase.execute())
     }
 
     @MainActor

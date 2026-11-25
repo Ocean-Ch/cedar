@@ -70,6 +70,10 @@ enum RuleEngine {
             }
         case .setMerchantName(let name):
             transaction.merchant = name
+        case .transferToAccount:
+            // Creates a second row, which a per-transaction pass can't —
+            // `BrokerageContribution.ruleLinks` applies it after this.
+            break
         }
     }
 }

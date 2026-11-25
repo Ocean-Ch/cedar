@@ -99,12 +99,16 @@ final class AccountsViewModel {
     /// Bucketed transactions, kept in memory so range changes only need to
     /// recompute period stats — no new fetches.
     private var transactionsByAccount: [UUID: [Transaction]] = [:]
+    /// Market values per market-valued account, cached alongside the
+    /// transactions so their cards chart value, not recorded deposits.
+    private var valueSnapshotsByAccount: [UUID: [AccountValueSnapshot]] = [:]
 
     // MARK: - Use Cases
 
     private let getAccountsUseCase: GetAccountsUseCase
     private let getAccountBalanceUseCase: GetAccountBalanceUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
+    private let getAccountValueHistoryUseCase: GetAccountValueHistoryUseCase
     private let updateAccountUseCase: UpdateAccountUseCase
     private let deleteAccountUseCase: DeleteAccountUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
@@ -126,6 +130,7 @@ final class AccountsViewModel {
         self.getAccountsUseCase = container.getAccounts
         self.getAccountBalanceUseCase = container.getAccountBalance
         self.getTransactionsUseCase = container.getTransactions
+        self.getAccountValueHistoryUseCase = container.getAccountValueHistory
         self.updateAccountUseCase = container.updateAccount
         self.deleteAccountUseCase = container.deleteAccount
         self.deleteTransactionUseCase = container.deleteTransaction
@@ -324,6 +329,8 @@ final class AccountsViewModel {
         }
         balanceMap = try getAccountBalanceUseCase.executeAll()
         transactionsByAccount = Dictionary(grouping: all, by: { $0.accountId })
+        valueSnapshotsByAccount = Dictionary(
+            grouping: (try? getAccountValueHistoryUseCase.execute()) ?? [], by: \.accountId)
 
         recomputeComposition()
         recomputePeriodStats()
@@ -378,7 +385,8 @@ final class AccountsViewModel {
                 liveBalance: live,
                 transactions: txs,
                 windowStart: windowStart,
-                referenceDate: now
+                referenceDate: now,
+                valueSnapshots: valueSnapshotsByAccount[account.id] ?? []
             )
         }
     }

@@ -58,12 +58,14 @@ final class RuleEditorViewModel: Identifiable {
         case setCategory
         case addTag
         case setMerchantName
+        case transferToAccount
 
         var label: String {
             switch self {
-            case .setCategory:     return "Set category"
-            case .addTag:          return "Add tag"
-            case .setMerchantName: return "Rename merchant"
+            case .setCategory:       return "Set category"
+            case .addTag:            return "Add tag"
+            case .setMerchantName:   return "Rename merchant"
+            case .transferToAccount: return "Transfer to account"
             }
         }
     }
@@ -78,6 +80,7 @@ final class RuleEditorViewModel: Identifiable {
     var selectedCategoryId: UUID?
     var selectedTagId: UUID?
     var renameTo: String = ""
+    var selectedDestinationId: UUID?
     /// When true, saving also re-derives transactions whose category was set
     /// by an auto layer (rule / Plaid map / assistant). Rows the user
     /// categorized are never touched either way.
@@ -88,6 +91,9 @@ final class RuleEditorViewModel: Identifiable {
     var categories: [Category] = []
     var tags: [Tag] = []
     var accounts: [Account] = []
+    /// Accounts a "Transfer to account" rule can send money into — the
+    /// market-valued ones (see `BrokerageContribution`).
+    var transferDestinations: [Account] = []
     /// Snapshot for the live "matches N transactions" preview. Transfer legs
     /// are excluded — the pipeline never categorizes them.
     private var previewTransactions: [Transaction] = []
@@ -119,6 +125,8 @@ final class RuleEditorViewModel: Identifiable {
     private let getTagsUseCase: GetTagsUseCase
     private let getAccountsUseCase: GetAccountsUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
+    private let getAccountValueHistoryUseCase: GetAccountValueHistoryUseCase
+    private let applyTransferRulesUseCase: ApplyTransferRulesUseCase
 
     // MARK: - Init
 
@@ -130,6 +138,8 @@ final class RuleEditorViewModel: Identifiable {
         self.getTagsUseCase = container.getTags
         self.getAccountsUseCase = container.getAccounts
         self.getTransactionsUseCase = container.getTransactions
+        self.getAccountValueHistoryUseCase = container.getAccountValueHistory
+        self.applyTransferRulesUseCase = container.applyTransferRules
     }
 
     /// Edit an existing rule: decompose its stored condition/action back into
@@ -149,6 +159,9 @@ final class RuleEditorViewModel: Identifiable {
         case .setMerchantName(let newName):
             actionKind = .setMerchantName
             renameTo = newName
+        case .transferToAccount(let accountId):
+            actionKind = .transferToAccount
+            selectedDestinationId = accountId
         }
     }
 
@@ -197,6 +210,12 @@ final class RuleEditorViewModel: Identifiable {
         categories = (try? getCategoriesUseCase.execute(.init(includeSystem: true, parentId: nil))) ?? []
         tags = (try? getTagsUseCase.execute()) ?? []
         accounts = (try? getAccountsUseCase.execute()) ?? []
+        transferDestinations = BrokerageContribution.destinations(
+            accounts: accounts,
+            valueSnapshots: (try? getAccountValueHistoryUseCase.execute()) ?? [])
+        if selectedDestinationId == nil {
+            selectedDestinationId = transferDestinations.first?.id
+        }
         previewTransactions = ((try? getTransactionsUseCase.execute(filter: TransactionFilter())) ?? [])
             .filter { $0.transferPairId == nil }
         if selectedCategoryId == nil {
@@ -253,6 +272,15 @@ final class RuleEditorViewModel: Identifiable {
         return built.count == 1 ? first : .allOf(built)
     }
 
+    /// The actions the picker offers. "Transfer to account" only appears once
+    /// there is an account to transfer into (a linked brokerage) — or when
+    /// editing a rule that already uses it.
+    var availableActionKinds: [ActionKind] {
+        ActionKind.allCases.filter {
+            $0 != .transferToAccount || !transferDestinations.isEmpty || actionKind == .transferToAccount
+        }
+    }
+
     var builtAction: RuleAction? {
         switch actionKind {
         case .setCategory:
@@ -262,6 +290,8 @@ final class RuleEditorViewModel: Identifiable {
         case .setMerchantName:
             let trimmed = renameTo.trimmingCharacters(in: .whitespaces)
             return trimmed.isEmpty ? nil : .setMerchantName(trimmed)
+        case .transferToAccount:
+            return selectedDestinationId.map(RuleAction.transferToAccount)
         }
     }
 
@@ -272,7 +302,11 @@ final class RuleEditorViewModel: Identifiable {
     /// the engine can never disagree.
     var matchingTransactions: [Transaction] {
         guard let condition = builtCondition else { return [] }
-        return previewTransactions.filter { RuleEngine.matches(condition, transaction: $0) }
+        return previewTransactions.filter {
+            // A transfer rule only ever takes money leaving an account.
+            (actionKind != .transferToAccount || ($0.amount < 0 && !BrokerageContribution.isLeg($0)))
+                && RuleEngine.matches(condition, transaction: $0)
+        }
     }
 
     // MARK: - Save
@@ -313,14 +347,24 @@ final class RuleEditorViewModel: Identifiable {
                 ))
             }
 
-            // Make the rule take effect now: fill the uncategorized backlog,
-            // and optionally re-derive auto-categorized rows.
-            let outcome = try suggestCategoriesUseCase.execute(
-                scope: reapplyToAuto ? .reapplyToAutoCategorized : .backlog)
-            let touched = outcome.categorized + outcome.recategorized
-            applySummary = touched > 0
-                ? "Categorized \(touched) transaction\(touched == 1 ? "" : "s")."
-                : nil
+            if case .transferToAccount(let accountId) = action {
+                // Make the rule take effect now: record the matching
+                // outflows as transfers into the brokerage.
+                let linked = try applyTransferRulesUseCase.execute().linked
+                let destination = accounts.first { $0.id == accountId }?.name ?? "the account"
+                applySummary = linked > 0
+                    ? "Recorded \(linked) transfer\(linked == 1 ? "" : "s") into \(destination)."
+                    : nil
+            } else {
+                // Make the rule take effect now: fill the uncategorized
+                // backlog, and optionally re-derive auto-categorized rows.
+                let outcome = try suggestCategoriesUseCase.execute(
+                    scope: reapplyToAuto ? .reapplyToAutoCategorized : .backlog)
+                let touched = outcome.categorized + outcome.recategorized
+                applySummary = touched > 0
+                    ? "Categorized \(touched) transaction\(touched == 1 ? "" : "s")."
+                    : nil
+            }
 
             didSave = true
         } catch {

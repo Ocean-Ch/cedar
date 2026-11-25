@@ -216,6 +216,17 @@ tool(
 );
 
 tool(
+  "cedar_mark_transfer_to_account",
+  "Record an outflow as money moved INTO a market-valued account — a brokerage linked through Plaid Investments (e.g. a Chase payment to Fidelity). Those accounts report no transactions, so there is no arriving leg for cedar_mark_transfer to pair with: this creates one (importSource 'contribution') and pairs the two as a manual transfer, so the outflow stops counting as spending. The brokerage's balance is unchanged — it follows the market. Same currency only. cedar_unmark_transfer undoes it and deletes the created leg.",
+  {
+    transactionId: z.string().uuid().describe("The outflow (negative amount)"),
+    toAccountId: z.string().uuid().describe("The market-valued account the money went into"),
+  },
+  ({ transactionId, toAccountId }) =>
+    call("POST", "/actions/mark-transfer-to-account", { body: { transactionId, toAccountId } })
+);
+
+tool(
   "cedar_unmark_transfer",
   "Undo a transfer pairing (both legs become normal transactions and count in reports again). Pass either leg's transaction id.",
   { id: z.string().uuid() },
@@ -243,13 +254,14 @@ tool(
 
 tool(
   "cedar_create_rule",
-  "Create a persistent rule matched on a merchant substring. Its action either sets a category or adds a tag — a rule carries exactly one action, so name a category or a tag, not both. Rules apply to future imports; run cedar_run_categorization afterwards to apply to the existing backlog.",
+  "Create a persistent rule matched on a merchant substring. Its action sets a category, adds a tag, or (transferToAccountId) records matching outflows as transfers into a brokerage — a rule carries exactly one action, so name only one. Category/tag rules apply to future imports; run cedar_run_categorization afterwards to apply them to the existing backlog. Transfer rules apply at once.",
   {
     merchantContains: z.string().describe("Case-insensitive merchant substring to match"),
     categoryId: z.string().uuid().optional(),
     categoryName: z.string().optional().describe("Alternative to categoryId"),
     tagId: z.string().uuid().optional().describe("Instead of a category: add this tag to matching rows"),
     tagName: z.string().optional().describe("Alternative to tagId (the tag must already exist)"),
+    transferToAccountId: z.string().uuid().optional().describe("Instead of a category or tag: record matching outflows as transfers into this market-valued (brokerage) account — see cedar_mark_transfer_to_account. Applies to existing rows immediately and on every sync."),
     name: z.string().optional().describe("Rule name (defaults to \"<merchant> → <category|tag>\")"),
   },
   (args) => call("POST", "/actions/create-rule", { body: args })

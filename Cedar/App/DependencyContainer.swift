@@ -82,6 +82,7 @@ class DependencyContainer {
     lazy var createTransfer = CreateTransferUseCase(transactions: transactionRepo)
     lazy var markTransfer = MarkTransferUseCase(transactions: transactionRepo)
     lazy var unmarkTransfer = UnmarkTransferUseCase(transactions: transactionRepo)
+    lazy var markTransferToAccount = MarkTransferToAccountUseCase(transactions: transactionRepo, accounts: accountRepo, valueSnapshots: accountValueSnapshotRepo)
     lazy var importTransactions = ImportTransactionsUseCase(transactions: transactionRepo, rules: ruleRepo, tags: tagRepo, categories: categoryRepo)
     lazy var exportTransactions = ExportTransactionsUseCase(transactions: transactionRepo)
     lazy var findDuplicateImports = FindDuplicateImportsUseCase(transactions: transactionRepo, accounts: accountRepo)
@@ -113,6 +114,7 @@ class DependencyContainer {
     // MARK: - Rule Use Cases
 
     lazy var createRule = CreateRuleUseCase(rules: ruleRepo)
+    lazy var applyTransferRules = ApplyTransferRulesUseCase(transactions: transactionRepo, accounts: accountRepo, rules: ruleRepo, valueSnapshots: accountValueSnapshotRepo)
     lazy var updateRule = UpdateRuleUseCase(rules: ruleRepo)
     lazy var deleteRule = DeleteRuleUseCase(rules: ruleRepo)
     lazy var getRules = GetRulesUseCase(rules: ruleRepo)
@@ -155,6 +157,7 @@ class DependencyContainer {
 
     lazy var getNetWorth = GetNetWorthUseCase(accounts: accountRepo, transactions: transactionRepo, assets: assetRepo, liabilities: liabilityRepo, valueSnapshots: accountValueSnapshotRepo)
     lazy var getAccountValueHistory = GetAccountValueHistoryUseCase(valueSnapshots: accountValueSnapshotRepo)
+    lazy var getAccountHoldings = GetAccountHoldingsUseCase(holdings: investmentHoldingRepo)
     lazy var getSpendingByCategory = GetSpendingByCategoryUseCase(transactions: transactionRepo, categories: categoryRepo, accounts: accountRepo)
 
     // MARK: - Exchange rates (multi-currency)

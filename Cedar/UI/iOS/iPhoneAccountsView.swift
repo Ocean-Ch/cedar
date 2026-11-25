@@ -297,7 +297,7 @@ struct iPhoneTransfersView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { txn in
-            Text("“\(txn.merchant)” and its paired leg will both be permanently removed.")
+            Text(DeleteTransactionMessage.text(for: txn))
         }
     }
 }

@@ -445,6 +445,7 @@ private extension TransactionsView {
     /// (cross-currency allowed) and dismisses.
     func transferPickerSheet(_ source: Transaction) -> some View {
         let candidates = viewModel.transferCandidates(for: source)
+        let destinations = viewModel.transferDestinations(for: source)
         return VStack(alignment: .leading, spacing: AppSpacing.lg) {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text("Mark as transfer")
@@ -456,7 +457,9 @@ private extension TransactionsView {
             }
 
             if candidates.isEmpty {
-                Text("No matching transaction found in another account within two weeks. If the money moved to an account Cedar doesn't track, there's no leg to pair here.")
+                Text(destinations.isEmpty
+                     ? "No matching transaction found in another account within two weeks. If the money moved to an account Cedar doesn't track, there's no leg to pair here."
+                     : "No matching transaction found in another account within two weeks.")
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .padding(.vertical, AppSpacing.md)
@@ -477,6 +480,32 @@ private extension TransactionsView {
                 .frame(maxHeight: 300)
             }
 
+            if !destinations.isEmpty {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text("Or moved into an account that doesn’t report deposits")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                    ScrollView {
+                        VStack(spacing: AppSpacing.xs) {
+                            ForEach(destinations) { account in
+                                Button {
+                                    viewModel.markTransfer(source.id, toAccount: account.id)
+                                    pairingSource = nil
+                                } label: {
+                                    destinationRow(account)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 220)
+                    Text("These accounts — a brokerage, say — never send Cedar the money arriving, so Cedar records it for you. Their balance still comes from the institution.")
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
             HStack {
                 Spacer()
                 PillButton(icon: nil, label: "Cancel", style: .secondary) {
@@ -487,6 +516,26 @@ private extension TransactionsView {
         .padding(AppSpacing.xl)
         .frame(width: 480)
         .background(Color.appSurface)
+    }
+
+    func destinationRow(_ account: Account) -> some View {
+        HStack(spacing: AppSpacing.sm) {
+            Image(systemName: account.type.sfSymbol)
+                .foregroundStyle(Color.appPrimary)
+            Text(account.name)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+                .lineLimit(1)
+            Spacer(minLength: AppSpacing.sm)
+            Image(systemName: "arrow.right")
+                .foregroundStyle(Color.appOnSurfaceVariant)
+        }
+        .padding(.vertical, AppSpacing.sm)
+        .padding(.horizontal, AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.appSurfaceContainerLow)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+        .contentShape(Rectangle())
     }
 
     func candidateRow(_ txn: Transaction) -> some View {

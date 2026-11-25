@@ -119,7 +119,7 @@ struct AccountsView: View {
             }
             Button("Cancel", role: .cancel) { pendingDeleteTransaction = nil }
         } message: { txn in
-            Text("“\(txn.merchant)” and its paired leg will both be permanently removed.")
+            Text(DeleteTransactionMessage.text(for: txn))
         }
     }
 }

@@ -44,6 +44,14 @@ final class AccountDetailViewModel {
     /// Whole-ledger set, kept so transfer popovers can resolve counter-legs
     /// that live in *other* accounts.
     private var allTransactions: [Transaction] = []
+    /// This account's daily market values — empty for a ledger account.
+    private var valueSnapshots: [AccountValueSnapshot] = []
+    /// Positions, for a brokerage linked through Plaid Investments.
+    private(set) var holdings: GetAccountHoldingsUseCase.Output = .empty
+
+    /// The balance follows the market (see `AccountBalanceCalculator`); the
+    /// ledger only holds the deposits Cedar recorded.
+    var isMarketValued: Bool { !valueSnapshots.isEmpty }
 
     // MARK: - Scope filtering
 
@@ -88,6 +96,8 @@ final class AccountDetailViewModel {
     private let getAccountBalanceUseCase: GetAccountBalanceUseCase
     private let deleteTransactionUseCase: DeleteTransactionUseCase
     private let unmarkTransferUseCase: UnmarkTransferUseCase
+    private let getAccountValueHistoryUseCase: GetAccountValueHistoryUseCase
+    private let getAccountHoldingsUseCase: GetAccountHoldingsUseCase
     /// Held so a row can spin up the shared transaction editor
     /// (`NewTransactionViewModel`), matching the Transactions screen.
     private let container: DependencyContainer
@@ -104,6 +114,8 @@ final class AccountDetailViewModel {
         self.getAccountBalanceUseCase = container.getAccountBalance
         self.deleteTransactionUseCase = container.deleteTransaction
         self.unmarkTransferUseCase = container.unmarkTransfer
+        self.getAccountValueHistoryUseCase = container.getAccountValueHistory
+        self.getAccountHoldingsUseCase = container.getAccountHoldings
     }
 
     // MARK: - Row actions
@@ -156,7 +168,9 @@ final class AccountDetailViewModel {
     /// that data is still coming. Without this the page just looks wrong.
     @MainActor
     var backfillNotice: String? {
-        guard accountTransactions.isEmpty,
+        // A brokerage has no history to wait for — its ledger only ever
+        // holds the deposits Cedar records.
+        guard accountTransactions.isEmpty, !isMarketValued,
               let info = container.bankSyncCoordinator.syncedAccountInfoByCedarId[account.id]
         else { return nil }
 
@@ -238,6 +252,9 @@ final class AccountDetailViewModel {
             categoryMap = Dictionary(uniqueKeysWithValues: cats.map { ($0.id, $0) })
             let accs = try getAccountsUseCase.execute()
             accountMap = Dictionary(uniqueKeysWithValues: accs.map { ($0.id, $0) })
+            valueSnapshots = try getAccountValueHistoryUseCase.execute()
+                .filter { $0.accountId == account.id }
+            holdings = try getAccountHoldingsUseCase.execute(accountId: account.id)
             recomputePeriodStats()
         } catch {
             errorMessage = error.localizedDescription
@@ -265,7 +282,8 @@ final class AccountDetailViewModel {
             liveBalance: liveBalance,
             transactions: accountTransactions,
             windowStart: windowStart,
-            referenceDate: now
+            referenceDate: now,
+            valueSnapshots: valueSnapshots
         )
     }
 
@@ -276,7 +294,8 @@ final class AccountDetailViewModel {
         if let floor = range.lowerBoundDate(from: referenceDate) {
             return floor
         }
-        return accountTransactions.map(\.date).min() ?? referenceDate
+        let earliest = (accountTransactions.map(\.date) + valueSnapshots.map(\.date)).min()
+        return earliest ?? referenceDate
     }
 
     // MARK: - Header formatting
@@ -315,6 +334,70 @@ final class AccountDetailViewModel {
     private func formatCurrency(_ value: Decimal) -> String {
         NSDecimalNumber(decimal: value).doubleValue
             .formatted(.currency(code: account.currency).precision(.fractionLength(0)))
+    }
+
+    // MARK: - Holdings formatting
+
+    /// One position, pre-formatted for the holdings list.
+    struct HoldingDisplay: Identifiable {
+        let id: UUID
+        /// Ticker when the brokerage has one, else the security name.
+        let symbol: String
+        /// The security name under the ticker; nil when it would repeat `symbol`.
+        let name: String?
+        /// "12.5 sh × $241.10" — nil for cash, where it says nothing.
+        let quantityLine: String?
+        let value: String
+        /// "+$1,204 · +8.2%" against cost basis; nil without one.
+        let gain: (label: String, isPositive: Bool)?
+        /// Share of the account, 0…1, for the weight bar.
+        let weight: Double
+        let weightLabel: String
+    }
+
+    var holdingDisplays: [HoldingDisplay] {
+        holdings.holdings.map { holding in
+            let isCash = holding.securityType == "cash"
+            let symbol = holding.ticker?.isEmpty == false ? holding.ticker! : holding.name
+            let quantity = NSDecimalNumber(decimal: holding.quantity).doubleValue
+                .formatted(.number.precision(.fractionLength(0...4)))
+            let weight = NSDecimalNumber(decimal: holdings.weight(of: holding)).doubleValue
+            return HoldingDisplay(
+                id: holding.id,
+                symbol: symbol,
+                name: symbol == holding.name ? nil : holding.name,
+                quantityLine: isCash ? nil : "\(quantity) × \(formatPrice(holding.price, currency: holding.currency))",
+                value: formatPrice(holding.value, currency: holding.currency),
+                gain: holding.costBasis.flatMap { gainDisplay(value: holding.value, cost: $0, currency: holding.currency) },
+                weight: weight,
+                weightLabel: weight.formatted(.percent.precision(.fractionLength(1)))
+            )
+        }
+    }
+
+    /// The holdings list's summary line: total gain against cost basis, and
+    /// how fresh the prices are.
+    var holdingsSummary: (gain: (label: String, isPositive: Bool)?, asOf: String?) {
+        let gain = holdings.totalCostBasis.flatMap {
+            gainDisplay(value: holdings.totalValue, cost: $0, currency: account.currency)
+        }
+        let asOf = holdings.asOf.map { "Prices as of \($0.formatted(date: .abbreviated, time: .omitted))" }
+        return (gain, asOf)
+    }
+
+    private func gainDisplay(value: Decimal, cost: Decimal, currency: String) -> (label: String, isPositive: Bool)? {
+        guard cost != 0 else { return nil }
+        let gain = value - cost
+        let pct = NSDecimalNumber(decimal: gain / cost).doubleValue
+        let sign = gain >= 0 ? "+" : "−"
+        let amount = formatPrice(abs(gain), currency: currency)
+        let percent = abs(pct).formatted(.percent.precision(.fractionLength(1)))
+        return ("\(sign)\(amount) · \(sign)\(percent)", gain >= 0)
+    }
+
+    private func formatPrice(_ value: Decimal, currency: String) -> String {
+        NSDecimalNumber(decimal: value).doubleValue
+            .formatted(.currency(code: currency).precision(.fractionLength(2)))
     }
 }
 

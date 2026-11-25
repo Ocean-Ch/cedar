@@ -78,11 +78,17 @@ enum AccountPeriodStatsCalculator {
     /// - Parameters:
     ///   - liveBalance: the account's current posted balance (its own currency).
     ///   - transactions: every transaction for this one account (any order).
+    ///   - valueSnapshots: this account's market values, when it is
+    ///     market-valued (see `AccountBalanceCalculator`). Its balance over
+    ///     time then comes from them, not from rewinding the ledger — a
+    ///     brokerage's ledger only holds the deposits Cedar recorded, and
+    ///     rewinding those would draw every deposit as a price move.
     static func make(
         liveBalance: Decimal,
         transactions: [Transaction],
         windowStart: Date,
-        referenceDate: Date
+        referenceDate: Date,
+        valueSnapshots: [AccountValueSnapshot] = []
     ) -> AccountPeriodStats {
         // Inflow / outflow over the window (posted only), the balance the
         // account already held at the window start, and the net internal
@@ -99,11 +105,16 @@ enum AccountPeriodStatsCalculator {
 
         // Percent change endpoint-to-endpoint. Guard against zero-denominator
         // edge cases (brand-new account, exactly-zero opening balance).
+        let balanceAt: (Date) -> Decimal = valueSnapshots.isEmpty
+            ? { t in ledgerBalance(liveBalance: liveBalance, posted: transactions.posted, at: t) }
+            : { t in marketValue(valueSnapshots, posted: transactions.posted, at: t) }
+        let startBalance = valueSnapshots.isEmpty ? flows.startBalance : balanceAt(windowStart)
+
         let percentChange: Double?
-        if flows.startBalance == 0 {
+        if startBalance == 0 {
             percentChange = nil
         } else {
-            let startD = NSDecimalNumber(decimal: flows.startBalance).doubleValue
+            let startD = NSDecimalNumber(decimal: startBalance).doubleValue
             let liveD = NSDecimalNumber(decimal: liveBalance).doubleValue
             let pct = (liveD - startD) / abs(startD) * 100
             percentChange = pct.isFinite ? pct : nil
@@ -111,7 +122,7 @@ enum AccountPeriodStatsCalculator {
 
         let sparkline = makeSparkline(
             liveBalance: liveBalance,
-            transactions: transactions,
+            balanceAt: balanceAt,
             from: windowStart,
             to: referenceDate
         )
@@ -132,27 +143,46 @@ enum AccountPeriodStatsCalculator {
     /// over-rendering.
     private static func makeSparkline(
         liveBalance: Decimal,
-        transactions: [Transaction],
+        balanceAt: (Date) -> Decimal,
         from start: Date,
         to end: Date
     ) -> [Double] {
         let totalSeconds = end.timeIntervalSince(start)
         guard totalSeconds > 0 else { return [NSDecimalNumber(decimal: liveBalance).doubleValue] }
 
-        // Posted only, so the reversal lands on the same posted balance the
-        // headline shows (pending would make the latest sample disagree with it).
-        let posted = transactions.posted
         let sampleCount = min(maxSparklineSamples, max(2, Int(totalSeconds / 86_400) + 1))
         let step = totalSeconds / Double(sampleCount - 1)
 
         return (0..<sampleCount).map { i in
             let t = start.addingTimeInterval(step * Double(i))
-            // Transactions strictly after this sample point are the ones we
-            // must subtract from the live balance to get the balance as of t.
-            let afterT = posted
-                .filter { $0.date > t }
-                .reduce(Decimal.zero) { $0 + $1.amount }
-            return NSDecimalNumber(decimal: liveBalance - afterT).doubleValue
+            return NSDecimalNumber(decimal: balanceAt(t)).doubleValue
         }
+    }
+
+    /// A ledger account's balance as of `t`: live − the posted rows strictly
+    /// after it. Posted only, so the latest sample lands on the same posted
+    /// balance the headline shows.
+    private static func ledgerBalance(liveBalance: Decimal, posted: [Transaction], at t: Date) -> Decimal {
+        liveBalance - posted.filter { $0.date > t }.reduce(Decimal.zero) { $0 + $1.amount }
+    }
+
+    /// A market-valued account's value as of `t`: the latest snapshot on or
+    /// before it. Before the first snapshot nothing was recorded, so — as in
+    /// `NetWorthHistoryCalculator` — the first value is carried back less the
+    /// deposits made between `t` and that first day.
+    private static func marketValue(
+        _ snapshots: [AccountValueSnapshot], posted: [Transaction], at t: Date
+    ) -> Decimal {
+        let sorted = snapshots.sorted { $0.date < $1.date }
+        if let latest = sorted.last(where: { $0.date <= t }) {
+            return latest.value
+        }
+        guard let first = sorted.first else { return 0 }
+        let firstDayEnd = Calendar.current.date(
+            byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: first.date)) ?? first.date
+        let between = posted
+            .filter { $0.date > t && $0.date < firstDayEnd }
+            .reduce(Decimal.zero) { $0 + $1.amount }
+        return first.value - between
     }
 }

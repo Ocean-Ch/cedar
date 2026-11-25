@@ -6,7 +6,10 @@ import Foundation
 /// state for downstream readers. If a deleted account had transfer txs, the
 /// partner txs on the *other* account are also removed — otherwise the
 /// surviving side would be a one-legged transfer that mis-states the other
-/// account's balance.
+/// account's balance. The exception is a transfer into a brokerage (see
+/// `BrokerageContribution`): deleting the brokerage drops only its synthetic
+/// contribution legs, and the bank outflows they completed are un-paired —
+/// they are real transactions in an account that still exists.
 ///
 /// Callers should confirm with the user beforehand: pre-fetch the
 /// transaction count via the repository and surface it in the UI.
@@ -33,15 +36,19 @@ struct DeleteAccountUseCase {
 
         // Remove the partner leg of every transfer pair this account was
         // part of. The own-account legs disappear in the bulk delete below.
-        let partnerIds = try existing
-            .compactMap(\.transferPairId)
-            .flatMap { pairId in
-                try transactions.fetchTransfer(pairId: pairId)
-                    .filter { $0.accountId != input.id }
-                    .map(\.id)
+        for leg in existing {
+            guard let pairId = leg.transferPairId else { continue }
+            let partners = try transactions.fetchTransfer(pairId: pairId)
+                .filter { $0.accountId != input.id }
+            for var partner in partners {
+                if BrokerageContribution.isLeg(leg) {
+                    partner.transferPairId = nil
+                    partner.transferSource = nil
+                    try transactions.save(partner)
+                } else {
+                    try transactions.delete(id: partner.id)
+                }
             }
-        for partnerId in partnerIds {
-            try transactions.delete(id: partnerId)
         }
 
         try transactions.deleteAll(accountId: input.id)

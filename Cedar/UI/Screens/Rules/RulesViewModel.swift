@@ -142,6 +142,7 @@ final class RulesViewModel {
         case .setCategory(let id): return categoriesById[id] == nil
         case .addTag(let id):      return tagsById[id] == nil
         case .setMerchantName:     return false
+        case .transferToAccount(let id): return accountsById[id] == nil
         }
     }
 
@@ -172,6 +173,8 @@ final class RulesViewModel {
             return "tag “\(tagsById[id]?.name ?? "deleted tag")”"
         case .setMerchantName(let name):
             return "rename to “\(name)”"
+        case .transferToAccount(let id):
+            return "transfer to \(accountsById[id]?.name ?? "deleted account")"
         }
     }
 }
