@@ -5,7 +5,7 @@ import SwiftUI
 // this screen shows its *anatomy* and *activity* — what's owned vs. owed
 // right now, and how each account is moving over a selected window.
 // Layout (top → bottom):
-//   1. Page header — "Holdings" + range picker + Add Account button.
+//   1. Page header — "Accounts" + range picker + Add Account button.
 //   2. BalanceCompositionStrip — assets / liabilities / net (always "now").
 //   3. Type-grouped account sections (Cash / Credit / Investments), each with
 //      period-aware cards (sparkline + delta pill + in/out activity).
@@ -138,7 +138,8 @@ private extension AccountsView {
     /// Page title alone. Controls live further down, anchored to the things
     /// they actually govern — see `ledgerControlsRow`.
     var titleSection: some View {
-        Text("Holdings")
+        // Matches the sidebar. "Holdings" now means a brokerage's positions.
+        Text("Accounts")
             .font(.appHeadline)
             .foregroundStyle(Color.appOnSurface)
     }

@@ -63,28 +63,44 @@ struct CategoryTaxonomyCard: View {
         .hoverActionContext()
     }
 
+    /// Amount and its change side by side when the card is wide enough;
+    /// otherwise the change drops under the amount. The figure always reads
+    /// whole — it must never give way to its own label.
     @ViewBuilder
     private var spendFooter: some View {
-        let metric = spendMetric
-        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-            // Money never wraps mid-number — scale down on narrow cards.
-            Text(metric?.amountFormatted ?? "—")
-                .font(.appHeadlineSm)
-                .foregroundStyle(
-                    (metric?.currentAmount ?? 0) > 0
-                        ? Color.appOnSurface
-                        : Color.appOnSurfaceVariant.opacity(0.6)
-                )
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Spacer(minLength: AppSpacing.xs)
-            if let metric, metric.currentAmount > 0 || metric.previousAmount > 0 {
-                Text(metric.changeFormatted)
-                    .appLabelStyle()
-                    .foregroundStyle(trendColor(for: metric))
-                    .lineLimit(1)
-                    .fixedSize()
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
+                amountText
+                Spacer(minLength: AppSpacing.xs)
+                changeText
             }
+            VStack(alignment: .leading, spacing: 2) {
+                amountText
+                changeText
+            }
+        }
+    }
+
+    private var amountText: some View {
+        Text(spendMetric?.amountFormatted ?? "—")
+            .font(.appHeadlineSm)
+            .foregroundStyle(
+                (spendMetric?.currentAmount ?? 0) > 0
+                    ? Color.appOnSurface
+                    : Color.appOnSurfaceVariant.opacity(0.6)
+            )
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder
+    private var changeText: some View {
+        if let metric = spendMetric, metric.currentAmount > 0 || metric.previousAmount > 0 {
+            Text(metric.changeFormatted)
+                .appLabelStyle()
+                .foregroundStyle(trendColor(for: metric))
+                .lineLimit(1)
+                .fixedSize()
         }
     }
 

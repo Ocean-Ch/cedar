@@ -32,11 +32,10 @@ struct SidebarView: View {
                 .padding(.vertical, AppSpacing.md)
                 .padding(.horizontal, AppSpacing.lg)
 
-            // Secondary nav. Settings routes; Help is a placeholder until
-            // its destination exists.
+            // Secondary nav. (Help returns when it has somewhere to go — a
+            // nav item that does nothing reads as broken.)
             VStack(alignment: .leading, spacing: 2) {
                 navItem(.settings)
-                secondaryNavItem(icon: "questionmark.circle", label: "Help")
             }
 
             Spacer()
@@ -68,16 +67,6 @@ struct SidebarView: View {
         )
     }
 
-    /// Settings / Help — no destination routing yet. Same rendering as the
-    /// primary nav items but always inactive and tap is a no-op until wired.
-    private func secondaryNavItem(icon: String, label: String) -> some View {
-        SidebarNavItem(
-            icon: icon,
-            label: label,
-            isActive: false,
-            action: {}
-        )
-    }
 
     // MARK: Footer Avatar
 

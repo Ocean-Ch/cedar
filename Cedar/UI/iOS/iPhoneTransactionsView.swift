@@ -78,7 +78,7 @@ struct iPhoneTransactionsView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { txn in
-            Text("\(txn.merchant) will be permanently removed.")
+            Text(DeleteTransactionMessage.text(for: txn))
         }
     }
 }

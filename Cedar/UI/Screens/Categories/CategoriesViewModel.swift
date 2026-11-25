@@ -9,6 +9,9 @@ struct CategorySpendMetric {
     let currentAmount: Double
     /// Same-day-range total from the previous month.
     let previousAmount: Double
+    /// The month compared against, short ("Oct") — a bare "+12%" on a card
+    /// never said what it was relative to.
+    var comparedTo: String = ""
 
     /// Fractional change vs. last month. `nil` when last month had no spend
     /// (any positive amount this month would be infinite growth — show "new"
@@ -22,15 +25,17 @@ struct CategorySpendMetric {
         currentAmount.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 
-    /// "+12%" / "−5%" / "New" / "—". Sign uses the typographic minus.
+    /// "+12% vs Oct" / "−5% vs Oct" / "Same as Oct" / "New" / "—". Sign uses
+    /// the typographic minus.
     var changeFormatted: String {
         if currentAmount == 0 && previousAmount == 0 { return "—" }
         guard let change = percentChange else {
             return currentAmount > 0 ? "New" : "—"
         }
         let pct = Int((change * 100).rounded())
-        if pct == 0 { return "0%" }
-        return pct > 0 ? "+\(pct)%" : "−\(abs(pct))%"
+        let suffix = comparedTo.isEmpty ? "" : " vs \(comparedTo)"
+        if pct == 0 { return comparedTo.isEmpty ? "0%" : "Same as \(comparedTo)" }
+        return (pct > 0 ? "+\(pct)%" : "−\(abs(pct))%") + suffix
     }
 
     /// `true` when this month spent more than the same period last month.
@@ -204,6 +209,11 @@ final class CategoriesViewModel {
         }
     }
 
+    /// The month the cards compare against, e.g. "Oct".
+    var previousMonthShortLabel: String {
+        MonthWindow.step(selectedMonth, by: -1).formatted(.dateTime.month(.abbreviated))
+    }
+
     @MainActor func goPreviousMonth() { selectMonth(MonthWindow.step(selectedMonth, by: -1)) }
     @MainActor func goNextMonth() { selectMonth(MonthWindow.step(selectedMonth, by: 1)) }
 
@@ -227,9 +237,15 @@ final class CategoriesViewModel {
     }
 
     /// The drill-in sheet listing one category's transactions, opened by
-    /// tapping a grid card.
+    /// tapping a grid card — on the month the screen is showing, so the list
+    /// adds up to the figure on the card.
     func makeCategoryTransactionsViewModel(for category: Category) -> CategoryTransactionsViewModel {
-        CategoryTransactionsViewModel(container: container, category: category)
+        CategoryTransactionsViewModel(
+            container: container,
+            category: category,
+            period: Calendar.current.dateInterval(of: .month, for: selectedMonth),
+            periodLabel: monthLabel
+        )
     }
 
     @MainActor
@@ -401,7 +417,8 @@ final class CategoriesViewModel {
         for id in Set(currentTotals.keys).union(previousTotals.keys) {
             out[id] = CategorySpendMetric(
                 currentAmount: currentTotals[id] ?? 0,
-                previousAmount: previousTotals[id] ?? 0
+                previousAmount: previousTotals[id] ?? 0,
+                comparedTo: previousMonthShortLabel
             )
         }
         return out

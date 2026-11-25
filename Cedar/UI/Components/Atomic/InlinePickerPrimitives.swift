@@ -60,6 +60,10 @@ struct PickerSearchRow: View {
         }
         .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, AppSpacing.sm + 2)
+        // A plain TextField takes any height it's offered; in a re-flowing
+        // row (`ViewThatFits`) that stretched the pill to ~48pt with the
+        // placeholder floating above its icon. One line, always.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

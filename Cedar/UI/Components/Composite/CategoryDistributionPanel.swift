@@ -21,6 +21,9 @@ struct CategoryDistributionPanel: View {
     /// Legend column count — Dashboard uses 2 (wide card), Categories panels
     /// in a side-by-side layout default to 1 to keep rows readable.
     var legendColumns: Int = 2
+    /// When set, each legend row opens that category (its transactions for
+    /// the period shown). Without it the rows are plain read-outs.
+    var onSelect: ((TopCategorySpend) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
@@ -82,7 +85,16 @@ struct CategoryDistributionPanel: View {
         let columns = Array(repeating: GridItem(.flexible()), count: max(1, legendColumns))
         return LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.sm) {
             ForEach(items) { item in
-                legendRow(item)
+                if let onSelect {
+                    Button { onSelect(item) } label: {
+                        legendRow(item)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Show \(item.name) transactions")
+                } else {
+                    legendRow(item)
+                }
             }
         }
     }

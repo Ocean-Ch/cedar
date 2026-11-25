@@ -53,6 +53,22 @@ final class BudgetsViewModel {
     /// Spawns a fresh edit-mode viewmodel for a budget. Kept here (rather
     /// than on the row) so the View doesn't need to know about the
     /// container.
+    /// A budget card's drill-in: its category's transactions in the
+    /// budget's current period — exactly what the card's "spent" adds up.
+    func makeCategoryTransactionsViewModel(for row: CategoryBudgetRow) -> CategoryTransactionsViewModel {
+        let period = BudgetSummaryCalculator.interval(for: row.budget, asOf: Date())
+        let formatter = DateIntervalFormatter()
+        formatter.dateTemplate = "MMMd"
+        return CategoryTransactionsViewModel(
+            container: container,
+            category: row.category,
+            period: period,
+            periodLabel: row.budget.period == .monthly
+                ? period.start.formatted(.dateTime.month(.wide).year())
+                : formatter.string(from: period.start, to: period.end.addingTimeInterval(-1))
+        )
+    }
+
     func makeEditViewModel(for budget: Budget) -> NewBudgetViewModel {
         NewBudgetViewModel(container: container, editing: budget)
     }

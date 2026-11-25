@@ -233,6 +233,13 @@ struct TransactionRow: View {
             #endif
         }
         .padding(.vertical, AppSpacing.sm)
+        #if os(macOS)
+        // Click anywhere on the row to open it — the hover pencil is a
+        // shortcut, not the only way in (on iPhone a tap already opens it).
+        // Buttons inside the row (transfer badge, hover actions) still win.
+        .contentShape(Rectangle())
+        .onTapGesture { onEdit?() }
+        #endif
         .hoverActions(
             alignment: .trailing,
             actionsWidth: hoverItems.count > 1 ? 72 : 36,

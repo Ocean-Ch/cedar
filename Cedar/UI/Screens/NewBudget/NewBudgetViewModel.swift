@@ -87,6 +87,7 @@ final class NewBudgetViewModel {
     private let deleteBudgetUseCase: DeleteBudgetUseCase
     private let getCategoriesUseCase: GetCategoriesUseCase
     private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
+    private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let preferences: AppPreferences
 
     private var pendingSeed: Budget? = nil
@@ -99,6 +100,7 @@ final class NewBudgetViewModel {
         self.deleteBudgetUseCase = container.deleteBudget
         self.getCategoriesUseCase = container.getCategories
         self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
+        self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.preferences = container.preferences
         self.period = container.preferences.defaultBudgetPeriod
     }
@@ -107,6 +109,25 @@ final class NewBudgetViewModel {
         self.init(container: container)
         self.mode = .edit(budgetId: budget.id)
         self.pendingSeed = budget
+    }
+
+    // MARK: - Default category
+
+    /// Where a new budget most likely belongs: the category with the most
+    /// spending this month that has no budget yet. Falls back to the first
+    /// unbudgeted category when nothing has been spent.
+    private func suggestedCategoryId() throws -> UUID? {
+        let available = Set(availableCategories.map(\.id))
+        if let month = Calendar.current.dateInterval(of: .month, for: Date()) {
+            let spending = try getSpendingByCategoryUseCase.execute(
+                .init(interval: month, includeSubcategories: false))
+            if let top = spending
+                .filter({ available.contains($0.category.id) })
+                .max(by: { $0.amount < $1.amount }) {
+                return top.category.id
+            }
+        }
+        return availableCategories.first?.id
     }
 
     // MARK: - Load
@@ -131,7 +152,7 @@ final class NewBudgetViewModel {
                 // only runs after a successful save.
                 period = preferences.defaultBudgetPeriod
                 if selectedCategoryId == nil {
-                    selectedCategoryId = availableCategories.first?.id
+                    selectedCategoryId = try suggestedCategoryId()
                 }
             }
         } catch {
