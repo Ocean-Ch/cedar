@@ -256,7 +256,11 @@ private extension iPhoneAccountDetailView {
                     )
                 )
                 HStack {
-                    scopeMenu
+                    // A brokerage's ledger is only recorded deposits — no
+                    // scopes to choose between.
+                    if !viewModel.isMarketValued {
+                        scopeMenu
+                    }
                     Spacer()
                     Text("\(viewModel.totalCount) entries")
                         .appLabelStyle()

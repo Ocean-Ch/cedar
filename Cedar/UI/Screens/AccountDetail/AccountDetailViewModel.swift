@@ -199,6 +199,10 @@ final class AccountDetailViewModel {
     /// `@MainActor`, the initializer's other dependencies aren't).
     @MainActor
     var reconcileScope: ReconcileScope? {
+        // Reconcile rewrites ledger opening balances; a market-valued
+        // account's balance comes from the brokerage, so there is nothing
+        // for it to do.
+        guard !isMarketValued else { return nil }
         let bankSync = container.bankSyncCoordinator
         guard let info = bankSync.syncedAccountInfoByCedarId[account.id] else { return nil }
         return ReconcileScope(

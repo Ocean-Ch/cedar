@@ -19,6 +19,8 @@ struct ChartRangePicker: View {
         .padding(.horizontal, AppSpacing.xs)
         .background(Color.appSurfaceBright.opacity(0.8))
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
+        // Never compress — see `SegmentedPillPicker`.
+        .fixedSize()
     }
 
     private func pill(for range: ChartRange) -> some View {
@@ -28,6 +30,7 @@ struct ChartRangePicker: View {
         } label: {
             Text(range.label)
                 .appLabelStyle()
+                .lineLimit(1)
                 .foregroundStyle(isSelected ? Color.appOnPrimary : Color.appPrimary)
                 .padding(.horizontal, AppSpacing.sm)
                 .padding(.vertical, AppSpacing.xs)

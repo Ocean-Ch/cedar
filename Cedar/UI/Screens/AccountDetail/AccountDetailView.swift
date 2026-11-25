@@ -39,13 +39,17 @@ struct AccountDetailView: View {
                 controlsRow
                 ledgerTable
             }
+            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
             .padding(AppSpacing.xl)
+            // Fill the scroll view, so it — and its scrollbar — span the
+            // window; the capped column above sits centered inside.
+            .frame(maxWidth: .infinity)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
             NewTransactionView(viewModel: viewModel.makeEditViewModel(for: txn))
-                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+                .transactionSheetFrame()
         }
         .alert(
             "Delete this transaction?",
@@ -224,17 +228,35 @@ private extension AccountDetailView {
     /// "which subset" split the Holdings controls row uses. No "Showing N"
     /// count here; the active pill's label already carries it.
     var controlsRow: some View {
-        HStack(spacing: AppSpacing.md) {
-            ChartRangePicker(selection: $viewModel.selectedRange)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: AppSpacing.md) {
+                ChartRangePicker(selection: $viewModel.selectedRange)
+                // Only surfaces on Plaid-linked accounts. Sits here rather than in
+                // the header band so the balance keeps its own uncluttered column,
+                // and beside the picker because Holdings uses the same "picker
+                // leads, action pills follow" vocabulary.
+                reconcileControl
+                Spacer(minLength: AppSpacing.md)
+                scopePicker
+            }
+            // Narrow window: the scope pills take their own line rather than
+            // squeezing (see `SegmentedPillPicker`).
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                HStack(spacing: AppSpacing.md) {
+                    ChartRangePicker(selection: $viewModel.selectedRange)
+                    reconcileControl
+                }
+                scopePicker
+            }
+        }
+    }
 
-            // Only surfaces on Plaid-linked accounts. Sits here rather than in
-            // the header band so the balance keeps its own uncluttered column,
-            // and beside the picker because Holdings uses the same "picker
-            // leads, action pills follow" vocabulary.
-            reconcileControl
-
-            Spacer()
-
+    /// Which slice of the ledger the list shows. A brokerage's ledger only
+    /// ever holds the deposits Cedar recorded — every scope but "All" would
+    /// read zero — so it has none.
+    @ViewBuilder
+    var scopePicker: some View {
+        if !viewModel.isMarketValued {
             SegmentedPillPicker(
                 segments: [
                     .init(label: "All (\(viewModel.allCount))",                value: .all),
@@ -438,12 +460,21 @@ private extension AccountDetailView {
                     .fontWeight(.semibold)
                     .foregroundStyle(Color.appOnSurface)
                     .lineLimit(1)
-                Text([holding.name, holding.quantityLine ?? "Cash"].compactMap { $0 }.joined(separator: " · "))
-                    .appLabelStyle()
-                    .monospacedDigit()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                // The name gives way first; quantity × price always reads
+                // whole — it's the figure, the name is context.
+                HStack(spacing: AppSpacing.xs) {
+                    if let name = holding.name {
+                        Text(name)
+                            .lineLimit(1)
+                        Text("·").opacity(0.5)
+                    }
+                    Text(holding.quantityLine ?? "Cash")
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
             }
             .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
 

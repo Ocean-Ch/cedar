@@ -55,6 +55,18 @@ struct NewTransactionView: View {
     }
 }
 
+// MARK: - Sheet size
+
+extension View {
+    /// The transaction editor's sheet size, shared by every screen that
+    /// presents it. Roomy by default, but its floor sits well inside the
+    /// window's own (920pt) — a sheet wider than its window is clipped on
+    /// the left, which the old 1040pt minimum did at the default size.
+    func transactionSheetFrame() -> some View {
+        frame(minWidth: 620, idealWidth: 860, minHeight: 640, idealHeight: 780)
+    }
+}
+
 // MARK: - Kind toggle (Expense / Income)
 
 private extension NewTransactionView {

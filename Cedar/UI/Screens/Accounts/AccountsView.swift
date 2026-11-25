@@ -12,6 +12,10 @@ import SwiftUI
 //   4. Transfers — only when at least one transfer exists.
 
 struct AccountsView: View {
+    /// Narrowest an account card goes: its balance, delta pill and flow
+    /// chips on their own lines without wrapping.
+    static let cardMinWidth: CGFloat = 260
+
     @State private var viewModel: AccountsViewModel
     @State private var editingAccount: Account?
     @State private var pendingDelete: Account?
@@ -62,7 +66,11 @@ struct AccountsView: View {
                     transfersSection
                 }
             }
+            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
             .padding(AppSpacing.xl)
+            // Fill the scroll view, so it — and its scrollbar — span the
+            // window; the capped column above sits centered inside.
+            .frame(maxWidth: .infinity)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
@@ -103,7 +111,7 @@ struct AccountsView: View {
         // so a transfer can be opened, edited, or deleted right where it's shown.
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
             NewTransactionView(viewModel: viewModel.makeTransactionEditViewModel(for: txn))
-                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+                .transactionSheetFrame()
         }
         .alert(
             "Delete this transfer?",
@@ -146,20 +154,39 @@ private extension AccountsView {
     /// floating in white space. Picker leads (frequent gesture), Add Account
     /// trails (rare action) — matching the pattern Mercury / Linear / Stripe
     /// dashboards use for content-modifying vs secondary affordances.
+    ///
+    /// One line when the window is wide enough; otherwise the actions drop
+    /// to a second line under the two pickers, which keep their opposite
+    /// edges — never squeezed (see `SegmentedPillPicker`).
     var ledgerControlsRow: some View {
-        HStack(spacing: AppSpacing.md) {
-            ChartRangePicker(selection: $viewModel.selectedRange)
-            addAccountButton
-            connectBankButton
-            // Only surfaces when at least one Plaid institution is
-            // connected. Calls Sync Now across every connection; the
-            // existing per-connection spinner state drives the disabled
-            // look here too.
-            if viewModel.hasBankConnections {
-                syncBanksButton
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: AppSpacing.md) {
+                ChartRangePicker(selection: $viewModel.selectedRange)
+                ledgerActions
+                Spacer(minLength: AppSpacing.md)
+                groupFilterPills
             }
-            Spacer()
-            groupFilterPills
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                HStack(spacing: AppSpacing.md) {
+                    ChartRangePicker(selection: $viewModel.selectedRange)
+                    Spacer(minLength: AppSpacing.md)
+                    groupFilterPills
+                }
+                HStack(spacing: AppSpacing.md) { ledgerActions }
+            }
+        }
+    }
+
+    @ViewBuilder
+    var ledgerActions: some View {
+        addAccountButton
+        connectBankButton
+        // Only surfaces when at least one Plaid institution is
+        // connected. Calls Sync Now across every connection; the
+        // existing per-connection spinner state drives the disabled
+        // look here too.
+        if viewModel.hasBankConnections {
+            syncBanksButton
         }
     }
 
@@ -273,10 +300,11 @@ private extension AccountsView {
                     .foregroundStyle(Color.appPrimary)
             }
 
+            // As many columns as fit at a card's readable width — two in a
+            // narrow window, more on a wide one. A fixed three squeezed each
+            // card below its balance + delta pill and pushed the sidebar off.
             let columns = [
-                GridItem(.flexible(), spacing: AppSpacing.md),
-                GridItem(.flexible(), spacing: AppSpacing.md),
-                GridItem(.flexible(), spacing: AppSpacing.md),
+                GridItem(.adaptive(minimum: Self.cardMinWidth), spacing: AppSpacing.md),
             ]
             LazyVGrid(columns: columns, spacing: AppSpacing.md) {
                 ForEach(accounts) { account in

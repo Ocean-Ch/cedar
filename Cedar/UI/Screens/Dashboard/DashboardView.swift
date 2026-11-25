@@ -42,9 +42,12 @@ struct DashboardView: View {
                 topCategoriesSection
                 recentActivitySection
             }
-            .frame(maxWidth: 1240, alignment: .leading)
+            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
             .padding(.horizontal, AppSpacing.xl)
             .padding(.vertical, AppSpacing.lg)
+            // Fill the scroll view, so it — and its scrollbar — span the
+            // window; the capped column above sits centered inside.
+            .frame(maxWidth: .infinity)
         }
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
@@ -52,7 +55,7 @@ struct DashboardView: View {
             NewTransactionView(viewModel: viewModel.makeEditViewModel(for: txn))
                 // Desktop modal sizing only — on iPhone the sheet fills the screen.
                 #if os(macOS)
-                .frame(minWidth: 1040, idealWidth: 1120, minHeight: 720, idealHeight: 780)
+                .transactionSheetFrame()
                 #endif
         }
         .alert(
@@ -148,17 +151,29 @@ private extension DashboardView {
 // MARK: - Charts row
 
 private extension DashboardView {
+    /// Side by side when the chart keeps a readable width; otherwise stacked,
+    /// so a narrow window never squeezes the chart's header into "Net W…".
     var chartsRow: some View {
-        HStack(alignment: .top, spacing: AppSpacing.md) {
-            spendingTrajectoryCard
-                .frame(maxWidth: .infinity)
-                .layoutPriority(1)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: AppSpacing.md) {
+                spendingTrajectoryCard
+                    .frame(minWidth: Self.chartCardMinWidth, maxWidth: .infinity)
+                    .layoutPriority(1)
 
-            budgetHealthCard
-                .frame(width: 400)
+                budgetHealthCard
+                    .frame(width: 400)
+            }
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                spendingTrajectoryCard
+                budgetHealthCard
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// Narrowest the Net Worth card goes beside Budget Health: room for its
+    /// title, the range delta, and a chart worth reading.
+    static let chartCardMinWidth: CGFloat = 480
 
     var spendingTrajectoryCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
@@ -236,6 +251,7 @@ private extension DashboardView {
                     Text(rangeContextLabel)
                         .appLabelStyle()
                 }
+                .lineLimit(1)
                 .foregroundStyle(Color.appOnSurfaceVariant)
             }
             if let caption = chartWindow.trackingSinceCaption {
@@ -366,6 +382,8 @@ private extension DashboardView {
         Text(title)
             .font(.appHeadlineSm)
             .foregroundStyle(Color.appPrimary)
+            .lineLimit(1)
+            .fixedSize()
     }
 }
 

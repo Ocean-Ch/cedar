@@ -120,11 +120,20 @@ struct BalanceCompositionStrip: View {
     // Each item is a single colored dot + label + amount so the user can map
     // dot color back to the bar segment above it.
 
+    /// One line when both sides fit; otherwise assets, then liabilities on a
+    /// second line, each still anchored to its own edge. Items never shrink,
+    /// so a single line that didn't fit used to push the whole window wider.
     private var legendRow: some View {
-        HStack(alignment: .top, spacing: AppSpacing.lg) {
-            legendItems(slices: assetSlices)
-            Spacer(minLength: AppSpacing.md)
-            legendItems(slices: liabilitySlices, alignment: .trailing)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: AppSpacing.lg) {
+                legendItems(slices: assetSlices)
+                Spacer(minLength: AppSpacing.md)
+                legendItems(slices: liabilitySlices, alignment: .trailing)
+            }
+            VStack(spacing: AppSpacing.xs) {
+                legendItems(slices: assetSlices)
+                legendItems(slices: liabilitySlices, alignment: .trailing)
+            }
         }
     }
 
