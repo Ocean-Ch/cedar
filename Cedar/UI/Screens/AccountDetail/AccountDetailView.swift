@@ -10,9 +10,12 @@ import SwiftUI
 //   2. Full-width balance sparkline for the selected range.
 //   3. Controls row — range picker (governs the header stats) leading, scope
 //      pills (All / Transactions / Transfers, governing the list) trailing.
+//   3a. Brokerages only: the holdings list — positions by value, with gain
+//      against cost basis and each one's share of the account.
 //   4. Row list in the same rounded container the Transactions screen uses,
 //      with edit/delete hover actions and the transfer popover, plus
-//      "Load More Entries" pagination.
+//      "Load More Entries" pagination. On a brokerage this is the deposits
+//      Cedar recorded into it.
 
 struct AccountDetailView: View {
     @State private var viewModel: AccountDetailViewModel
@@ -30,6 +33,9 @@ struct AccountDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 header
+                if !viewModel.holdings.holdings.isEmpty {
+                    holdingsSection
+                }
                 controlsRow
                 ledgerTable
             }
@@ -55,11 +61,7 @@ struct AccountDetailView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { txn in
-            if txn.transferPairId != nil {
-                Text("“\(txn.merchant)” and its paired leg will both be permanently removed.")
-            } else {
-                Text("\(txn.merchant) will be permanently removed.")
-            }
+            Text(DeleteTransactionMessage.text(for: txn))
         }
         // Reconcile is per-connection and rewrites opening balances, so it
         // confirms first — from one account's page it isn't otherwise obvious
@@ -351,13 +353,131 @@ private extension AccountDetailView {
     }
 
     var emptyStateMessage: String {
-        switch viewModel.scope {
+        if viewModel.isMarketValued {
+            return "No deposits recorded yet. When money moves in from your bank, mark that payment as a transfer into this account — or add a “Transfer to account” rule — and it shows up here. The balance above follows the market either way."
+        }
+        return switch viewModel.scope {
         case .all:       "No transactions on this account yet."
         case .regular:   "No spending or income on this account yet."
         case .inflows:   "No money has come into this account yet."
         case .outflows:  "No money has left this account yet."
         case .transfers: "No transfers touch this account."
         }
+    }
+}
+
+// MARK: - Holdings
+
+private extension AccountDetailView {
+    /// Column widths shared by the header row and every position row, so
+    /// figures line up down the list.
+    /// Quantity × price rides under the name rather than in a column of
+    /// its own, so the name keeps room at the default window width.
+    enum HoldingColumn {
+        static let value: CGFloat = 110
+        static let gain: CGFloat = 160
+        static let weight: CGFloat = 110
+    }
+
+    var holdingsSection: some View {
+        let summary = viewModel.holdingsSummary
+        return VStack(alignment: .leading, spacing: AppSpacing.md) {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                Text("Holdings")
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("\(viewModel.holdings.holdings.count)")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Spacer(minLength: AppSpacing.md)
+                if let gain = summary.gain {
+                    Text("\(gain.label) all time")
+                        .appLabelStyle()
+                        .monospacedDigit()
+                        .foregroundStyle(gain.isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
+                }
+                if let asOf = summary.asOf {
+                    Text(asOf)
+                        .appLabelStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            }
+
+            VStack(spacing: 0) {
+                holdingsHeaderRow
+                ForEach(viewModel.holdingDisplays) { holding in
+                    Divider().overlay(Color.appOutlineVariant.opacity(0.4))
+                    holdingRow(holding)
+                }
+            }
+            .padding(.horizontal, AppSpacing.md)
+            .padding(.vertical, AppSpacing.sm)
+            .background(Color.appSurfaceContainerLowest)
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        }
+    }
+
+    var holdingsHeaderRow: some View {
+        HStack(spacing: AppSpacing.md) {
+            Text("Holding").frame(maxWidth: .infinity, alignment: .leading)
+            Text("Value").frame(width: HoldingColumn.value, alignment: .trailing)
+            Text("Gain").frame(width: HoldingColumn.gain, alignment: .trailing)
+            Text("Weight").frame(width: HoldingColumn.weight, alignment: .trailing)
+        }
+        .appLabelStyle()
+        .foregroundStyle(Color.appOnSurfaceVariant)
+        .lineLimit(1)
+        .padding(.vertical, AppSpacing.sm)
+    }
+
+    func holdingRow(_ holding: AccountDetailViewModel.HoldingDisplay) -> some View {
+        HStack(spacing: AppSpacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(holding.symbol)
+                    .font(.appBody)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.appOnSurface)
+                    .lineLimit(1)
+                Text([holding.name, holding.quantityLine ?? "Cash"].compactMap { $0 }.joined(separator: " · "))
+                    .appLabelStyle()
+                    .monospacedDigit()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .frame(minWidth: 140, maxWidth: .infinity, alignment: .leading)
+
+            Text(holding.value)
+                .font(.appBody)
+                .monospacedDigit()
+                .foregroundStyle(Color.appOnSurface)
+                .frame(width: HoldingColumn.value, alignment: .trailing)
+
+            Group {
+                if let gain = holding.gain {
+                    Text(gain.label)
+                        .foregroundStyle(gain.isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
+                } else {
+                    Text("—")
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                }
+            }
+            .font(.appBody)
+            .monospacedDigit()
+            .lineLimit(1)
+            .frame(width: HoldingColumn.gain, alignment: .trailing)
+
+            HStack(spacing: AppSpacing.xs) {
+                WeightBar(fraction: holding.weight)
+                Text(holding.weightLabel)
+                    .appLabelStyle()
+                    .monospacedDigit()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .frame(width: 44, alignment: .trailing)
+            }
+            .frame(width: HoldingColumn.weight, alignment: .trailing)
+        }
+        .padding(.vertical, AppSpacing.sm)
     }
 }
 

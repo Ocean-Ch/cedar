@@ -11,6 +11,8 @@ A financial account the user owns. Every transaction belongs to one. Types span 
 
 The exception is a **market-valued account** — a brokerage linked through Plaid Investments. Its value moves with prices, which no transaction records, so each sync stores the brokerage's reported value as one `AccountValueSnapshot` per day, and the latest snapshot *is* the live balance (`AccountBalanceCalculator`). The same snapshots draw that account's line in net-worth history. Its current positions live in `InvestmentHolding`, replaced on every sync.
 
+Money moved *into* a market-valued account (Chase → Fidelity) arrives with no ledger leg on the brokerage side — the investments Item carries no transactions — so Cedar records one: a **contribution leg** (`importSource = "contribution"`), paired with the bank outflow as a manual transfer. Both drop out of spending and income; the leg never moves the brokerage's balance. It has no life of its own: unmarking, deleting, or the bank removing the outflow deletes it, and it follows the outflow's amount and date. Made by hand (`MarkTransferToAccountUseCase`) or by a rule's `transferToAccount` action, applied on rule save and after every sync (`BrokerageContribution`).
+
 ### Transaction
 A single money event — in, out, or a transfer between accounts. Signed `amount` (negative = expense, positive = income), always denominated in the owning account's currency. An entry made in another currency is converted at the cached rate on save, with the entered figure preserved as `originalAmount`/`originalCurrency` (display provenance only — never summed). Has exactly **one category** and zero or more **tags**. Optional note and receipt path. Transfers are represented as two linked transactions joined by a shared `transferPairId`; transfers are excluded from spending reports. Pending vs. posted is tracked for bank imports.
 
@@ -24,7 +26,7 @@ A freeform, user-created label applied to transactions. Many-to-many with Transa
 A spending limit scoped to a category for a period (weekly, monthly, or custom date range). Carries an alert threshold and an optional rollover flag. One budget per category per period is the current model.
 
 ### Rule
-A condition/action pair that auto-categorizes or auto-tags a transaction at creation or import time. Condition and action are stored as structured JSON (`RuleCondition`, `RuleAction` enums on the Swift side) so the vocabulary can grow without schema migrations. Priority resolves conflicts when multiple rules match.
+A condition/action pair that auto-categorizes or auto-tags a transaction at creation or import time. Condition and action are stored as structured JSON (`RuleCondition`, `RuleAction` enums on the Swift side) so the vocabulary can grow without schema migrations. Priority resolves conflicts when multiple rules match. One action, `transferToAccount`, isn't applied by `RuleEngine` (it adds a second row) — see contribution legs above.
 
 ### Asset
 A non-financial asset the user owns (vehicle, real estate, other). Carries an optional purchase price and date, a current value, a `valuationSource` (manual vs. AI-estimated), and a `valuedAt` timestamp. Type-specific metadata (make/model/year, address/type) lives in a flexible JSON bag so different asset shapes don't pollute the main schema.

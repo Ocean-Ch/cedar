@@ -5,6 +5,11 @@ enum RuleAction: Codable, Equatable {
     case setCategory(UUID)
     case addTag(UUID)
     case setMerchantName(String)
+    /// Records a matching outflow as a transfer into this market-valued
+    /// account (e.g. Chase → a Fidelity brokerage). Not applied by
+    /// `RuleEngine` — it adds a second row, so `BrokerageContribution`
+    /// applies it after categorization (see there).
+    case transferToAccount(UUID)
 
     private enum CodingKeys: String, CodingKey {
         case type, value
@@ -22,6 +27,9 @@ enum RuleAction: Codable, Equatable {
         case .setMerchantName(let s):
             try container.encode("setMerchantName", forKey: .type)
             try container.encode(s, forKey: .value)
+        case .transferToAccount(let id):
+            try container.encode("transferToAccount", forKey: .type)
+            try container.encode(id.uuidString, forKey: .value)
         }
     }
 
@@ -46,6 +54,13 @@ enum RuleAction: Codable, Equatable {
             self = .addTag(id)
         case "setMerchantName":
             self = .setMerchantName(value)
+        case "transferToAccount":
+            guard let id = UUID(uuidString: value) else {
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "Invalid UUID in transferToAccount action")
+                )
+            }
+            self = .transferToAccount(id)
         default:
             throw DecodingError.dataCorrupted(
                 .init(codingPath: decoder.codingPath, debugDescription: "Unknown RuleAction type: \(type)")

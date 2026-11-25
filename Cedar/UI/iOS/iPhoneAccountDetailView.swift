@@ -9,6 +9,8 @@ import SwiftUI
 //   1. Navigation bar — inline account name; "⋯" → Edit.
 //   2. Header — type tag, balance in the display serif, delta pill, flow
 //      chips, sparkline for the selected range.
+//   2a. Brokerages only: holdings — position, value, gain against cost
+//      basis, share of the account.
 //   3. Range pills (govern the header) and a scope menu (governs the list).
 //   4. Rows — swipe to delete, tap to edit, long-press for the full set.
 //      Infinite scroll instead of a Load More button.
@@ -31,6 +33,9 @@ struct iPhoneAccountDetailView: View {
     var body: some View {
         List {
             headerSection
+            if !viewModel.holdings.holdings.isEmpty {
+                holdingsSection
+            }
             controlsSection
             rowsSection
             loadMoreSection
@@ -69,11 +74,7 @@ struct iPhoneAccountDetailView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { txn in
-            if txn.transferPairId != nil {
-                Text("“\(txn.merchant)” and its paired leg will both be permanently removed.")
-            } else {
-                Text("\(txn.merchant) will be permanently removed.")
-            }
+            Text(DeleteTransactionMessage.text(for: txn))
         }
     }
 }
@@ -152,6 +153,92 @@ private extension iPhoneAccountDetailView {
                 }
             }
         }
+    }
+}
+
+// MARK: - Holdings
+
+private extension iPhoneAccountDetailView {
+    var holdingsSection: some View {
+        let summary = viewModel.holdingsSummary
+        return Section {
+            ForEach(viewModel.holdingDisplays) { holding in
+                holdingRow(holding)
+                    .iPhoneListRow()
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                Text("Holdings")
+                    .font(.appHeadlineSm)
+                    .foregroundStyle(Color.appOnSurface)
+                Text("\(viewModel.holdings.holdings.count)")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                Spacer(minLength: AppSpacing.sm)
+                if let gain = summary.gain {
+                    Text(gain.label)
+                        .appLabelStyle()
+                        .monospacedDigit()
+                        .foregroundStyle(gain.isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
+                }
+            }
+            .textCase(nil)
+            .padding(.top, AppSpacing.md)
+        } footer: {
+            if let asOf = summary.asOf {
+                Text(asOf)
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+        }
+    }
+
+    /// Two lines: what it is and what it's worth, then how much of it and
+    /// how it's done — weight as a thin bar along the bottom.
+    func holdingRow(_ holding: AccountDetailViewModel.HoldingDisplay) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                Text(holding.symbol)
+                    .font(.appBody)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color.appOnSurface)
+                    .lineLimit(1)
+                Spacer(minLength: AppSpacing.sm)
+                Text(holding.value)
+                    .font(.appBody)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.appOnSurface)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                Text(holding.name ?? holding.quantityLine ?? "Cash")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .lineLimit(1)
+                Spacer(minLength: AppSpacing.sm)
+                if let gain = holding.gain {
+                    Text(gain.label)
+                        .appLabelStyle()
+                        .monospacedDigit()
+                        .foregroundStyle(gain.isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
+                        .lineLimit(1)
+                }
+            }
+            HStack(spacing: AppSpacing.sm) {
+                if holding.name != nil, let quantity = holding.quantityLine {
+                    Text(quantity)
+                        .appLabelStyle()
+                        .monospacedDigit()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .lineLimit(1)
+                }
+                WeightBar(fraction: holding.weight)
+                Text(holding.weightLabel)
+                    .appLabelStyle()
+                    .monospacedDigit()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+        }
+        .padding(AppSpacing.md)
     }
 }
 
@@ -282,7 +369,10 @@ private extension iPhoneAccountDetailView {
     }
 
     var emptyStateMessage: String {
-        switch viewModel.scope {
+        if viewModel.isMarketValued {
+            return "No deposits recorded yet. Mark a payment from your bank as a transfer into this account and it shows up here. The balance above follows the market either way."
+        }
+        return switch viewModel.scope {
         case .all:       "No transactions on this account yet."
         case .regular:   "No spending or income on this account yet."
         case .inflows:   "No money has come into this account yet."

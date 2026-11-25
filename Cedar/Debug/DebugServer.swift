@@ -292,9 +292,10 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/reconcile-balances {connectionId?}",
         "POST /actions/mark-transfer {firstId, secondId} — different accounts, or an exact reversal within one account",
         "POST /actions/unmark-transfer {id}",
+        "POST /actions/mark-transfer-to-account {transactionId, toAccountId} — an outflow into a market-valued (brokerage) account, which records the arriving leg itself",
         "POST /actions/set-category {transactionId, categoryId | categoryName | clear:true}",
         "POST /actions/mark-seen {ids: [uuid]}",
-        "POST /actions/create-rule {merchantContains, categoryId | categoryName | tagId | tagName, name?}",
+        "POST /actions/create-rule {merchantContains, categoryId | categoryName | tagId | tagName | transferToAccountId, name?}",
         "POST /actions/update-rule {ruleId, name?, merchantContains?, categoryId? | categoryName? | tagId? | tagName?, active?}",
         "POST /actions/delete-rule {ruleId}",
         "POST /actions/run-categorization {scope?: backlog|reapply}",
@@ -385,6 +386,16 @@ final class DebugServer: @unchecked Sendable {
                 let pairId = try container.transactionRepo.fetch(id: first)?.transferPairId
                 return (200, try Self.encodeJSON([
                     "ok": "true", "transferPairId": pairId?.uuidString ?? ""]))
+            case "/actions/mark-transfer-to-account":
+                guard let transactionId = Self.uuid(params, "transactionId"),
+                      let accountId = Self.uuid(params, "toAccountId") else {
+                    return (400, Self.errorJSON("transactionId and toAccountId (uuids) are required"))
+                }
+                let leg = try container.markTransferToAccount.execute(
+                    .init(transactionId: transactionId, toAccountId: accountId))
+                return (200, try Self.encodeJSON([
+                    "ok": "true", "transferPairId": leg.transferPairId?.uuidString ?? "",
+                    "contributionId": leg.id.uuidString]))
             case "/actions/unmark-transfer":
                 guard let id = Self.uuid(params, "id") else {
                     return (400, Self.errorJSON("id (uuid) is required"))
@@ -942,13 +953,20 @@ final class DebugServer: @unchecked Sendable {
         }
         let categoryId = try resolveCategory(params)
         let tagId = try resolveTag(params)
-        guard categoryId == nil || tagId == nil else {
+        let destinationId = Self.uuid(params, "transferToAccountId")
+        guard [categoryId, tagId, destinationId].compactMap({ $0 }).count <= 1 else {
             return (400, Self.errorJSON(
-                "a rule carries one action — pass a category or a tag, not both"))
+                "a rule carries one action — pass a category, a tag, or transferToAccountId, not several"))
         }
         let action: RuleAction
         let target: String
-        if let categoryId {
+        if let destinationId {
+            guard let destination = try container.accountRepo.fetch(id: destinationId) else {
+                return (400, Self.errorJSON("no account with id \(destinationId.uuidString)"))
+            }
+            action = .transferToAccount(destinationId)
+            target = "transfer to \(destination.name)"
+        } else if let categoryId {
             action = .setCategory(categoryId)
             target = try container.categoryRepo.fetchAll()
                 .first { $0.id == categoryId }?.name ?? "category"
@@ -965,6 +983,14 @@ final class DebugServer: @unchecked Sendable {
             condition: .merchantContains(merchant),
             action: action,
             priority: nil))
+        // A transfer rule takes effect at once, like saving one in the app;
+        // category rules wait for run-categorization (see the MCP tool).
+        if case .transferToAccount = action {
+            let linked = try container.applyTransferRules.execute().linked
+            return (200, try Self.encodeJSON([
+                "ok": "true", "ruleId": rule.id.uuidString, "name": rule.name,
+                "transfersRecorded": "\(linked)"]))
+        }
         return (200, try Self.encodeJSON([
             "ok": "true", "ruleId": rule.id.uuidString, "name": rule.name]))
     }
@@ -1619,6 +1645,7 @@ final class DebugServer: @unchecked Sendable {
         case .setCategory(let id): action = "setCategory(\(categoriesById[id] ?? id.uuidString))"
         case .addTag(let id): action = "addTag(\(tagsById[id] ?? id.uuidString))"
         case .setMerchantName(let name): action = "setMerchantName(\(name))"
+        case .transferToAccount(let id): action = "transferToAccount(\(id.uuidString))"
         }
         return RuleDTO(
             id: rule.id.uuidString, name: rule.name, condition: Self.describe(rule.condition),

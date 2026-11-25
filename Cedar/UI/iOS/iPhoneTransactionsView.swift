@@ -335,6 +335,7 @@ private struct iPhoneTransferPickerSheet: View {
 
     var body: some View {
         let candidates = viewModel.transferCandidates(for: source)
+        let destinations = viewModel.transferDestinations(for: source)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
@@ -344,7 +345,9 @@ private struct iPhoneTransferPickerSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     if candidates.isEmpty {
-                        Text("No matching transaction found in another account within two weeks. If the money moved to an account Cedar doesn't track, there's no leg to pair here.")
+                        Text(destinations.isEmpty
+                             ? "No matching transaction found in another account within two weeks. If the money moved to an account Cedar doesn't track, there's no leg to pair here."
+                             : "No matching transaction found in another account within two weeks.")
                             .font(.appBody)
                             .foregroundStyle(Color.appOnSurfaceVariant)
                             .fixedSize(horizontal: false, vertical: true)
@@ -376,6 +379,41 @@ private struct iPhoneTransferPickerSheet: View {
                                 }
                                 .buttonStyle(.plain)
                             }
+                        }
+                    }
+
+                    if !destinations.isEmpty {
+                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                            Text("Or moved into an account that doesn’t report deposits")
+                                .appLabelStyle()
+                                .foregroundStyle(Color.appOnSurfaceVariant)
+                            iPhoneRowGroup {
+                                ForEach(destinations) { account in
+                                    Button {
+                                        viewModel.markTransfer(source.id, toAccount: account.id)
+                                        dismiss()
+                                    } label: {
+                                        HStack(spacing: AppSpacing.sm) {
+                                            Image(systemName: account.type.sfSymbol)
+                                                .foregroundStyle(Color.appPrimary)
+                                            Text(account.name)
+                                                .font(.appBody)
+                                                .foregroundStyle(Color.appOnSurface)
+                                                .lineLimit(1)
+                                            Spacer(minLength: AppSpacing.sm)
+                                            Image(systemName: "chevron.right")
+                                                .foregroundStyle(Color.appOnSurfaceVariant)
+                                        }
+                                        .padding(AppSpacing.md)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            Text("These accounts — a brokerage, say — never send Cedar the money arriving, so Cedar records it for you. Their balance still comes from the institution.")
+                                .appLabelStyle()
+                                .foregroundStyle(Color.appOnSurfaceVariant)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

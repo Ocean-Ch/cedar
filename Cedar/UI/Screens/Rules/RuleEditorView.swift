@@ -27,7 +27,9 @@ struct RuleEditorView: View {
                 nameField
                 conditionsSection
                 actionSection
-                reapplySection
+                if viewModel.actionKind != .transferToAccount {
+                    reapplySection
+                }
                 previewSection
             }
         }
@@ -150,12 +152,12 @@ private extension RuleEditorView {
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
             SegmentedPillPicker<RuleEditorViewModel.ActionKind>(
-                segments: RuleEditorViewModel.ActionKind.allCases.map {
+                segments: viewModel.availableActionKinds.map {
                     .init(label: $0.label, value: $0)
                 },
                 selection: $viewModel.actionKind
             )
-            .frame(maxWidth: 420, alignment: .leading)
+            .frame(maxWidth: viewModel.availableActionKinds.count > 3 ? 560 : 420, alignment: .leading)
 
             actionValueField
         }
@@ -195,6 +197,21 @@ private extension RuleEditorView {
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurface)
                     .textFieldStyle(.plain)
+            }
+        case .transferToAccount:
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                dropdownPill(
+                    label: viewModel.transferDestinations.first(where: { $0.id == viewModel.selectedDestinationId })?.name
+                        ?? "Choose account…"
+                ) {
+                    ForEach(viewModel.transferDestinations) { account in
+                        Button(account.name) { viewModel.selectedDestinationId = account.id }
+                    }
+                }
+                Text("Matching payments out of your accounts are recorded as money moved into this account, so they stop counting as spending. Its balance still comes from the institution.")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -164,6 +164,12 @@ final class PlaidSyncEngine {
                 recordReportedValues(accountsResponse.accounts, connectionId: working.id)
             }
 
+            // Outflows a "Transfer to account" rule sends into a brokerage.
+            // After pairing, so a real two-sided pair always wins; on every
+            // sync of either kind, so a newly linked brokerage picks up the
+            // bank's existing outflows on its first sync.
+            applyTransferRules(activeRules)
+
             // Stamp each link with the bank's reported balance so drift
             // (transactions Plaid never delivered) is detectable.
             stampBalances(accountsResponse.accounts, connectionId: working.id)
@@ -297,6 +303,12 @@ final class PlaidSyncEngine {
                 // with nothing to net against, quietly excluded from spending.
                 if let pairId = existing.transferPairId {
                     for var leg in try transactions.fetchTransfer(pairId: pairId) where leg.id != existing.id {
+                        // A contribution leg only completed this outflow's
+                        // transfer into a brokerage — it goes with it.
+                        if BrokerageContribution.isLeg(leg) {
+                            try transactions.delete(id: leg.id)
+                            continue
+                        }
                         leg.transferPairId = nil
                         leg.transferSource = nil
                         try transactions.save(leg)
@@ -492,6 +504,21 @@ final class PlaidSyncEngine {
         }
     }
 
+    /// Records every unpaired outflow an active "Transfer to account" rule
+    /// matches as a transfer into that rule's brokerage (see
+    /// `BrokerageContribution`). Covers the whole ledger, not just this page,
+    /// so a rule created before its brokerage was linked catches up on the
+    /// next sync. Idempotent — linked outflows are paired and skipped.
+    private func applyTransferRules(_ activeRules: [Rule]) {
+        let links = BrokerageContribution.ruleLinks(
+            transactions: (try? transactions.fetchAll(filter: TransactionFilter())) ?? [],
+            rules: activeRules,
+            accounts: (try? accounts.fetchAll()) ?? [],
+            valueSnapshots: (try? valueSnapshots.fetchAll()) ?? [])
+        guard !links.isEmpty else { return }
+        try? transactions.saveAll(links.flatMap { [$0.outflow, $0.leg] })
+    }
+
     /// See `pairTransfers` — auto-set categories come off a leg when it pairs;
     /// paired legs never need review.
     private func clearAutoCategoryForTransfer(_ leg: inout Transaction) {
@@ -532,6 +559,20 @@ final class PlaidSyncEngine {
         let currencies = currencyByAccount()
 
         for (_, legs) in byPair {
+            // A transfer into a brokerage: its contribution leg exists only to
+            // complete the outflow. Alone it is deleted, not left behind as a
+            // deposit; paired, it follows the outflow's amount and date (the
+            // bank can restate both when a pending row posts).
+            if let leg = legs.first(where: BrokerageContribution.isLeg) {
+                if let outflow = legs.first(where: { !BrokerageContribution.isLeg($0) }) {
+                    if let updated = BrokerageContribution.refreshed(leg, following: outflow) {
+                        try? transactions.save(updated)
+                    }
+                } else {
+                    try? transactions.delete(id: leg.id)
+                }
+                continue
+            }
             let unlink: Bool
             if legs.count < 2 {
                 unlink = true  // orphaned — broken regardless of how it was made
