@@ -432,23 +432,24 @@ private extension DashboardView {
                 }
                 .padding(.vertical, AppSpacing.xs)
             } else {
-                VStack(spacing: AppSpacing.sm) {
-                    ForEach(viewModel.recentTransactions) { txn in
-                        let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
-                        TransactionRow(
-                            transaction: txn,
-                            currencyCode: viewModel.accountMap[txn.accountId]?.currency,
-                            categoryName: category?.name,
-                            categoryIcon: category?.icon,
-                            categoryColor: category?.color,
-                            onEdit: { editingTransaction = txn },
-                            onDelete: { pendingDelete = txn }
-                        )
-                        .padding(.horizontal, AppSpacing.md)
-                        .background(Color.appSurfaceContainerLowest)
-                        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-                    }
+                // Same list as the Transactions screen — one panel, grouped
+                // by day — not a card per row.
+                TransactionList(transactions: viewModel.recentTransactions) { txn in
+                    let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
+                    let account = viewModel.accountMap[txn.accountId]
+                    TransactionRow(
+                        transaction: txn,
+                        currencyCode: account?.currency,
+                        categoryName: category?.name,
+                        categoryIcon: category?.icon,
+                        categoryColor: category?.color,
+                        accountName: account?.name,
+                        onEdit: { editingTransaction = txn },
+                        onDelete: { pendingDelete = txn },
+                        showsDate: false
+                    )
                 }
+                .transactionListSurface()
             }
         }
     }

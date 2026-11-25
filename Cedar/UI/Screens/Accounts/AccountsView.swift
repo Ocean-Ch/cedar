@@ -358,8 +358,9 @@ private extension AccountsView {
     var transfersSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             SectionHeader(title: "Transfers")
-            VStack(spacing: 0) {
-                ForEach(viewModel.transfers) { txn in
+            // The same list as everywhere else — grouped by day, so the
+            // rows drop their own (relative) timestamps.
+            TransactionList(transactions: viewModel.transfers) { txn in
                     let account = viewModel.accountMap[txn.accountId]
                     TransactionRow(
                         transaction: txn,
@@ -368,13 +369,12 @@ private extension AccountsView {
                         categoryIcon: nil,
                         categoryColor: nil,
                         accountName: account?.name,
-                        relativeTimestamp: viewModel.relativeTimestamp(for: txn),
                         onEdit: { editingTransaction = txn },
                         onDelete: { pendingDeleteTransaction = txn },
                         pairedLegs: viewModel.pairedLegs(for: txn),
-                        onUnmarkTransfer: { viewModel.unmarkTransfer(txn.id) }
+                        onUnmarkTransfer: { viewModel.unmarkTransfer(txn.id) },
+                        showsDate: false
                     )
-                    .padding(.horizontal, AppSpacing.sm)
                     .contextMenu {
                         Button {
                             viewModel.unmarkTransfer(txn.id)
@@ -387,10 +387,8 @@ private extension AccountsView {
                             Label("Delete Transfer", systemImage: "trash")
                         }
                     }
-                }
             }
-            .background(Color.appSurfaceContainerLowest)
-            .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+            .transactionListSurface()
         }
     }
 }

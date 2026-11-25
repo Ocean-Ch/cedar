@@ -82,6 +82,8 @@ struct TransactionRow: View {
     // an unmark action. `pairedLegs` is empty for an orphaned transfer.
     var pairedLegs: [TransferLegDisplay] = []
     var onUnmarkTransfer: (() -> Void)? = nil
+    /// Off inside a `TransactionList`, whose day label already says it.
+    var showsDate: Bool = true
 
     @State private var showingTransferPopover = false
 
@@ -215,9 +217,11 @@ struct TransactionRow: View {
             .lineLimit(1)
             .fixedSize()
             #else
-            Text(formattedDate)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurfaceVariant)
+            if showsDate {
+                Text(formattedDate)
+                    .font(.appBody)
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(formattedAmount)
