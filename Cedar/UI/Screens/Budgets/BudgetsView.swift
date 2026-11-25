@@ -208,19 +208,13 @@ private extension BudgetsView {
         }
     }
 
-    /// Says what a budget is before asking for one — a bare button under an
-    /// empty ring read as a broken screen, not a starting point.
+    /// One short line, then the action (docs/product.md — empty states are
+    /// CTAs). A bare button under an empty ring read as a broken screen.
     var emptyAllocationState: some View {
         VStack(spacing: AppSpacing.md) {
-            Text("No budgets yet")
-                .font(.appHeadlineSm)
-                .foregroundStyle(Color.appOnSurface)
-            Text("Give a category a monthly or weekly limit, and Cedar tracks how fast you're spending against it — here and on the dashboard.")
+            Text("Set a limit for a category to see your pace here.")
                 .font(.appBody)
                 .foregroundStyle(Color.appOnSurfaceVariant)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-                .fixedSize(horizontal: false, vertical: true)
             PillButton(label: "Add Budget", style: .secondary, size: .large) {
                 onAddBudget?()
             }

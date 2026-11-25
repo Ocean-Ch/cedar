@@ -22,7 +22,8 @@ struct NewCategoryView: View {
             errorMessage: viewModel.errorMessage,
             primaryLabel: viewModel.saveButtonLabel,
             primaryAction: { viewModel.save() },
-            didSave: viewModel.didSave
+            didSave: viewModel.didSave,
+            startsFocused: !viewModel.isEditing
         ) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 nameField

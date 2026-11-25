@@ -49,6 +49,11 @@ struct FormSheet<Content: View>: View {
     /// forms don't each re-implement an `.onChange`.
     let didSave: Bool
     var scrollable: Bool = true
+    /// macOS makes a sheet's first text field key on open and selects all
+    /// its text — a solid highlight across an amount the user only came to
+    /// look at. Edit forms pass `false` to open with nothing selected; new
+    /// forms keep it, so the caret waits in the empty first field.
+    var startsFocused: Bool = true
     @ViewBuilder let content: () -> Content
 
     struct DestructiveAction {
@@ -91,6 +96,9 @@ struct FormSheet<Content: View>: View {
         // here so every modal form inherits it.
         .floatingPickerOverlayHost()
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+        .background {
+            if !startsFocused { InitialFocusResigner() }
+        }
         .onChange(of: didSave) { _, saved in
             if saved { dismiss() }
         }
@@ -185,8 +193,9 @@ struct FormSheet<Content: View>: View {
 
     private var header: some View {
         HStack(alignment: .center) {
+            // A sheet title names the task; it isn't a page heading.
             Text(title)
-                .font(.appHeadline)
+                .font(.appHeadlineSm)
                 .foregroundStyle(Color.appOnSurface)
 
             Spacer()
@@ -310,3 +319,42 @@ struct FormSheet<Content: View>: View {
         }
     }
 }
+
+#if os(macOS)
+import AppKit
+
+/// Clears the automatic first responder when its window first becomes key,
+/// so an edit sheet opens without a text field's contents selected.
+private struct InitialFocusResigner: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { ResignerView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class ResignerView: NSView {
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, observer == nil else { return }
+            if window.isKeyWindow {
+                DispatchQueue.main.async { window.makeFirstResponder(nil) }
+            }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                window.makeFirstResponder(nil)
+                if let observer = self?.observer {
+                    NotificationCenter.default.removeObserver(observer)
+                }
+            }
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil, let observer {
+                NotificationCenter.default.removeObserver(observer)
+                self.observer = nil
+            }
+        }
+    }
+}
+#endif

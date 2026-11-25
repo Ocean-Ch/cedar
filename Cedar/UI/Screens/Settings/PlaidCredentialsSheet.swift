@@ -55,7 +55,7 @@ struct PlaidCredentialsSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             if coordinator.hasCredentials {
                 Text("Saved credentials are already on file. Leave both fields blank to use them, or type new values to replace.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
             }

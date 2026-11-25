@@ -26,10 +26,10 @@ struct AppButton: View {
                 .padding(.horizontal, AppSpacing.md)
                 .padding(.vertical, AppSpacing.sm)
                 .background(background)
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
                 .overlay {
                     if variant == .secondary {
-                        RoundedRectangle(cornerRadius: AppRadius.lg)
+                        RoundedRectangle(cornerRadius: AppRadius.xl)
                             .stroke(Color.appOutlineVariant.opacity(0.2), lineWidth: 1)
                     }
                 }

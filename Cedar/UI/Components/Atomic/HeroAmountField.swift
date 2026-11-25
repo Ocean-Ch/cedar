@@ -16,11 +16,14 @@ struct HeroAmountField: View {
     }
 
     let mode: Mode
+    /// ISO code of the amount's currency; its symbol leads the digits.
+    /// Nil keeps "$".
+    var currencyCode: String? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
-            Text("$")
-                .font(.appDisplayLg)
+            Text(Self.symbol(for: currencyCode))
+                .font(.appDisplayMd)
                 .foregroundStyle(Color.appPrimary.opacity(0.35))
             valueView
         }
@@ -31,7 +34,7 @@ struct HeroAmountField: View {
         switch mode {
         case .editable(let text, let placeholder):
             TextField(placeholder, text: text)
-                .font(.appDisplayLg)
+                .font(.appDisplayMd)
                 .foregroundStyle(Color.appPrimary)
                 .textFieldStyle(.plain)
                 // Money in, digits out — the sanitizer already rejects
@@ -45,9 +48,18 @@ struct HeroAmountField: View {
                 }
         case .readOnly(let formatted):
             Text(formatted)
-                .font(.appDisplayLg)
+                .font(.appDisplayMd)
                 .foregroundStyle(Color.appPrimary)
         }
+    }
+
+    /// The narrow symbol for a currency — "$" for USD or CAD, "€", "£" —
+    /// without the digits a formatted zero carries.
+    static func symbol(for code: String?) -> String {
+        guard let code else { return "$" }
+        let sample = Decimal(0).formatted(.currency(code: code).presentation(.narrow))
+        let symbol = sample.filter { !$0.isNumber && $0 != "." && $0 != "," && !$0.isWhitespace }
+        return symbol.isEmpty ? code : symbol
     }
 
     // MARK: - Sanitizer

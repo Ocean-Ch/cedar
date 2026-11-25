@@ -60,7 +60,8 @@ final class NewTransactionViewModel {
         return false
     }
 
-    var headerTitle: String { isEditing ? "Edit Entry" : "Record Entry" }
+    // Same name as the toolbar button that opens it.
+    var headerTitle: String { isEditing ? "Edit Transaction" : "New Transaction" }
     var saveButtonLabel: String { isEditing ? "Save Changes" : "Save Transaction" }
 
     // MARK: - Data state

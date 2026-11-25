@@ -83,8 +83,8 @@ private extension TransactionsView {
             // active filter names so that scope is legible on the card itself
             // — "IN · THIS MONTH · DINING" — not something the user must infer.
             HStack(spacing: AppSpacing.md) {
-                StatCard(label: "In · \(viewModel.flowScopeLabel)",  value: viewModel.inflowTotal,  variant: .dark)
-                StatCard(label: "Out · \(viewModel.flowScopeLabel)", value: viewModel.outflowTotal, variant: .dark)
+                StatCard(label: "In · \(viewModel.flowScopeLabel)",  value: viewModel.inflowTotal)
+                StatCard(label: "Out · \(viewModel.flowScopeLabel)", value: viewModel.outflowTotal)
             }
             .frame(maxWidth: 640, alignment: .leading)
         }
@@ -265,9 +265,6 @@ private extension TransactionsView {
             tableHeader
                 .padding(.horizontal, AppSpacing.md)
                 .padding(.vertical, AppSpacing.sm)
-
-            Divider()
-                .overlay(Color.appOutlineVariant.opacity(0.15))
 
             if viewModel.displayedTransactions.isEmpty {
                 Text(emptyStateMessage)
@@ -524,7 +521,7 @@ private extension TransactionsView {
                     }
                     .frame(maxHeight: 220)
                     Text("These accounts — a brokerage, say — never send Cedar the money arriving, so Cedar records it for you. Their balance still comes from the institution.")
-                        .appLabelStyle()
+                        .appCaptionStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
                         .fixedSize(horizontal: false, vertical: true)
                 }

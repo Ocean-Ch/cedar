@@ -31,11 +31,8 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
 
     var body: some View {
         trigger
-            .overlay {
-                RoundedRectangle(cornerRadius: AppRadius.lg)
-                    .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+            .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLow))
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
             .anchorPreference(
                 key: FloatingPickerPresentationKey.self,
                 value: .bounds
@@ -63,10 +60,10 @@ struct SearchableMultiPicker<Item: Identifiable>: View where Item.ID == UUID {
         }
         .background(Color.appSurfaceContainerLowest)
         .overlay {
-            RoundedRectangle(cornerRadius: AppRadius.lg)
+            RoundedRectangle(cornerRadius: AppRadius.xl)
                 .stroke(Color.appOutlineVariant.opacity(0.7), lineWidth: 1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         .shadow(color: Color.black.opacity(0.18), radius: 18, x: 0, y: 8)
     }
 

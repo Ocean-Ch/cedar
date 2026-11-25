@@ -411,7 +411,7 @@ private struct iPhoneTransferPickerSheet: View {
                                 }
                             }
                             Text("These accounts — a brokerage, say — never send Cedar the money arriving, so Cedar records it for you. Their balance still comes from the institution.")
-                                .appLabelStyle()
+                                .appCaptionStyle()
                                 .foregroundStyle(Color.appOnSurfaceVariant)
                                 .fixedSize(horizontal: false, vertical: true)
                         }

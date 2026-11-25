@@ -21,7 +21,8 @@ struct RuleEditorView: View {
             errorMessage: viewModel.errorMessage,
             primaryLabel: viewModel.saveButtonLabel,
             primaryAction: { viewModel.save() },
-            didSave: viewModel.didSave
+            didSave: viewModel.didSave,
+            startsFocused: !viewModel.isEditing
         ) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 nameField
@@ -209,7 +210,7 @@ private extension RuleEditorView {
                     }
                 }
                 Text("Matching payments out of your accounts are recorded as money moved into this account, so they stop counting as spending. Its balance still comes from the institution.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -237,7 +238,7 @@ private extension RuleEditorView {
             #endif
 
             Text("Saving always categorizes matching transactions that have no category yet. This additionally re-derives ones categorized automatically. Categories you set yourself are never changed.")
-                .appLabelStyle()
+                .appCaptionStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -211,7 +211,7 @@ private extension iPhoneAccountDetailView {
             }
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                 Text(holding.name ?? holding.quantityLine ?? "Cash")
-                    .appLabelStyle()
+                    .font(.appCaption)
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .lineLimit(1)
                 Spacer(minLength: AppSpacing.sm)

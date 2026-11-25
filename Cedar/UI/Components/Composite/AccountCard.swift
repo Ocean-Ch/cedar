@@ -195,7 +195,7 @@ struct AccountCard: View {
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurface)
                 Text("Cedar imports this account automatically. Unlink to keep its history but stop syncing.")
-                    .appLabelStyle()
+                    .appCaptionStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
             }

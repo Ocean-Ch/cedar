@@ -38,9 +38,12 @@ struct StatCard: View {
                 .foregroundStyle(labelColor)
 
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                // An aggregate figure: wealth in serif (docs/product.md).
                 Text(value)
-                    .font(.appTitle)
+                    .font(.appHeadlineSm)
                     .foregroundStyle(valueColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
                 if let delta {
                     deltaBadge(delta)
@@ -67,7 +70,7 @@ struct StatCard: View {
                     ? Color.appPrimaryFixed.opacity(0.4)
                     : Color.appSecondaryContainer.opacity(0.5)
             )
-            .clipShape(RoundedRectangle(cornerRadius: AppRadius.full))
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 }
 

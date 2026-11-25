@@ -32,7 +32,8 @@ struct NewBudgetView: View {
             destructive: viewModel.isEditing
                 ? .init(label: "Delete Budget", action: { viewModel.delete() })
                 : nil,
-            didSave: viewModel.didSave
+            didSave: viewModel.didSave,
+            startsFocused: !viewModel.isEditing
         ) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 categorySection
@@ -95,10 +96,6 @@ private extension NewBudgetView {
 
             HeroAmountField(mode: .editable(text: $viewModel.amountText))
 
-            Rectangle()
-                .fill(Color.appOutlineVariant.opacity(0.6))
-                .frame(height: 1)
-                .padding(.top, AppSpacing.xs)
         }
     }
 }
