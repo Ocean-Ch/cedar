@@ -392,29 +392,34 @@ final class PlaidSyncEngine {
     }
 
     /// Adjusts one account's `openingBalance` so that
-    /// `openingBalance + sum(plaid-imported posted transactions) == signedTarget`.
+    /// `openingBalance + sum(posted transactions) == signedTarget` — i.e. the
+    /// account's live balance lands exactly on what the bank reports.
     ///
     /// `signedTarget` is the *signed* live balance in Cedar's ledger —
     /// negative for debts. Callers own the sign: the mapping seed is already
     /// signed, and `snapshotBalances` signs the raw Plaid balance. Re-signing
     /// here would double-flip debts back to positive.
     ///
-    /// Only Plaid-imported transactions are summed — manual entries are the
-    /// user's own input and must not be eaten by reconciliation. Pending rows
-    /// are excluded too (see `Sequence.posted`): `signedTarget` is the bank's
-    /// posted balance, so the sum must be posted-only or the opening balance
-    /// would absorb the pending amount and read high once the charge posts.
+    /// Every posted row counts, hand-entered ones included. The bank's
+    /// balance already contains everything that really happened on the
+    /// account, so a manual row — history typed in from before Plaid's
+    /// window, say — is part of what the opening balance must make room for.
+    /// Summing only Plaid rows left those entries on top of the bank's
+    /// figure: live ≠ bank by exactly their total, and Reconcile could never
+    /// close the drift it exists to close. Pending rows are excluded (see
+    /// `Sequence.posted`): `signedTarget` is the bank's posted balance, so
+    /// the sum must be posted-only or the opening balance would absorb the
+    /// pending amount and read high once the charge posts.
     func reconcileAccountBalance(accountId: UUID, signedTarget: Decimal) {
         do {
             guard var account = try accounts.fetch(id: accountId) else { return }
             let all = try transactions.fetchAll(
                 filter: TransactionFilter(accountId: accountId)
             )
-            let plaidSum = all
+            let postedSum = all
                 .posted
-                .filter { $0.importSource == "plaid" }
                 .reduce(Decimal.zero) { $0 + $1.amount }
-            account.openingBalance = signedTarget - plaidSum
+            account.openingBalance = signedTarget - postedSum
             try accounts.save(account)
         } catch {
             // Best-effort: if the adjustment fails the user can fix the
