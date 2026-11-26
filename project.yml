@@ -144,6 +144,27 @@ schemes:
     archive:
       config: Release
 
+  # What ships: production Plaid, Release config for every action that runs
+  # the app, no debug API. The release workflow (.github/workflows/release.yml
+  # via scripts/build-release.sh) archives this scheme; it's also the one to
+  # run day to day on real data.
+  "Cedar (Release)":
+    build:
+      targets:
+        Cedar: all
+    run:
+      config: Release
+    test:
+      config: Debug
+      targets:
+        - CedarTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
   # Developer demo mode: runs against the isolated cedar-mock.sqlite and seeds
   # synthetic multi-currency (CAD + USD) data on first launch via MockDataSeeder
   # (no-op if that DB already has data). Never touches the real cedar.sqlite.

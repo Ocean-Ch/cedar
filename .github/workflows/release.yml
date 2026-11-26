@@ -1,0 +1,214 @@
+# Builds the macOS app and attaches a DMG to a GitHub Release.
+#
+#   • Push a tag like v1.2.0  → builds, creates the "Cedar 1.2.0" release.
+#     A tag with a suffix (v1.2.0-beta.1) is marked as a pre-release.
+#   • Run it by hand (Actions → Release → Run workflow) → builds only and
+#     uploads the DMG as a workflow artifact. Use this as a dry run.
+#
+# Signing is optional. With the secrets below the DMG is Developer ID signed
+# and notarized, so it opens like any downloaded app. Without them the build
+# is unsigned and the release notes tell people how to open it anyway.
+#
+#   MACOS_CERTIFICATE_P12        base64 of a "Developer ID Application" .p12
+#   MACOS_CERTIFICATE_PASSWORD   password for that .p12
+#   MACOS_PROVISIONING_PROFILE   base64 of a Developer ID provisioning profile
+#                                for com.oceanchen.Cedar (needed for the
+#                                keychain-access-groups entitlement)
+#   Notarization, either an App Store Connect API key (preferred):
+#   NOTARY_API_KEY_P8            base64 of the AuthKey_XXXX.p8 file
+#   NOTARY_API_KEY_ID            its key ID
+#   NOTARY_API_ISSUER_ID         its issuer ID
+#   …or an Apple ID:
+#   APPLE_ID                     Apple ID email
+#   APPLE_APP_PASSWORD           app-specific password (appleid.apple.com)
+#
+# The heavy lifting is in scripts/build-release.sh, which runs the same way
+# locally (`xcodegen generate && scripts/build-release.sh`).
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      TEAM_ID: BL28B363Z5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select the newest Xcode 26
+        run: |
+          XCODE="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Work out the version
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="0.0.0-dev.${GITHUB_SHA::7}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "Building Cedar $VERSION ($GITHUB_RUN_NUMBER)"
+
+      - name: Set up signing (skipped when secrets are absent)
+        env:
+          P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+          NOTARY_P8: ${{ secrets.NOTARY_API_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_API_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_API_ISSUER_ID }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [[ -z "$P12" || -z "$PROFILE" ]]; then
+            echo "::warning::No signing secrets — this build will be unsigned."
+            exit 0
+          fi
+
+          KC="$RUNNER_TEMP/cedar-signing.keychain-db"
+          KC_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KC_PASSWORD" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASSWORD" "$KC"
+
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$P12_PASSWORD" -f pkcs12 -A -t cert
+          rm "$RUNNER_TEMP/cert.p12"
+          # The intermediate that issues Developer ID certificates, in case the
+          # .p12 carries only the leaf.
+          curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          security import "$RUNNER_TEMP/DeveloperIDG2CA.cer" -k "$KC" || true
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASSWORD" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+
+          IDENTITY="$(security find-identity -v -p codesigning "$KC" | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -1)"
+          if [[ -z "$IDENTITY" ]]; then
+            echo "::error::The .p12 has no 'Developer ID Application' identity."
+            security find-identity -v -p codesigning "$KC"
+            exit 1
+          fi
+
+          echo "$PROFILE" | base64 --decode > "$RUNNER_TEMP/cedar.provisionprofile"
+          security cms -D -i "$RUNNER_TEMP/cedar.provisionprofile" > "$RUNNER_TEMP/profile.plist"
+          UUID="$(plutil -extract UUID raw -o - "$RUNNER_TEMP/profile.plist")"
+          for dir in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                     "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$RUNNER_TEMP/cedar.provisionprofile" "$dir/$UUID.provisionprofile"
+          done
+
+          {
+            echo "SIGN_IDENTITY=$IDENTITY"
+            echo "SIGN_KEYCHAIN=$KC"
+            echo "PROVISIONING_PROFILE_UUID=$UUID"
+          } >> "$GITHUB_ENV"
+          echo "Signing as: $IDENTITY (profile $UUID)"
+
+          if [[ -n "$NOTARY_P8" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER_ID" ]]; then
+            echo "$NOTARY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            {
+              echo "NOTARY_KEY_PATH=$RUNNER_TEMP/notary.p8"
+              echo "NOTARY_KEY_ID=$NOTARY_KEY_ID"
+              echo "NOTARY_ISSUER_ID=$NOTARY_ISSUER_ID"
+            } >> "$GITHUB_ENV"
+          elif [[ -n "$APPLE_ID" && -n "$APPLE_APP_PASSWORD" ]]; then
+            echo "::add-mask::$APPLE_APP_PASSWORD"
+            {
+              echo "APPLE_ID=$APPLE_ID"
+              echo "APPLE_APP_PASSWORD=$APPLE_APP_PASSWORD"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::Signing secrets found but no notarization secrets — the build will be signed, not notarized."
+          fi
+
+      - name: Build, sign, and package
+        run: scripts/build-release.sh
+
+      - name: Write release notes
+        run: |
+          STATUS="$(cat build/release/signing-status)"
+          NOTES="$RUNNER_TEMP/notes.md"
+          {
+            echo "## Install"
+            echo
+            echo "1. Download **Cedar-$VERSION.dmg** below and open it."
+            echo "2. Drag **Cedar** into **Applications**."
+            echo "3. Open Cedar from Applications. Requires macOS 15 or later."
+            echo
+            case "$STATUS" in
+              notarized)
+                echo "This build is signed and notarized by Apple, so it opens normally."
+                ;;
+              signed)
+                echo "> [!WARNING]"
+                echo "> This build is signed but **not notarized**. The first time you open it, macOS will refuse. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the message about Cedar."
+                ;;
+              *)
+                echo "> [!WARNING]"
+                echo "> This build is **not signed**. The first time you open it, macOS says it can't verify the developer. Click **Done**, then go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to the message about Cedar. You only do this once per version."
+                echo ">"
+                echo "> Because it's unsigned, your Plaid keys stay in this Mac's login keychain (they don't sync through iCloud), and macOS may ask for your login password the first time a new version reads them."
+                ;;
+            esac
+            echo
+            echo "Bank sync is optional and needs your own Plaid keys — see [Bank sync](https://github.com/$GITHUB_REPOSITORY#bank-sync-bring-your-own-plaid-keys). Everything else works without it."
+            echo
+          } > "$NOTES"
+          echo "RELEASE_NOTES=$NOTES" >> "$GITHUB_ENV"
+          echo "SIGNING_STATUS=$STATUS" >> "$GITHUB_ENV"
+          cat "$NOTES" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the DMG as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cedar-${{ env.VERSION }}
+          path: build/release/Cedar-${{ env.VERSION }}.dmg
+          if-no-files-found: error
+
+      - name: Publish the GitHub Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DMG="build/release/Cedar-$VERSION.dmg"
+          FLAGS=()
+          [[ "$VERSION" == *-* ]] && FLAGS+=(--prerelease)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$DMG" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$DMG" \
+              --title "Cedar $VERSION" \
+              --notes-file "$RELEASE_NOTES" \
+              --generate-notes \
+              --verify-tag \
+              "${FLAGS[@]}"
+          fi
+
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          [[ -f "$RUNNER_TEMP/cedar-signing.keychain-db" ]] && security delete-keychain "$RUNNER_TEMP/cedar-signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cedar.provisionprofile"

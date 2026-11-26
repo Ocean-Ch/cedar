@@ -1,17 +1,20 @@
 #if DEBUG
 import Foundation
 
-/// DEBUG-only seeder that fills an **empty** database with a realistic,
-/// multi-currency (CAD + USD) demo dataset — accounts, transactions, transfers,
-/// assets, liabilities, budgets, and a cached FX snapshot.
+/// DEBUG-only seeder that fills an **empty** database with two years of
+/// believable demo data: a Toronto-based person paid in CAD with some USD
+/// freelance income, everyday spending at real-sounding merchants, card
+/// payments, savings sweeps, and two brokerage accounts whose market value
+/// drifts upward. It is what the README screenshots show.
 ///
 /// Enabled only under the **`Cedar-Mock`** scheme (`CEDAR_PLAID_ENV=mock`),
 /// which routes the app to the isolated `cedar-mock.sqlite` file (see
 /// `PlaidEnvironment`), so seeding never touches the real `cedar.sqlite`.
 ///
-/// It writes exclusively through the app's own repositories — the same paths
-/// the UI uses — so every row is schema-correct (Decimal-as-String, real
-/// migrations) with no duplicated persistence logic. Compiled out of Release.
+/// Randomness comes from a fixed-seed generator, so every reseed produces the
+/// same ledger (shifted to end today). Rows are written through the app's own
+/// repositories — the same paths the UI uses — so every row is schema-correct.
+/// Compiled out of Release.
 ///
 /// Idempotent by refusal: if any user data already exists it does nothing, so
 /// re-running `make mock` on a populated mock DB is a safe no-op. To reseed,
@@ -20,15 +23,16 @@ struct MockDataSeeder {
 
     let container: DependencyContainer
 
+    /// How far back the ledger starts.
+    private static let historyDays = 730
+
     // MARK: - Entry point
 
     /// Seeds the database iff it holds no user data yet. Never throws into the
     /// caller — a failed seed logs and leaves the app to start normally.
     func seedIfEmpty() {
         // NSLog (not print) so the summary is unbuffered and reliably visible
-        // whether stdout is a terminal (`make mock`) or a file — same reason
-        // DebugServer uses it. The `%@` form avoids treating interpolated text
-        // as a format string.
+        // whether stdout is a terminal (`make mock`) or a file.
         do {
             guard try isEmpty() else {
                 NSLog("[MockDataSeeder] Database already has data — skipping seed.")
@@ -37,12 +41,10 @@ struct MockDataSeeder {
             try seedExchangeRates()
             let accounts = try seedAccounts()
             let categoriesByName = try categoryLookup()
-            let txCount = try seedTransactions(accounts: accounts, categoriesByName: categoriesByName)
-            let assets = try seedAssets()
-            try seedLiabilities(assets: assets)
+            let counts = try seedLedger(accounts: accounts, categoriesByName: categoriesByName)
             try seedBudgets(categoriesByName: categoriesByName)
             NSLog("%@", "[MockDataSeeder] Seeded cedar-mock.sqlite: 8 accounts (CAD + USD), "
-                + "\(txCount) transactions, 3 assets, 3 liabilities, 5 budgets.")
+                + "\(counts.transactions) transactions, \(counts.snapshots) brokerage values, 6 budgets.")
         } catch {
             NSLog("%@", "[MockDataSeeder] Seeding failed: \(error) — starting with an empty database.")
         }
@@ -51,8 +53,7 @@ struct MockDataSeeder {
     // MARK: - Emptiness guard
 
     /// "Empty" means no *user* data. A fresh DB always carries the built-in
-    /// system categories (seeded by Migration_001), so those are ignored here —
-    /// only accounts, transactions, assets, and liabilities count.
+    /// system categories (seeded by Migration_001), so those are ignored here.
     private func isEmpty() throws -> Bool {
         try container.accountRepo.fetchAll().isEmpty
             && container.transactionRepo.fetchAll(filter: TransactionFilter()).isEmpty
@@ -63,8 +64,8 @@ struct MockDataSeeder {
     // MARK: - Exchange rates (USD pivot)
 
     /// Caches a plausible FX snapshot quoted against USD (the converter's
-    /// pivot) and rebuilds the shared converter so the very first render already
-    /// converts CAD balances into the display currency — no network needed.
+    /// pivot) so the first render already converts CAD into the display
+    /// currency — no network needed.
     private func seedExchangeRates() throws {
         let asOf = Date()
         let quotes: [(String, String)] = [
@@ -75,226 +76,357 @@ struct MockDataSeeder {
             ExchangeRate(base: "USD", quote: code, rate: dec(rate), asOf: asOf)
         }
         try container.exchangeRateRepo.upsert(rates)
-        // Rebuild the process-wide converter from what we just cached.
         container.refreshExchangeRates.loadFromCache()
     }
 
     // MARK: - Accounts
 
-    /// UUIDs of the seeded accounts, so transactions/transfers can reference them.
     private struct SeededAccounts {
-        let tdChequing: UUID     // CAD
-        let tdSavings: UUID      // CAD
-        let scotiaVisa: UUID     // CAD (credit)
-        let questrade: UUID      // CAD (investment)
-        let cashCAD: UUID        // CAD
-        let chaseChecking: UUID  // USD
-        let chaseSapphire: UUID  // USD (credit)
-        let fidelity: UUID       // USD (investment)
+        let chequing: UUID       // CAD
+        let savings: UUID        // CAD
+        let visa: UUID           // CAD (credit)
+        let tfsa: UUID           // CAD (investment, market-valued)
+        let cash: UUID           // CAD
+        let usChecking: UUID     // USD
+        let usCard: UUID         // USD (credit)
+        let brokerage: UUID      // USD (investment, market-valued)
+    }
+
+    /// Opening balances, also the starting points the ledger simulation tracks.
+    private enum Opening {
+        static let chequing = 2_400.0, savings = 6_000.0, visa = -450.0
+        static let tfsa = 14_000.0, cash = 120.0
+        static let usChecking = 2_800.0, usCard = -180.0, brokerage = 9_500.0
     }
 
     private func seedAccounts() throws -> SeededAccounts {
-        let created = daysAgo(180)
-        func account(_ name: String, _ type: AccountType, _ currency: String, _ opening: String) throws -> UUID {
+        let created = daysAgo(Self.historyDays + 1)
+        func account(_ name: String, _ type: AccountType, _ currency: String, _ opening: Double) throws -> UUID {
             let acct = Account(
                 id: UUID(), createdAt: created, name: name,
-                type: type, currency: currency, openingBalance: dec(opening)
+                type: type, currency: currency, openingBalance: money(opening)
             )
             try container.accountRepo.save(acct)
             return acct.id
         }
 
-        let accounts = SeededAccounts(
-            tdChequing:    try account("TD Chequing",        .chequing,   "CAD", "3200.00"),
-            tdSavings:     try account("TD Savings",         .savings,    "CAD", "15000.00"),
-            scotiaVisa:    try account("Scotiabank Visa",    .credit,     "CAD", "-1250.00"),
-            questrade:     try account("Questrade TFSA",     .investment, "CAD", "42000.00"),
-            cashCAD:       try account("Cash (CAD)",         .cash,       "CAD", "300.00"),
-            chaseChecking: try account("Chase Checking",     .chequing,   "USD", "5400.00"),
-            chaseSapphire: try account("Chase Sapphire",     .credit,     "USD", "-800.00"),
-            fidelity:      try account("Fidelity Brokerage", .investment, "USD", "28500.00")
+        return SeededAccounts(
+            chequing:   try account("TD Chequing",          .chequing,   "CAD", Opening.chequing),
+            savings:    try account("EQ Bank Savings",      .savings,    "CAD", Opening.savings),
+            visa:       try account("TD Visa Infinite",     .credit,     "CAD", Opening.visa),
+            tfsa:       try account("Wealthsimple TFSA",    .investment, "CAD", Opening.tfsa),
+            cash:       try account("Cash",                 .cash,       "CAD", Opening.cash),
+            usChecking: try account("Chase Checking",       .chequing,   "USD", Opening.usChecking),
+            usCard:     try account("Chase Sapphire",       .credit,     "USD", Opening.usCard),
+            brokerage:  try account("Fidelity Brokerage",   .investment, "USD", Opening.brokerage)
         )
-        return accounts
     }
 
-    // MARK: - Transactions
+    // MARK: - Ledger
 
-    private func seedTransactions(
+    private struct Counts { let transactions: Int; let snapshots: Int }
+
+    /// Walks every day from the start of the history to today and writes what
+    /// would have happened on it.
+    private func seedLedger(
         accounts a: SeededAccounts,
         categoriesByName cats: [String: UUID]
-    ) throws -> Int {
+    ) throws -> Counts {
+        var rng = SeededGenerator(seed: 0xCEDA_2026)
         var txns: [Transaction] = []
+        let calendar = Calendar.current
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: -Self.historyDays, to: today) ?? today
 
-        // Core append, keyed on an explicit date.
-        func add(
-            on date: Date, _ account: UUID, _ amount: String, _ merchant: String,
-            category: String? = nil, pending: Bool = false, needsReview: Bool = false,
-            importSource: String? = nil, plaidCategory: String? = nil, note: String? = nil
-        ) {
+        // Running balances the simulation reacts to (card payoffs, sweeps).
+        var chequing = Opening.chequing, savings = Opening.savings
+        var visaOwed = -Opening.visa, usCardOwed = -Opening.usCard
+        var usChecking = Opening.usChecking
+        var tfsaValue = Opening.tfsa, brokerageValue = Opening.brokerage
+        var snapshots: [AccountValueSnapshot] = []
+
+        func r(_ range: ClosedRange<Double>) -> Double { Double.random(in: range, using: &rng) }
+        func chance(_ p: Double) -> Bool { Double.random(in: 0..<1, using: &rng) < p }
+        func pick<T>(_ items: [T]) -> T { items.randomElement(using: &rng)! }
+
+        // Cents, so the balances tracked here match the Decimals written.
+        func cents(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+        // A time on `date`, but never later than now — today's rows stay past.
+        func time(on date: Date, _ hours: ClosedRange<Double>) -> Date {
+            min(date.addingTimeInterval(r(hours) * 3600), now.addingTimeInterval(-r(60...3_600)))
+        }
+
+        func add(_ date: Date, _ account: UUID, _ amount: Double, _ merchant: String,
+                 _ category: String?, note: String? = nil) {
+            let amount = cents(amount)
+            // Spread rows through the day so same-day lists sort naturally.
+            let at = time(on: date, 8...21)
             txns.append(Transaction(
-                id: UUID(), createdAt: date, accountId: account, amount: dec(amount),
-                date: date, merchant: merchant, note: note,
-                categoryId: category.flatMap { cats[$0] },
-                isPending: pending, importSource: importSource,
-                needsReview: needsReview, plaidCategory: plaidCategory
+                id: UUID(), createdAt: at, accountId: account, amount: money(amount),
+                date: at, merchant: merchant, note: note,
+                categoryId: category.flatMap { cats[$0] }
             ))
+            switch account {
+            case a.chequing:   chequing += amount
+            case a.savings:    savings += amount
+            case a.visa:       visaOwed -= amount
+            case a.usChecking: usChecking += amount
+            case a.usCard:     usCardOwed -= amount
+            default: break
+            }
         }
 
-        // Day-offset convenience over `add`.
-        func tx(
-            _ daysAgo: Int, _ account: UUID, _ amount: String, _ merchant: String,
-            category: String? = nil, pending: Bool = false, needsReview: Bool = false,
-            importSource: String? = nil, plaidCategory: String? = nil, note: String? = nil
-        ) {
-            add(on: self.daysAgo(daysAgo), account, amount, merchant,
-                category: category, pending: pending, needsReview: needsReview,
-                importSource: importSource, plaidCategory: plaidCategory, note: note)
+        func transfer(_ date: Date, from: UUID, to: UUID, _ amount: Double,
+                      out outName: String, in inName: String) {
+            let amount = cents(amount)
+            let at = time(on: date, 9...17)
+            let pair = UUID()
+            let value = money(amount)
+            txns.append(Transaction(id: UUID(), createdAt: at, accountId: from, amount: -value,
+                                    date: at, merchant: outName, transferPairId: pair))
+            txns.append(Transaction(id: UUID(), createdAt: at, accountId: to, amount: value,
+                                    date: at, merchant: inName, transferPairId: pair))
+            for (account, delta) in [(from, -amount), (to, amount)] {
+                switch account {
+                case a.chequing:   chequing += delta
+                case a.savings:    savings += delta
+                case a.visa:       visaOwed -= delta
+                case a.usChecking: usChecking += delta
+                case a.usCard:     usCardOwed -= delta
+                case a.tfsa:       tfsaValue += delta
+                case a.brokerage:  brokerageValue += delta
+                default: break
+                }
+            }
         }
 
-        func transfer(from: UUID, to: UUID, _ amount: String, daysAgo: Int, note: String) {
-            let date = self.daysAgo(daysAgo)
-            let pairId = UUID()
-            let value = dec(amount)
-            txns.append(Transaction(
-                id: UUID(), createdAt: date, accountId: from, amount: -value, date: date,
-                merchant: "Transfer", note: note, transferPairId: pairId
-            ))
-            txns.append(Transaction(
-                id: UUID(), createdAt: date, accountId: to, amount: value, date: date,
-                merchant: "Transfer", note: note, transferPairId: pairId
-            ))
+        // Spending a card would see: CAD mostly on the Visa, the odd debit.
+        func spend(_ date: Date, _ amount: Double, _ merchant: String, _ category: String) {
+            let account = chance(0.85) ? a.visa : a.chequing
+            add(date, account, -amount, merchant, category)
         }
 
-        // Recurring monthly items — four cycles at ~30-day cadence.
-        for i in 0..<4 {
-            let m = i * 30
-            tx(m + 5,  a.chaseChecking, "5200.00", "Acme Corp Payroll",   category: "Salary")
-            tx(m + 3,  a.tdChequing,    "4800.00", "Northern Softworks",  category: "Salary")
-            tx(m + 1,  a.tdChequing,   "-2100.00", "Rent — Landlord",     category: "Housing")
-            tx(m + 8,  a.tdChequing,    "-142.30", "Toronto Hydro",       category: "Utilities")
-            tx(m + 12, a.chaseChecking,  "-75.00", "Verizon",             category: "Utilities")
-            tx(m + 15, a.tdChequing,     "-55.00", "GoodLife Fitness",    category: "Health")
-            tx(m + 18, a.scotiaVisa,     "-20.99", "Netflix",             category: "Entertainment")
-            tx(m + 20, a.chaseSapphire,  "-11.99", "Spotify",             category: "Entertainment")
+        // Trips: (days ago they start, length, what happens).
+        let trips = Self.trips
+
+        var day = start
+        var dayIndex = 0
+        var firstPayday: Date?
+        while day <= today {
+            let comps = calendar.dateComponents([.day, .weekday], from: day)
+            let dom = comps.day ?? 1
+            let weekday = comps.weekday ?? 1   // 1 = Sunday
+            let isWeekday = (2...6).contains(weekday)
+            let isLastOfMonth = calendar.component(.day, from: calendar.date(byAdding: .day, value: 1, to: day)!) == 1
+            let secondYear = dayIndex >= 365
+            let daysBack = Self.historyDays - dayIndex
+
+            // Income — biweekly payroll on Fridays, a raise after a year.
+            if weekday == 6 {
+                if firstPayday == nil { firstPayday = day }
+                let weeks = calendar.dateComponents([.day], from: firstPayday!, to: day).day! / 7
+                if weeks % 2 == 0 {
+                    add(day, a.chequing, secondYear ? 3_312.48 : 3_084.16, "Northwind Software Payroll", "Salary")
+                }
+            }
+            // USD freelance, paid out a couple of times a month.
+            if chance(1.6 / 30) {
+                add(day, a.usChecking, (r(350...1_650) / 25).rounded() * 25, "Upwork Escrow Inc", "Freelance")
+            }
+
+            // Fixed monthly costs.
+            if dom == 1 {
+                add(day, a.chequing, secondYear ? -2_250 : -2_150, "Liberty Village Properties", "Housing", note: "Rent")
+            }
+            if dom == 3 { add(day, a.visa, -84.75, "Rogers", "Utilities") }
+            if dom == 9 {
+                let month = calendar.component(.month, from: day)
+                let winter = [12, 1, 2].contains(month)
+                add(day, a.chequing, -(winter ? r(98...128) : r(46...74)), "Toronto Hydro", "Utilities")
+            }
+            if dom == 14 { add(day, a.visa, -55.00, "Fido Mobile", "Utilities") }
+            if dom == 6 { add(day, a.visa, -20.99, "Netflix", "Entertainment") }
+            if dom == 11 { add(day, a.visa, -12.99, "Spotify", "Entertainment") }
+            if dom == 17 { add(day, a.visa, -3.99, "Apple iCloud", "Other") }
+            if dom == 15 { add(day, a.chequing, -59.99, "GoodLife Fitness", "Health") }
+            if dom == 8 { add(day, a.usCard, -10.00, "GitHub", "Other") }
+
+            // Saving and investing.
+            if dom == 2 {
+                transfer(day, from: a.chequing, to: a.savings, secondYear ? 1_000 : 750,
+                         out: "Transfer to EQ Bank", in: "Transfer from TD")
+            }
+            if dom == 16 {
+                transfer(day, from: a.chequing, to: a.tfsa, 500,
+                         out: "Wealthsimple Contribution", in: "Contribution")
+            }
+            if dom == 26 && chequing > 7_000 {
+                transfer(day, from: a.chequing, to: a.savings, ((chequing - 4_000) / 500).rounded(.down) * 500,
+                         out: "Transfer to EQ Bank", in: "Transfer from TD")
+            }
+            if dom == 27 && usChecking > 4_500 {
+                transfer(day, from: a.usChecking, to: a.brokerage, ((usChecking - 2_000) / 500).rounded(.down) * 500,
+                         out: "Fidelity Investments", in: "Electronic Funds Transfer")
+            }
+            if isLastOfMonth {
+                add(day, a.savings, savings * 0.0275 / 12, "Interest Paid", "Interest")
+            }
+
+            // Card payoffs — the full statement balance.
+            if dom == 24 && visaOwed > 0 {
+                transfer(day, from: a.chequing, to: a.visa, visaOwed,
+                         out: "TD Visa Payment", in: "Payment — Thank You")
+            }
+            if dom == 25 && usCardOwed > 0 {
+                transfer(day, from: a.usChecking, to: a.usCard, usCardOwed,
+                         out: "Chase Card Autopay", in: "Automatic Payment — Thank You")
+            }
+
+            // Groceries.
+            if weekday == 1 {
+                spend(day, r(68...168), pick(["Loblaws", "No Frills", "Farm Boy", "Metro"]), "Groceries")
+            }
+            if weekday == 4 && chance(0.55) {
+                spend(day, r(12...46), pick(["Metro", "Farm Boy", "T&T Supermarket", "Sobeys"]), "Groceries")
+            }
+            if weekday == 7 && (8...14).contains(dom) {
+                spend(day, r(160...265), "Costco Wholesale", "Groceries")
+            }
+
+            // Eating out.
+            if isWeekday && chance(0.42) {
+                let (name, range): (String, ClosedRange<Double>) = pick([
+                    ("Tim Hortons", 2.6...8.4), ("Balzac's Coffee", 4.5...7.8), ("Starbucks", 5.2...8.9),
+                ])
+                spend(day, r(range), name, "Dining Out")
+            }
+            if isWeekday && chance(0.28) {
+                let (name, range): (String, ClosedRange<Double>) = pick([
+                    ("Banh Mi Boys", 13...19), ("Freshii", 13...17), ("Chipotle", 14...19),
+                    ("Sansotei Ramen", 17...25), ("Pai Northern Thai", 22...34),
+                ])
+                spend(day, r(range), name, "Dining Out")
+            }
+            if (weekday == 6 || weekday == 7) && chance(0.6) {
+                let (name, range): (String, ClosedRange<Double>) = pick([
+                    ("Pizzeria Libretto", 44...86), ("Gusto 101", 62...138), ("Uber Eats", 27...56),
+                    ("Uber Eats", 27...56), ("DoorDash", 24...49), ("Bar Raval", 48...110),
+                    ("The Keg Steakhouse", 96...185),
+                ])
+                spend(day, r(range), name, "Dining Out")
+            }
+
+            // Getting around.
+            if dom == 1 || dom == 15 { add(day, a.visa, -50.00, "PRESTO Auto-load", "Transport") }
+            if dayIndex % 11 == 4 { spend(day, r(46...79), pick(["Petro-Canada", "Esso", "Shell"]), "Transport") }
+            if chance(2.2 / 30) { spend(day, r(11...34), "Uber", "Transport") }
+            if chance(1.2 / 30) { spend(day, r(6...16), "Green P Parking", "Transport") }
+
+            // Everything else.
+            if chance(3.2 / 30) {
+                let (name, range): (String, ClosedRange<Double>) = pick([
+                    ("Amazon.ca", 14...118), ("Amazon.ca", 14...118), ("Uniqlo", 39...112),
+                    ("Indigo", 17...46), ("Canadian Tire", 18...94), ("Simons", 45...160),
+                    ("IKEA", 70...310), ("Best Buy", 30...240),
+                ])
+                spend(day, r(range), name, "Shopping")
+            }
+            if chance(0.6 / 30) { add(day, a.visa, r(15...60), "Amazon.ca", "Refund") }
+            if dom == 19 { spend(day, 42.00, "Crow's Nest Barbershop", "Personal Care") }
+            if chance(1.8 / 30) { spend(day, r(9...48), "Shoppers Drug Mart", "Personal Care") }
+            if daysBack == 610 || daysBack == 430 || daysBack == 245 || daysBack == 64 {
+                add(day, a.chequing, -r(160...240), "Queen West Dental", "Health")
+            }
+            if chance(0.8 / 30) { spend(day, r(18...38), "Cineplex", "Entertainment") }
+            if chance(0.25 / 30) { spend(day, r(115...240), "Ticketmaster", "Entertainment") }
+            if chance(0.15 / 30) { add(day, a.cash, -r(10...30), "Kensington Market", "Groceries") }
+
+            // Trips.
+            for trip in trips where (trip.startDaysAgo - trip.length + 1...trip.startDaysAgo).contains(daysBack) {
+                let tripDay = trip.startDaysAgo - daysBack
+                if tripDay == 0 {
+                    for booking in trip.bookings { add(day, booking.usd ? a.usCard : a.visa, -booking.amount, booking.merchant, "Travel") }
+                }
+                for _ in 0..<2 {
+                    let (name, range) = pick(trip.dining)
+                    add(day, trip.usd ? a.usCard : a.visa, -r(range), name, "Dining Out")
+                }
+                if chance(0.5) {
+                    add(day, trip.usd ? a.usCard : a.visa, -r(trip.transit.1), trip.transit.0, "Transport")
+                }
+            }
+
+            // Brokerage market value: a slow upward drift with daily noise and
+            // one stretch of drawdown, so the chart reads like a real market.
+            if isWeekday {
+                let drawdown = (380...404).contains(daysBack)
+                let drift = drawdown ? -0.0024 : 0.00058
+                tfsaValue *= 1 + drift + gaussian(&rng) * 0.0062
+                brokerageValue *= 1 + drift + gaussian(&rng) * 0.0072
+            }
+            for (account, value) in [(a.tfsa, tfsaValue), (a.brokerage, brokerageValue)] {
+                snapshots.append(AccountValueSnapshot(
+                    accountId: account, date: day, value: money(value), recordedAt: day.addingTimeInterval(20 * 3600)
+                ))
+            }
+
+            dayIndex += 1
+            day = calendar.date(byAdding: .day, value: 1, to: day) ?? today.addingTimeInterval(86_400)
         }
 
-        // Recurring weekly items — 16 weeks, varied by index.
-        let groceries = [("Loblaws", "-132.45"), ("No Frills", "-156.80"), ("Costco", "-118.20"), ("Metro", "-174.05")]
-        let diningCAD = [("The Keg", "-48.60"), ("Tim Hortons", "-12.40"), ("Boston Pizza", "-64.20"), ("Earls", "-38.90")]
-        let diningUSD = [("Chipotle", "-16.20"), ("Sweetgreen", "-22.10"), ("Shake Shack", "-14.75")]
-        let transitCAD = [("Petro-Canada", "-72.00"), ("Presto Transit", "-15.50")]
-        let transitUSD = [("Uber", "-24.30"), ("Lyft", "-18.90")]
-        for i in 0..<16 {
-            let w = i * 7
-            let g = groceries[i % groceries.count]
-            tx(w + 2, a.tdChequing, g.1, g.0, category: "Groceries")
-            let dc = diningCAD[i % diningCAD.count]
-            tx(w + 4, a.scotiaVisa, dc.1, dc.0, category: "Dining Out")
-            let du = diningUSD[i % diningUSD.count]
-            tx(w + 5, a.chaseSapphire, du.1, du.0, category: "Dining Out")
-            let tc = transitCAD[i % transitCAD.count]
-            tx(w + 6, a.tdChequing, tc.1, tc.0, category: "Transport")
-            let tu = transitUSD[i % transitUSD.count]
-            tx(w + 3, a.chaseSapphire, tu.1, tu.0, category: "Transport")
+        // The last few days look like a fresh bank sync: two still pending,
+        // a handful waiting for review.
+        let recent = txns.indices
+            .filter { txns[$0].transferPairId == nil && txns[$0].date > today.addingTimeInterval(-5 * 86_400) }
+            .sorted { txns[$0].date > txns[$1].date }
+        for (n, i) in recent.prefix(6).enumerated() {
+            txns[i].importSource = "plaid"
+            txns[i].needsReview = true
+            txns[i].isPending = n < 2
         }
-
-        // One-off purchases and income across both currencies.
-        tx(20, a.chaseSapphire,  "-215.99", "Amazon",              category: "Shopping")
-        tx(35, a.scotiaVisa,      "-89.99", "Canadian Tire",       category: "Shopping")
-        tx(15, a.tdChequing,     "-124.50", "Shoppers Drug Mart",  category: "Health")
-        tx(10, a.tdSavings,        "14.32", "Interest",            category: "Interest")
-        tx(22, a.chaseChecking,   "900.00", "Upwork Client",       category: "Freelance")
-        tx(48, a.scotiaVisa,     "-642.80", "Air Canada",          category: "Travel")
-        tx(60, a.chaseSapphire, "-1299.00", "Best Buy",            category: "Shopping", note: "New laptop")
-        tx(5,  a.chaseSapphire,   "-49.99", "Apple Store",         category: "Entertainment")
-
-        // Pending + needs-review rows (simulated Plaid imports, no live connection).
-        tx(2, a.chaseSapphire, "-64.20", "Bruno's Trattoria", category: "Dining Out", pending: true)
-        tx(1, a.scotiaVisa,    "-19.99", "App Store",         category: "Entertainment", pending: true)
-        tx(4, a.tdChequing,    "-88.40", "Loblaws",           category: "Groceries",
-           needsReview: true, importSource: "plaid", plaidCategory: "FOOD_AND_DRINK_GROCERIES")
-        tx(3, a.chaseSapphire, "-45.00", "Uber",              category: "Transport",
-           needsReview: true, importSource: "plaid", plaidCategory: "TRANSPORTATION_TAXIS_AND_RIDE_SHARES")
-
-        // A spread of current-month activity so the dashboard's "this month"
-        // view and budget utilization are populated no matter which day the seed
-        // runs — the weekly cadence above thins out right after a month rolls
-        // over. Spans both currencies and every budgeted category.
-        add(on: thisMonth(0.15), a.tdChequing,   "-128.90", "No Frills",     category: "Groceries")
-        add(on: thisMonth(0.55), a.tdChequing,   "-142.30", "Loblaws",       category: "Groceries")
-        add(on: thisMonth(0.30), a.scotiaVisa,    "-52.40", "The Keg",       category: "Dining Out")
-        add(on: thisMonth(0.70), a.chaseSapphire, "-19.80", "Chipotle",      category: "Dining Out")
-        add(on: thisMonth(0.40), a.tdChequing,    "-64.00", "Petro-Canada",  category: "Transport")
-        add(on: thisMonth(0.80), a.chaseSapphire, "-22.50", "Uber",          category: "Transport")
-        add(on: thisMonth(0.50), a.chaseSapphire, "-14.99", "Spotify",       category: "Entertainment")
-        add(on: thisMonth(0.60), a.chaseSapphire, "-78.20", "Amazon",        category: "Shopping")
-        add(on: thisMonth(0.25), a.scotiaVisa,    "-45.60", "Canadian Tire", category: "Shopping")
-        add(on: thisMonth(0.35), a.tdChequing,    "-35.00", "Rexall",        category: "Health")
-        add(on: thisMonth(0.90), a.chaseChecking, "250.00", "Upwork Client", category: "Freelance")
-
-        // Internal transfers (paired) — excluded from inflow/outflow by default.
-        transfer(from: a.tdChequing,    to: a.tdSavings, "1000.00", daysAgo: 30, note: "Monthly savings")
-        transfer(from: a.chaseChecking, to: a.fidelity,  "1500.00", daysAgo: 45, note: "Brokerage top-up")
-        transfer(from: a.tdChequing,    to: a.scotiaVisa, "500.00", daysAgo: 14, note: "Credit card payment")
 
         try container.transactionRepo.saveAll(txns)
-        return txns.count
+        for snapshot in snapshots { try container.accountValueSnapshotRepo.save(snapshot) }
+        return Counts(transactions: txns.count, snapshots: snapshots.count)
     }
 
-    // MARK: - Assets
+    // MARK: - Trips
 
-    /// Names → UUID so linked liabilities can reference the right asset. Assets
-    /// carry no currency of their own (entered in the display currency), so
-    /// values read naturally against the USD default.
-    private func seedAssets() throws -> [String: UUID] {
-        func asset(
-            _ name: String, _ type: AssetType, current: String,
-            purchase: String, purchasedDaysAgo: Int
-        ) throws -> UUID {
-            let asset = Asset(
-                id: UUID(), createdAt: daysAgo(120), name: name, type: type,
-                purchasePrice: dec(purchase), purchaseDate: daysAgo(purchasedDaysAgo),
-                currentValue: dec(current), valuationSource: .manual,
-                valuedAt: daysAgo(7), metadata: [:], notes: nil
-            )
-            try container.assetRepo.save(asset)
-            return asset.id
-        }
-
-        return [
-            "civic": try asset("2022 Honda Civic", .vehicle, current: "24000.00", purchase: "31000.00", purchasedDaysAgo: 900),
-            "condo": try asset("Condo — Toronto", .realEstate, current: "720000.00", purchase: "610000.00", purchasedDaysAgo: 1500),
-            "laptop": try asset("MacBook Pro 16\"", .other, current: "1800.00", purchase: "2599.00", purchasedDaysAgo: 60),
-        ]
+    private struct Booking { let merchant: String; let amount: Double; let usd: Bool }
+    private struct Trip {
+        let startDaysAgo: Int
+        let length: Int
+        let usd: Bool
+        let bookings: [Booking]
+        let dining: [(String, ClosedRange<Double>)]
+        let transit: (String, ClosedRange<Double>)
     }
 
-    // MARK: - Liabilities
-
-    private func seedLiabilities(assets: [String: UUID]) throws {
-        func liability(
-            _ name: String, _ type: LiabilityType, original: String,
-            balance: String, rate: String, linkedAssetId: UUID? = nil
-        ) throws {
-            let liability = Liability(
-                id: UUID(), createdAt: daysAgo(120), name: name, type: type,
-                originalAmount: dec(original), currentBalance: dec(balance),
-                interestRate: dec(rate), linkedAssetId: linkedAssetId,
-                linkedAccountId: nil, notes: nil
-            )
-            try container.liabilityRepo.save(liability)
-        }
-
-        try liability("Mortgage", .mortgage, original: "610000.00", balance: "540000.00", rate: "0.0489", linkedAssetId: assets["condo"])
-        try liability("Auto Loan", .autoLoan, original: "31000.00", balance: "12400.00", rate: "0.0629", linkedAssetId: assets["civic"])
-        try liability("Student Loan", .studentLoan, original: "45000.00", balance: "8900.00", rate: "0.0450")
-    }
+    private static let trips: [Trip] = [
+        Trip(startDaysAgo: 540, length: 4, usd: false,
+             bookings: [Booking(merchant: "VIA Rail Canada", amount: 184.20, usd: false),
+                        Booking(merchant: "Airbnb", amount: 412.66, usd: false)],
+             dining: [("Schwartz's Deli", 24...41), ("St-Viateur Bagel", 9...18), ("Joe Beef", 140...210), ("Café Olimpico", 5...11)],
+             transit: ("STM Montréal", 3.75...11)),
+        Trip(startDaysAgo: 300, length: 5, usd: true,
+             bookings: [Booking(merchant: "Air Canada", amount: 486.31, usd: false),
+                        Booking(merchant: "Ace Hotel New York", amount: 1_184.40, usd: true)],
+             dining: [("Joe's Pizza", 9...18), ("Katz's Delicatessen", 31...52), ("Blue Bottle Coffee", 6...11), ("Los Tacos No. 1", 14...26)],
+             transit: ("MTA NYC Transit", 2.9...34)),
+        Trip(startDaysAgo: 96, length: 6, usd: false,
+             bookings: [Booking(merchant: "WestJet", amount: 398.75, usd: false),
+                        Booking(merchant: "Airbnb", amount: 864.12, usd: false)],
+             dining: [("Japadog", 9...16), ("Miku Vancouver", 58...120), ("49th Parallel Coffee", 5...10), ("Earls Kitchen + Bar", 42...88)],
+             transit: ("Compass Card", 3.2...12)),
+    ]
 
     // MARK: - Budgets
 
     private func seedBudgets(categoriesByName cats: [String: UUID]) throws {
         let calendar = Calendar.current
         let monthStart = calendar.dateInterval(of: .month, for: Date())?.start ?? Date()
-        let created = daysAgo(120)
+        let created = daysAgo(Self.historyDays)
 
         func budget(_ category: String, _ amount: String, alert: String) throws {
             guard let categoryId = cats[category] else { return }
@@ -306,11 +438,12 @@ struct MockDataSeeder {
             try container.budgetRepo.save(budget)
         }
 
-        try budget("Groceries", "800.00", alert: "0.80")
-        try budget("Dining Out", "400.00", alert: "0.90")
-        try budget("Transport", "250.00", alert: "0.85")
-        try budget("Entertainment", "150.00", alert: "0.90")
-        try budget("Shopping", "350.00", alert: "0.80")
+        try budget("Groceries", "650.00", alert: "0.80")
+        try budget("Dining Out", "550.00", alert: "0.90")
+        try budget("Transport", "300.00", alert: "0.85")
+        try budget("Shopping", "300.00", alert: "0.80")
+        try budget("Entertainment", "100.00", alert: "0.90")
+        try budget("Personal Care", "120.00", alert: "0.85")
     }
 
     // MARK: - Helpers
@@ -326,19 +459,33 @@ struct MockDataSeeder {
     /// never inherits binary-float noise.
     private func dec(_ string: String) -> Decimal { Decimal(string: string) ?? 0 }
 
+    /// A simulated amount, rounded to cents and stored as an exact Decimal.
+    private func money(_ value: Double) -> Decimal { dec(String(format: "%.2f", value)) }
+
     /// A date `n` days before now, at the current time-of-day.
     private func daysAgo(_ n: Int) -> Date {
         Calendar.current.date(byAdding: .day, value: -n, to: Date()) ?? Date()
     }
 
-    /// A date at `fraction` (0…1) through the current calendar month, never
-    /// later than now. Even on the 1st this lands inside the month and in the
-    /// past, so seeded "this month" rows always populate the dashboard's
-    /// current period and budget utilization whenever `make mock` runs.
-    private func thisMonth(_ fraction: Double) -> Date {
-        let now = Date()
-        let start = Calendar.current.dateInterval(of: .month, for: now)?.start ?? now
-        return start.addingTimeInterval(now.timeIntervalSince(start) * fraction)
+    /// Standard normal sample (Box–Muller).
+    private func gaussian(_ rng: inout SeededGenerator) -> Double {
+        let u1 = Double.random(in: Double.ulpOfOne..<1, using: &rng)
+        let u2 = Double.random(in: 0..<1, using: &rng)
+        return (-2 * log(u1)).squareRoot() * cos(2 * .pi * u2)
+    }
+}
+
+/// SplitMix64 — tiny, fast, and deterministic, so the demo ledger is the same
+/// on every reseed.
+private struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }
 #endif

@@ -21,7 +21,7 @@ There is also a **`Cedar-Mock`** scheme for a populated demo without Plaid:
 
 | Env var | Effect |
 |---|---|
-| `CEDAR_PLAID_ENV=mock` | Isolated DB `cedar-mock.sqlite` + Keychain namespace. On first launch, `MockDataSeeder` fills it with synthetic **multi-currency (CAD + USD)** data — accounts, transactions, transfers, assets, liabilities, budgets, and a cached FX snapshot. No-op if that DB already has data. |
+| `CEDAR_PLAID_ENV=mock` | Isolated DB `cedar-mock.sqlite` + Keychain namespace. On first launch, `MockDataSeeder` fills it with two years of synthetic **multi-currency (CAD + USD)** data — accounts, transactions, transfers, brokerage values that trend upward, budgets, and a cached FX snapshot. It is what the README screenshots show. No-op if that DB already has data. |
 
 `make mock` builds + launches it (seeding on first run); `make reset-mock-db`
 wipes it to reseed. See "Mock demo data" below.
