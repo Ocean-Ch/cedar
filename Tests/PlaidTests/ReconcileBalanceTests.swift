@@ -67,6 +67,30 @@ final class ReconcileBalanceTests: XCTestCase {
         XCTAssertEqual(account.openingBalance, 0)
     }
 
+    func test_reconcile_returnsHowFarTheBalanceMoved() throws {
+        try add(d("-1323.05"), daysAgo: 100, source: nil)
+        try add(-60, daysAgo: 90, source: nil)
+        try add(d("1383.04"), daysAgo: 95, source: "plaid")
+
+        let moved = engine.reconcileAccountBalance(accountId: cardId, signedTarget: 0)
+        XCTAssertEqual(moved, d("1383.05"))
+        // Already matching: a second run moves nothing.
+        XCTAssertEqual(engine.reconcileAccountBalance(accountId: cardId, signedTarget: 0), 0)
+    }
+
+    func test_reconcileNote_summaries() {
+        typealias Note = BankSyncCoordinator.ReconcileNote
+        let none = Note(at: Date(), adjusted: [], accountCount: 3)
+        XCTAssertEqual(none.summary(institutionName: "Chase"),
+                       "Reconciled — all 3 accounts already matched Chase")
+        let one = Note(at: Date(),
+                       adjusted: [(accountId: cardId, name: "Freedom", change: d("1383.05"), currency: "USD")],
+                       accountCount: 3)
+        XCTAssertEqual(one.summary(institutionName: "Chase"),
+                       "Reconciled — moved Freedom by +US$1,383.05 to match Chase")
+        XCTAssertEqual(Note.signed(d("-12.5"), "CAD"), "−CA$12.50")
+    }
+
     func test_reconcile_plaidOnlyLedger_unchanged() throws {
         try add(-200, daysAgo: 5, source: "plaid")
         try add(50, daysAgo: 3, source: "plaid")

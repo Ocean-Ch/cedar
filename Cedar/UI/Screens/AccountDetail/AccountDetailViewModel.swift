@@ -212,11 +212,59 @@ final class AccountDetailViewModel {
         )
     }
 
+    /// How this account's balance compares with what its bank reported at
+    /// the last sync. Nil when there's nothing to say: a manual account, a
+    /// brokerage, one still waiting on its first history, or a balance that
+    /// matches and wasn't just reconciled.
+    struct BankCheck: Equatable {
+        enum State: Equatable {
+            /// Cedar's balance differs from the bank's by `difference`
+            /// (Cedar − bank).
+            case mismatch(bankBalance: Decimal, difference: Decimal, asOf: Date?)
+            /// A Reconcile just ran; `detail` says what it did here.
+            case reconciled(detail: String)
+        }
+        let state: State
+        let scope: ReconcileScope
+    }
+
+    @MainActor
+    var bankCheck: BankCheck? {
+        guard let scope = reconcileScope, backfillNotice == nil else { return nil }
+        let bankSync = container.bankSyncCoordinator
+        guard let info = bankSync.syncedAccountInfoByCedarId[account.id] else { return nil }
+
+        if let bank = info.bankBalance {
+            let difference = liveBalance - bank
+            if abs(difference) >= Decimal(string: "0.01")! {
+                return BankCheck(
+                    state: .mismatch(bankBalance: bank, difference: difference, asOf: info.bankBalanceAt),
+                    scope: scope)
+            }
+        }
+
+        // Matches — say so only right after a Reconcile, as its answer; a
+        // standing "all good" line would be noise on every visit.
+        guard let note = bankSync.reconcileNotes[scope.connectionId],
+              let connection = bankSync.connections.first(where: { $0.id == scope.connectionId }),
+              connection.lastSyncedAt.map({ $0 <= note.at.addingTimeInterval(1) }) ?? true
+        else { return nil }
+        let detail: String
+        if let moved = note.adjusted.first(where: { $0.accountId == account.id }) {
+            detail = "Moved this balance by \(BankSyncCoordinator.ReconcileNote.signed(moved.change, moved.currency)) to match \(scope.institutionName). Your transactions weren't touched."
+        } else {
+            detail = "This balance already matched \(scope.institutionName) — nothing needed to change."
+        }
+        return BankCheck(state: .reconciled(detail: detail), scope: scope)
+    }
+
     /// True while a sync or reconcile is in flight anywhere — both write the
     /// same `syncStatus`. Drives the control's spinner and disabled state.
     @MainActor
     var isReconciling: Bool {
-        container.bankSyncCoordinator.connections.contains { $0.syncStatus == .syncing }
+        let bankSync = container.bankSyncCoordinator
+        return !bankSync.reconcilingConnectionIds.isEmpty
+            || bankSync.connections.contains { $0.syncStatus == .syncing }
     }
 
     /// Recalculate balances for the connection behind `scope`, then reload so
@@ -227,18 +275,12 @@ final class AccountDetailViewModel {
         let bankSync = container.bankSyncCoordinator
         guard let connection = bankSync.connections.first(where: { $0.id == scope.connectionId })
         else { return }
-        bankSync.reconcileBalances(connection: connection)
+        // Await the reconcile itself, then reload so the corrected balance
+        // and the notice's answer land together. (Polling `syncStatus`
+        // reloaded before the new balances were written.)
         Task { [weak self] in
-            // Poll until the reconcile settles, capped at ~30s so a hung run
-            // doesn't leave the header showing the pre-reconcile balance.
-            for _ in 0..<60 {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard let self else { return }
-                if !self.isReconciling { break }
-            }
-            await MainActor.run { [weak self] in
-                self?.load()
-            }
+            await bankSync.reconcileBalancesNow(connection: connection)
+            self?.load()
         }
     }
 

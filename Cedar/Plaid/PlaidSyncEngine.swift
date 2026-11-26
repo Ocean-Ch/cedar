@@ -370,25 +370,41 @@ final class PlaidSyncEngine {
     /// Note: this rewrites openingBalance for "link to existing" mappings
     /// too — the caller owns that consent (the Settings Reconcile button is
     /// an explicit user action).
-    func reconcileBalances(connection: PlaidConnection) async -> String? {
+    func reconcileBalances(connection: PlaidConnection) async -> ReconcileOutcome {
         let lookup = keychain.accessTokenLookup(keychainTag: connection.keychainTag)
         guard case .found = lookup else {
-            return lookup.failureMessage ?? "Keychain error"
+            return .failed(lookup.failureMessage ?? "Keychain error")
         }
         do {
             let signedTargets = try await snapshotBalances(connection: connection)
             guard !signedTargets.isEmpty else {
-                return "Plaid returned no balances for this connection's accounts"
+                return .failed("Plaid returned no balances for this connection's accounts")
             }
-            for (accountId, target) in signedTargets {
-                reconcileAccountBalance(accountId: accountId, signedTarget: target)
+            // A market-valued account's balance is the brokerage's own figure
+            // (its latest value snapshot); an opening balance never reaches
+            // it, so there is nothing to reconcile.
+            let marketValued = Set(((try? valueSnapshots.fetchAll()) ?? []).map(\.accountId))
+            var changes: [UUID: Decimal] = [:]
+            for (accountId, target) in signedTargets where !marketValued.contains(accountId) {
+                if let change = reconcileAccountBalance(accountId: accountId, signedTarget: target) {
+                    changes[accountId] = change
+                }
             }
-            return nil
+            return .reconciled(changes)
         } catch let apiErr as PlaidAPIError {
-            return apiErr.errorDescription ?? "Plaid error"
+            return .failed(apiErr.errorDescription ?? "Plaid error")
         } catch {
-            return error.localizedDescription
+            return .failed(error.localizedDescription)
         }
+    }
+
+    /// What a Reconcile did, so the UI can say so instead of finishing
+    /// silently.
+    enum ReconcileOutcome: Equatable {
+        case failed(String)
+        /// How much each ledger account's balance moved to meet the bank's —
+        /// zero for an account that already matched.
+        case reconciled([UUID: Decimal])
     }
 
     /// Adjusts one account's `openingBalance` so that
@@ -410,23 +426,30 @@ final class PlaidSyncEngine {
     /// `Sequence.posted`): `signedTarget` is the bank's posted balance, so
     /// the sum must be posted-only or the opening balance would absorb the
     /// pending amount and read high once the charge posts.
-    func reconcileAccountBalance(accountId: UUID, signedTarget: Decimal) {
+    ///
+    /// Returns how far the live balance moved (the new opening balance minus
+    /// the old), or nil when the account is gone or the write failed.
+    @discardableResult
+    func reconcileAccountBalance(accountId: UUID, signedTarget: Decimal) -> Decimal? {
         do {
-            guard var account = try accounts.fetch(id: accountId) else { return }
+            guard var account = try accounts.fetch(id: accountId) else { return nil }
             let all = try transactions.fetchAll(
                 filter: TransactionFilter(accountId: accountId)
             )
             let postedSum = all
                 .posted
                 .reduce(Decimal.zero) { $0 + $1.amount }
+            let previous = account.openingBalance
             account.openingBalance = signedTarget - postedSum
             try accounts.save(account)
+            return account.openingBalance - previous
         } catch {
-            // Best-effort: if the adjustment fails the user can fix the
-            // opening balance manually from the Edit Account form.
+            // Best-effort: the account keeps its old opening balance and the
+            // mismatch notice on its page stays up.
             #if DEBUG
             print("[PlaidSync] reconcile failed for \(accountId): \(error)")
             #endif
+            return nil
         }
     }
 
@@ -478,6 +501,7 @@ final class PlaidSyncEngine {
     /// re-running across syncs never disturbs existing pairs or manual
     /// transfers.
     private func pairTransfers() {
+        pairReversals(in: (try? transactions.fetchAll(filter: TransactionFilter())) ?? [])
         let candidates = ((try? transactions.fetchAll(filter: TransactionFilter())) ?? [])
             .filter {
                 $0.importSource == "plaid"
@@ -507,6 +531,67 @@ final class PlaidSyncEngine {
             try? transactions.save(outLeg)
             try? transactions.save(inLeg)
         }
+    }
+
+    /// Pairs a bank's reversal with the entry it undoes — a card payment that
+    /// bounced (+$1,700 "MOBILE PAYMENT", then −$1,700 "RETURNED CHECK") —
+    /// so neither counts as spending or income. Same shape a manual
+    /// `MarkTransferUseCase` reversal produces, stamped `.auto`.
+    private func pairReversals(in all: [Transaction]) {
+        for (reversal, original) in Self.matchReversals(all, windowDays: Self.transferMatchWindowDays) {
+            let pairId = UUID()
+            var a = reversal
+            var b = original
+            a.transferPairId = pairId
+            b.transferPairId = pairId
+            a.transferSource = .auto
+            b.transferSource = .auto
+            clearAutoCategoryForTransfer(&a)
+            clearAutoCategoryForTransfer(&b)
+            try? transactions.saveAll([a, b])
+        }
+    }
+
+    /// Whether a row is the bank undoing an earlier entry. Plaid files a
+    /// returned payment under `BANK_FEES_INSUFFICIENT_FUNDS`; issuers also
+    /// spell it out in the description ("RETURNED CHECK", "PAYMENT
+    /// REVERSAL").
+    static func isReversalEntry(_ txn: Transaction) -> Bool {
+        if txn.plaidCategory?.hasPrefix("BANK_FEES_INSUFFICIENT_FUNDS") == true { return true }
+        let merchant = txn.merchant.uppercased()
+        return merchant.contains("RETURNED") || merchant.contains("REVERSAL")
+    }
+
+    /// Pure matcher for `pairReversals`: each unpaired, posted Plaid row that
+    /// reads as a reversal (`isReversalEntry`) is matched with the nearest-
+    /// dated unpaired, posted row in the *same account* carrying the exact
+    /// opposite amount, within `windowDays`. Requiring the reversal marker
+    /// keeps two coincidentally equal-and-opposite rows (a purchase and an
+    /// unrelated refund) apart. Returns `(reversal, original)`. Exposed for
+    /// tests.
+    static func matchReversals(_ all: [Transaction], windowDays: Int) -> [(Transaction, Transaction)] {
+        let open = all.filter {
+            $0.importSource == "plaid" && $0.transferPairId == nil && !$0.isPending && $0.amount != 0
+        }
+        let window = TimeInterval(windowDays) * 86_400
+        var used = Set<UUID>()
+        var pairs: [(Transaction, Transaction)] = []
+        for reversal in open.filter(isReversalEntry).sorted(by: { $0.date < $1.date }) {
+            guard !used.contains(reversal.id) else { continue }
+            let match = open
+                .filter {
+                    $0.id != reversal.id
+                        && !used.contains($0.id)
+                        && MarkTransferUseCase.isReversal($0, reversal)
+                        && abs($0.date.timeIntervalSince(reversal.date)) <= window
+                }
+                .min { abs($0.date.timeIntervalSince(reversal.date)) < abs($1.date.timeIntervalSince(reversal.date)) }
+            guard let original = match else { continue }
+            used.insert(reversal.id)
+            used.insert(original.id)
+            pairs.append((reversal, original))
+        }
+        return pairs
     }
 
     /// Records every unpaired outflow an active "Transfer to account" rule
@@ -581,6 +666,8 @@ final class PlaidSyncEngine {
             let unlink: Bool
             if legs.count < 2 {
                 unlink = true  // orphaned — broken regardless of how it was made
+            } else if legs.count == 2, MarkTransferUseCase.isReversal(legs[0], legs[1]) {
+                unlink = false  // a reversal: one account, equal and opposite
             } else if legs.allSatisfy({ $0.transferSource == .auto }),
                       legs.count == 2,
                       legs.allSatisfy({ $0.importSource == "plaid" }),

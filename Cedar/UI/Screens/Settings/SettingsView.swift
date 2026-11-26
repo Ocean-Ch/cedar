@@ -583,6 +583,14 @@ private extension SettingsView {
             Text(secondaryLine(for: connection))
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
+            // What the last Reconcile did — a sentence, so caption case, not
+            // the caps status label above it. Gone after the next sync.
+            if let note = reconcileNote(for: connection) {
+                Text(note)
+                    .appCaptionStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             bankActionRow(connection)
                 .padding(.top, AppSpacing.xs)
 
@@ -655,11 +663,15 @@ private extension SettingsView {
         // hiding anything. Plain pill, last in the safe-action group;
         // what it actually does is spelled out in the card's action
         // guide rather than in the label.
-        PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
-            pendingReconcile = connection
+        // Not on a brokerage: its balances are the brokerage's own figures,
+        // so there is nothing to reconcile.
+        if !viewModel.bankSync.marketValuedConnections.contains(connection.id) {
+            PillButton(icon: nil, label: "Reconcile Balances", style: .secondary) {
+                pendingReconcile = connection
+            }
+            .disabled(isSyncing(connection))
+            .help("Re-derive opening balances so Cedar matches the balances this bank reports right now. Rarely needed.")
         }
-        .disabled(isSyncing(connection))
-        .help("Re-derive opening balances so Cedar matches the balances this bank reports right now. Rarely needed.")
     }
 
     func disconnectPill(_ connection: PlaidConnection) -> some View {
@@ -845,6 +857,15 @@ private extension SettingsView {
         return false
     }
 
+    /// The last Reconcile's result, while no sync has happened since.
+    func reconcileNote(for connection: PlaidConnection) -> String? {
+        guard connection.syncStatus != .syncing,
+              let note = viewModel.bankSync.reconcileNotes[connection.id]
+        else { return nil }
+        if let last = connection.lastSyncedAt, last > note.at.addingTimeInterval(1) { return nil }
+        return note.summary(institutionName: connection.institutionName)
+    }
+
     func secondaryLine(for connection: PlaidConnection) -> String {
         if connection.syncStatus == .error, let message = connection.lastErrorMessage {
             return message
@@ -1022,11 +1043,15 @@ private extension SettingsView {
         .padding(.top, AppSpacing.sm)
     }
 
+    /// "Cedar 0.1", plus the build only when the bundle carries one — the
+    /// project sets no build number, and "(build —)" read as broken.
     var appVersionLine: String {
         let info = Bundle.main.infoDictionary
         let version = info?["CFBundleShortVersionString"] as? String ?? "0.1"
-        let build = info?["CFBundleVersion"] as? String ?? "—"
-        return "v\(version) (build \(build))"
+        if let build = info?["CFBundleVersion"] as? String, !build.isEmpty, build != version {
+            return "Cedar \(version) (\(build))"
+        }
+        return "Cedar \(version)"
     }
 }
 

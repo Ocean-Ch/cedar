@@ -87,6 +87,45 @@ final class BankSyncCoordinator {
         /// arrives on a later sync. Lets the UI say "still arriving" instead
         /// of showing a bare "no transactions".
         let linkedAt: Date
+        /// The balance the bank reported at the last sync, signed like
+        /// Cedar's (debts negative), and when. Nil until a sync stamps it.
+        let bankBalance: Decimal?
+        let bankBalanceAt: Date?
+    }
+
+    /// What the last Reconcile on a connection did, so the UI can say so
+    /// rather than finishing silently. Superseded by the next sync.
+    struct ReconcileNote: Equatable {
+        let at: Date
+        /// Ledger accounts whose balance moved, with how far (signed).
+        let adjusted: [(accountId: UUID, name: String, change: Decimal, currency: String)]
+        /// Ledger accounts reconciled in all, moved or not.
+        let accountCount: Int
+
+        static func == (lhs: ReconcileNote, rhs: ReconcileNote) -> Bool {
+            lhs.at == rhs.at && lhs.accountCount == rhs.accountCount
+                && lhs.adjusted.map(\.accountId) == rhs.adjusted.map(\.accountId)
+                && lhs.adjusted.map(\.change) == rhs.adjusted.map(\.change)
+        }
+
+        /// One sentence for the connection row: what changed, or that
+        /// nothing needed to.
+        func summary(institutionName: String) -> String {
+            if adjusted.isEmpty {
+                return accountCount == 1
+                    ? "Reconciled — already matched \(institutionName)"
+                    : "Reconciled — all \(accountCount) accounts already matched \(institutionName)"
+            }
+            if adjusted.count == 1, let only = adjusted.first {
+                return "Reconciled — moved \(only.name) by \(Self.signed(only.change, only.currency)) to match \(institutionName)"
+            }
+            return "Reconciled — moved \(adjusted.count) balances to match \(institutionName)"
+        }
+
+        static func signed(_ amount: Decimal, _ currency: String) -> String {
+            let magnitude = MoneyFormat.single(abs(amount), currency: currency)
+            return amount < 0 ? "−\(magnitude)" : "+\(magnitude)"
+        }
     }
 
     // MARK: - Public state
@@ -99,6 +138,14 @@ final class BankSyncCoordinator {
     /// Cedar account id → its sync descriptor, rebuilt alongside `connections`.
     /// Drives the Accounts screen's per-card "synced · {institution}" badge.
     var syncedAccountInfoByCedarId: [UUID: SyncedAccountInfo] = [:]
+    /// Connection id → what its last Reconcile did (see `ReconcileNote`).
+    var reconcileNotes: [UUID: ReconcileNote] = [:]
+    /// Connections with a Reconcile in flight.
+    var reconcilingConnectionIds: Set<UUID> = []
+    /// Connections whose every linked account is market-valued (a
+    /// brokerage): their balances are the brokerage's own figures, so
+    /// Reconcile has nothing to do there and isn't offered.
+    var marketValuedConnections: Set<UUID> = []
     /// Per-connection Plaid accounts that exist at the institution but have no
     /// `plaid_account_link` yet — refreshed when Manage Accounts is expanded,
     /// after a sync, and after a relink; consumed by the Available list.
@@ -173,6 +220,7 @@ final class BankSyncCoordinator {
     private let connectionsRepo: PlaidConnectionRepositoryProtocol
     private let linksRepo: PlaidAccountLinkRepositoryProtocol
     private let accountsRepo: AccountRepositoryProtocol
+    private let valueSnapshotsRepo: AccountValueSnapshotRepositoryProtocol
     private let transactionsRepo: TransactionRepositoryProtocol
     private let getConnections: GetPlaidConnectionsUseCase
     private let createConnection: CreatePlaidConnectionUseCase
@@ -195,6 +243,7 @@ final class BankSyncCoordinator {
         self.connectionsRepo = container.plaidConnectionRepo
         self.linksRepo = container.plaidAccountLinkRepo
         self.accountsRepo = container.accountRepo
+        self.valueSnapshotsRepo = container.accountValueSnapshotRepo
         self.transactionsRepo = container.transactionRepo
         self.getConnections = container.getPlaidConnections
         self.createConnection = container.createPlaidConnection
@@ -247,12 +296,21 @@ final class BankSyncCoordinator {
                     institutionName: connection.institutionName,
                     plaidAccountName: link.plaidAccountName,
                     detail: Self.linkDetail(for: link),
-                    linkedAt: link.createdAt
+                    linkedAt: link.createdAt,
+                    bankBalance: link.lastKnownBalance,
+                    bankBalanceAt: link.lastBalanceSyncAt
                 )
             }
         }
         linkedAccountsByConnection = map
         syncedAccountInfoByCedarId = infoMap
+
+        let marketValued = Set(((try? valueSnapshotsRepo.fetchAll()) ?? []).map(\.accountId))
+        let accountIdsByConnection = Dictionary(grouping: infoMap, by: { $0.value.connectionId })
+            .mapValues { $0.map(\.key) }
+        marketValuedConnections = Set(accountIdsByConnection.compactMap { connectionId, ids in
+            !ids.isEmpty && ids.allSatisfy(marketValued.contains) ? connectionId : nil
+        })
 
         // Tokens with no backing connection row = recoverable orphans.
         let liveTags = Set(connections.map(\.keychainTag))
@@ -804,10 +862,18 @@ final class BankSyncCoordinator {
     /// don't use Reconcile on that connection.
     func reconcileBalances(connection: PlaidConnection) {
         Task { [weak self] in
-            guard let self else { return }
-            await self.performReconciliation(connection: connection)
-            await MainActor.run { self.refreshConnections() }
+            await self?.reconcileBalancesNow(connection: connection)
         }
+    }
+
+    /// Awaitable form, for a caller that has to reload once the new balances
+    /// are written — polling `syncStatus` can't tell, because `connections`
+    /// is only refreshed when the reconcile ends.
+    func reconcileBalancesNow(connection: PlaidConnection) async {
+        reconcilingConnectionIds.insert(connection.id)
+        await performReconciliation(connection: connection)
+        reconcilingConnectionIds.remove(connection.id)
+        refreshConnections()
     }
 
     private func performReconciliation(connection: PlaidConnection) async {
@@ -819,13 +885,28 @@ final class BankSyncCoordinator {
         working.lastErrorMessage = nil
         try? connectionsRepo.save(working)
 
-        if let errorMessage = await syncEngine.reconcileBalances(connection: connection) {
+        switch await syncEngine.reconcileBalances(connection: connection) {
+        case .failed(let errorMessage):
             working.syncStatus = .error
             working.lastErrorMessage = errorMessage
-        } else {
+            reconcileNotes[connection.id] = nil
+        case .reconciled(let changes):
             working.syncStatus = .idle
             working.lastErrorMessage = nil
-            working.lastSyncedAt = Date()
+            let now = Date()
+            working.lastSyncedAt = now
+            let accounts = Dictionary(
+                ((try? accountsRepo.fetchAll()) ?? []).map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first })
+            let adjusted = changes
+                .filter { $0.value != 0 }
+                .compactMap { id, change -> (accountId: UUID, name: String, change: Decimal, currency: String)? in
+                    guard let account = accounts[id] else { return nil }
+                    return (id, account.name, change, account.currency)
+                }
+                .sorted { $0.name < $1.name }
+            reconcileNotes[connection.id] = ReconcileNote(
+                at: now, adjusted: adjusted, accountCount: changes.count)
         }
         try? connectionsRepo.save(working)
     }

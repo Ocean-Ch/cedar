@@ -33,6 +33,9 @@ struct AccountDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 header
+                if let check = viewModel.bankCheck {
+                    bankCheckNotice(check)
+                }
                 if !viewModel.holdings.holdings.isEmpty {
                     holdingsSection
                 }
@@ -231,21 +234,13 @@ private extension AccountDetailView {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: AppSpacing.md) {
                 ChartRangePicker(selection: $viewModel.selectedRange)
-                // Only surfaces on Plaid-linked accounts. Sits here rather than in
-                // the header band so the balance keeps its own uncluttered column,
-                // and beside the picker because Holdings uses the same "picker
-                // leads, action pills follow" vocabulary.
-                reconcileControl
                 Spacer(minLength: AppSpacing.md)
                 scopePicker
             }
             // Narrow window: the scope pills take their own line rather than
             // squeezing (see `SegmentedPillPicker`).
             VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                HStack(spacing: AppSpacing.md) {
-                    ChartRangePicker(selection: $viewModel.selectedRange)
-                    reconcileControl
-                }
+                ChartRangePicker(selection: $viewModel.selectedRange)
                 scopePicker
             }
         }
@@ -270,28 +265,85 @@ private extension AccountDetailView {
         }
     }
 
-    /// Reconcile entry for a bank-linked account: a Cedar pill rather than a
-    /// right-click menu, so it stays in the app's own visual language. Swaps
-    /// to an inline spinner while running, matching the Holdings sync button.
-    @ViewBuilder
-    var reconcileControl: some View {
-        if let scope = viewModel.reconcileScope {
-            if viewModel.isReconciling {
-                HStack(spacing: AppSpacing.xs) {
-                    ProgressView().controlSize(.small)
-                    Text("Reconciling…")
-                        .appLabelStyle()
+}
+
+// MARK: - Bank check
+// Reconcile used to sit in the controls row on every linked account, where
+// it read as a routine action and said nothing about whether it was needed.
+// Now it appears only when Cedar's balance and the bank's disagree, with the
+// gap spelled out, and answers with what it did. A matching balance shows
+// nothing — "all good" on every visit would be noise.
+
+private extension AccountDetailView {
+    func bankCheckNotice(_ check: AccountDetailViewModel.BankCheck) -> some View {
+        HStack(alignment: .top, spacing: AppSpacing.md) {
+            switch check.state {
+            case .mismatch(let bank, let difference, let asOf):
+                Image(systemName: "exclamationmark.circle")
+                    .imageScale(.medium)
+                    .fontWeight(.thin)
+                    .foregroundStyle(Color.appWarning)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(MoneyFormat.single(abs(difference), currency: viewModel.account.currency)) off from \(check.scope.institutionName)")
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                    Text(mismatchDetail(bank: bank, asOf: asOf, institution: check.scope.institutionName))
+                        .appCaptionStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: AppSpacing.md)
+                reconcileAction(check.scope)
+            case .reconciled(let detail):
+                Image(systemName: "checkmark.circle")
+                    .imageScale(.medium)
+                    .fontWeight(.thin)
+                    .foregroundStyle(Color.appPrimary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Matches \(check.scope.institutionName)")
+                        .font(.appBody)
+                        .foregroundStyle(Color.appOnSurface)
+                    Text(detail)
+                        .appCaptionStyle()
+                        .foregroundStyle(Color.appOnSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.vertical, AppSpacing.md)
+        .background(Color.appSurfaceContainerLowest)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+    }
+
+    func mismatchDetail(bank: Decimal, asOf: Date?, institution: String) -> String {
+        let reported = MoneyFormat.single(bank, currency: viewModel.account.currency)
+        var when = ""
+        if let asOf {
+            if Date().timeIntervalSince(asOf) < 60 {
+                when = " just now"
             } else {
-                PillButton(
-                    icon: "arrow.triangle.2.circlepath",
-                    label: "Reconcile",
-                    style: .secondary
-                ) {
-                    pendingReconcile = scope
-                }
-                .help("Recalculate balances to match what \(scope.institutionName) reports now — fixes drift from a missed or adjusted transaction. Rarely needed.")
+                let formatter = RelativeDateTimeFormatter()
+                formatter.unitsStyle = .full
+                when = " \(formatter.localizedString(for: asOf, relativeTo: Date()))"
+            }
+        }
+        return "\(institution) reported \(reported)\(when). A transaction still on its way usually closes the gap at the next sync. If it doesn't, Reconcile matches the bank without changing your transactions."
+    }
+
+    @ViewBuilder
+    func reconcileAction(_ scope: AccountDetailViewModel.ReconcileScope) -> some View {
+        if viewModel.isReconciling {
+            HStack(spacing: AppSpacing.xs) {
+                ProgressView().controlSize(.small)
+                Text("Reconciling…")
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+        } else {
+            PillButton(icon: nil, label: "Reconcile", style: .secondary) {
+                pendingReconcile = scope
             }
         }
     }
