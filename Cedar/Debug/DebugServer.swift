@@ -1361,7 +1361,9 @@ final class DebugServer: @unchecked Sendable {
         }
         var results: [ReconcileActionResultDTO] = []
         for connection in targets {
-            let error = await container.plaidSyncEngine.reconcileBalances(connection: connection)
+            let outcome = await container.plaidSyncEngine.reconcileBalances(connection: connection)
+            var error: String?
+            if case .failed(let message) = outcome { error = message }
             results.append(ReconcileActionResultDTO(
                 connectionId: connection.id.uuidString,
                 institutionName: connection.institutionName,
