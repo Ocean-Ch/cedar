@@ -31,11 +31,12 @@ enum BudgetSummaryCalculator {
         }
     }
 
-    /// Converted expense magnitude (display currency) for a category's
-    /// transactions within a window — the multi-currency replacement for the
-    /// old SQL `sumSpending`. Each expense leg is converted by its account's
-    /// currency before summing, and matched internal transfers are excluded, so
-    /// a budget in one currency is measured against spend from any currency.
+    /// Converted net spend (display currency) for a category's transactions
+    /// within a window — the multi-currency replacement for the old SQL
+    /// `sumSpending`. Each row is converted by its account's currency before
+    /// summing, matched internal transfers are excluded, and a refund in the
+    /// category takes money back off the budget (`CategoryNet`), floored at
+    /// zero. A budget in one currency is measured against spend from any.
     /// Budgets carry no currency of their own, so per-currency mode doesn't
     /// apply here — spend is always folded into the display currency.
     static func convertedSpend(
@@ -44,9 +45,10 @@ enum BudgetSummaryCalculator {
         display: String = AppPreferences.displayCurrencyCode,
         converter: CurrencyConverter = .shared
     ) -> Decimal {
-        MoneyBreakdown.from(transactions, currencyByAccount: currencyByAccount, display: display) {
-            $0.transferPairId == nil && $0.amount < 0 ? abs($0.amount) : nil
-        }.total(in: display, using: converter)
+        CategoryNet.floored(
+            MoneyBreakdown.from(transactions, currencyByAccount: currencyByAccount, display: display) {
+                CategoryNet.contribution(of: $0, kind: .expense)
+            }.total(in: display, using: converter))
     }
 
     /// Assembles a `BudgetSummary` from a budget and a pre-fetched spend
