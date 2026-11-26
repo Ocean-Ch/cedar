@@ -16,6 +16,8 @@ Money moved *into* a market-valued account (Chase → Fidelity) arrives with no 
 ### Transaction
 A single money event — in, out, or a transfer between accounts. Signed `amount` (negative = expense, positive = income), always denominated in the owning account's currency. An entry made in another currency is converted at the cached rate on save, with the entered figure preserved as `originalAmount`/`originalCurrency` (display provenance only — never summed). Has exactly **one category** and zero or more **tags**. Optional note and receipt path. Transfers are represented as two linked transactions joined by a shared `transferPairId`; transfers are excluded from spending reports. Pending vs. posted is tracked for bank imports.
 
+Category totals are **net** (`CategoryNet`): a refund or a payback filed under the category it offsets takes money back off that category, so a $423.90 dinner with $352.66 sent back is $71.24 of Dining Out. The spending report, category cards, dashboard and budgets all use this rule, and so does the drill-in list that opens from them. A category whose refunds outweigh its spending reads zero and drops out of the distribution. Uncategorized rows count toward no category.
+
 ### Category
 A label that classifies *what* a transaction was. Carries a color and SF Symbol icon for UI; carries a `kind` (`expense` | `income`) so reporting and totals can partition cleanly without inference. System categories are seeded on first launch and cannot be renamed (their identity is fixed) but can be deleted; a "Restore Defaults" affordance re-adds removed ones. Categories support a self-reference for subcategories.
 
