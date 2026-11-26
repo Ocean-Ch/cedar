@@ -26,7 +26,11 @@ struct CedarApp: App {
         // into the synced one, so a second device can see it at all. Cheap and
         // idempotent: attribute-only probes, and a no-op once everything has
         // moved (and always, on iOS, which has no file-based keychain).
-        container.plaidKeychain.migrateLegacyItemsToSyncedKeychain()
+        // Skipped in mock mode, which has no Plaid: a demo build signed
+        // differently would otherwise read the real items and raise prompts.
+        if PlaidEnvironment.current != .mock {
+            container.plaidKeychain.migrateLegacyItemsToSyncedKeychain()
+        }
         registerBundleFonts()
         #if DEBUG
         // Seed synthetic multi-currency demo data into the isolated

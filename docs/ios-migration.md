@@ -126,7 +126,7 @@ xcodegen generate
 xcodebuild -project Cedar.xcodeproj -scheme CedarMobile \
   -destination 'platform=iOS Simulator,id=<udid>' build
 xcrun simctl install <udid> <DerivedData>/Build/Products/Debug-iphonesimulator/CedarMobile.app
-SIMCTL_CHILD_CEDAR_PLAID_ENV=mock xcrun simctl launch <udid> com.oceanchen.CedarMobile
+SIMCTL_CHILD_CEDAR_PLAID_ENV=mock xcrun simctl launch <udid> com.oceanchen.Cedar
 xcrun simctl io <udid> screenshot out.png
 ```
 

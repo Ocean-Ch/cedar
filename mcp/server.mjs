@@ -9,6 +9,7 @@
 //
 // Env: CEDAR_API_URL overrides the default http://127.0.0.1:8722.
 
+import { readFile } from "node:fs/promises";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -29,6 +30,8 @@ const server = new McpServer(
       "tools for analysis and",
       "confirm with the user before bulk mutations and any delete. cedar_query accepts",
       "arbitrary read-only SQL for anything the shaped tools don't cover.",
+      "cedar_docs works without the app: use it to explain how Cedar works or to walk",
+      "the user through installing it, setting up Plaid bank sync, or connecting this server.",
     ].join(" "),
   }
 );
@@ -72,6 +75,29 @@ function tool(name, description, shape, handler) {
     }
   });
 }
+
+// ---------- Docs (no app needed) ----------
+
+// Served from the repo this server lives in, so they never drift from it.
+const DOCS = {
+  guide: { file: "docs/guide.md", about: "How Cedar works: screens, balances, transfers, categories and rules, bank sync, CSV, common problems." },
+  setup: { file: "skills/cedar-setup/SKILL.md", about: "Step-by-step setup: install the app, Plaid bank sync, and this MCP server." },
+  readme: { file: "README.md", about: "Install steps, Plaid costs and setup, building from source." },
+  architecture: { file: "docs/architecture.md", about: "For developers: layering rules and how to add things." },
+  reference: { file: "docs/reference.md", about: "For developers: the domain model and service layer." },
+};
+
+tool(
+  "cedar_docs",
+  "Read Cedar's own documentation. Works whether or not the app is running. Call with no topic to list topics. Use 'guide' to answer questions about how the app works, and 'setup' to walk the user through installing Cedar, setting up Plaid bank sync, or connecting this MCP server.",
+  { topic: z.enum(Object.keys(DOCS)).optional().describe("Omit to list topics") },
+  async ({ topic }) => {
+    if (!topic) {
+      return Object.entries(DOCS).map(([name, d]) => `${name}: ${d.about}`).join("\n");
+    }
+    return readFile(new URL(`../${DOCS[topic].file}`, import.meta.url), "utf8");
+  }
+);
 
 // ---------- Reads ----------
 

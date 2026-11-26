@@ -11,8 +11,8 @@ import Foundation
 /// • `mock`    → synthetic multi-currency demo data seeded into
 ///   `cedar-mock.sqlite` (see `MockDataSeeder`). No live Plaid data.
 ///
-/// Anything else — including the variable being unset — resolves to
-/// `.production`, which keeps the original database filename and Keychain
+/// Anything else — including the variable being unset, and every Release
+/// build — resolves to `.production`, which keeps the original database filename and Keychain
 /// accounts so existing installs are found unchanged.
 enum PlaidEnvironment {
     case production
@@ -22,7 +22,12 @@ enum PlaidEnvironment {
     /// Read once at first use. Process-wide and immutable for the run, which
     /// is what makes it safe to bake into values persisted per environment
     /// (the database file, Keychain accounts) — they never change underfoot.
+    ///
+    /// Release builds — the ones handed out as a download — are always
+    /// production: the variable isn't read at all, so a stray environment
+    /// can't point someone's app at an empty sandbox or mock database.
     static let current: PlaidEnvironment = {
+        #if DEBUG
         let raw = ProcessInfo.processInfo.environment["CEDAR_PLAID_ENV"]?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
@@ -31,6 +36,9 @@ enum PlaidEnvironment {
         case "mock":    return .mock
         default:        return .production
         }
+        #else
+        return .production
+        #endif
     }()
 
     /// Short lowercase label for diagnostics (e.g. the DebugServer `/health`).
