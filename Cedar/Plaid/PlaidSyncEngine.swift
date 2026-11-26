@@ -156,13 +156,12 @@ final class PlaidSyncEngine {
                 applyHoldings(holdingsResponse, connectionId: working.id)
             }
 
-            if !products.contains(.transactions) {
-                // A brokerage link can carry non-investment accounts too
-                // (Fidelity's Cash Management, a margin card). With no
-                // ledger coming in for them, they follow the balance Plaid
-                // reports instead of freezing at their opening balance.
-                recordReportedValues(accountsResponse.accounts, connectionId: working.id)
-            }
+            // Accounts no product on this Item keeps current follow the
+            // balance Plaid reports instead of freezing at their opening
+            // balance: a brokerage link's cash or card (no ledger), and a
+            // brokerage shared through a bank link (no holdings — Chase's
+            // Self-Directed added to a Transactions Item).
+            recordReportedValues(accountsResponse.accounts, connectionId: working.id, products: products)
 
             // Outflows a "Transfer to account" rule sends into a brokerage.
             // After pairing, so a real two-sided pair always wins; on every
@@ -925,20 +924,24 @@ final class PlaidSyncEngine {
     }
 
     /// Records today's Plaid-reported balance as an `AccountValueSnapshot` for
-    /// every mapped non-investment account on a connection that has no
-    /// Transactions product — making those accounts market-valued too, since
-    /// nothing else would ever move their balance. Investment accounts are
-    /// skipped: `applyHoldings` records their value. Signed like
-    /// `stampBalances` (debts negative). Internal for tests.
+    /// every mapped account that none of the Item's `products` keeps current
+    /// — making it market-valued, since nothing else would ever move its
+    /// balance. An investment account is covered by Investments
+    /// (`applyHoldings` records its value); any other by Transactions (its
+    /// ledger). So a brokerage's cash account on an investments-only Item,
+    /// and a brokerage shared through a bank's Transactions Item, both
+    /// follow the bank's figure. Signed like `stampBalances` (debts
+    /// negative). Internal for tests.
     func recordReportedValues(
         _ plaidAccounts: [PlaidAccount],
         connectionId: UUID,
+        products: Set<PlaidProduct>,
         now: Date = Date(),
         calendar: Calendar = .current
     ) {
         let connectionLinks = (try? links.fetch(connectionId: connectionId)) ?? []
         let today = calendar.startOfDay(for: now)
-        for plaidAccount in plaidAccounts where plaidAccount.type != "investment" {
+        for plaidAccount in plaidAccounts where !Self.isCovered(plaidAccount, by: products) {
             guard let link = connectionLinks.first(where: { $0.plaidAccountId == plaidAccount.account_id }),
                   let rawBalance = plaidAccount.balances.current,
                   let account = try? accounts.fetch(id: link.cedarAccountId)
@@ -949,6 +952,12 @@ final class PlaidSyncEngine {
                 AccountValueSnapshot(accountId: account.id, date: today, value: signed, recordedAt: now)
             )
         }
+    }
+
+    /// Whether one of an Item's products moves this account's balance:
+    /// Investments for an investment account, Transactions for any other.
+    static func isCovered(_ account: PlaidAccount, by products: Set<PlaidProduct>) -> Bool {
+        account.type == "investment" ? products.contains(.investments) : products.contains(.transactions)
     }
 
     /// Full-precision conversion for quantities and unit prices — fractional

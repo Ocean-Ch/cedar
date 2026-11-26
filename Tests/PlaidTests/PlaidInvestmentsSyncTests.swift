@@ -152,13 +152,49 @@ final class PlaidInvestmentsSyncTests: XCTestCase {
             [plaidAccount(id: "plaid-cash", type: "depository", balance: 812.5),
              plaidAccount(id: "plaid-card", type: "credit", balance: 120),
              plaidAccount(id: plaidBrokerageId, balance: 9999)],
-            connectionId: connectionId)
+            connectionId: connectionId, products: [.investments])
 
         let balances = try container.getAccountBalance.executeAll()
         XCTAssertEqual(balances[cashId], Decimal(string: "812.5")!)
         XCTAssertEqual(balances[cardId], Decimal(-120), "a card balance is a debt")
         XCTAssertEqual(balances[brokerageId], Decimal(1000),
                        "investment accounts are valued by holdings, not here")
+    }
+
+    // MARK: - A brokerage shared through a bank link
+
+    /// Chase's Self-Directed added to the Chase Transactions Item: no
+    /// holdings and no ledger rows ever arrive for it, so it follows the
+    /// balance Chase reports — becoming market-valued — while the bank's own
+    /// checking account stays on its ledger.
+    func test_recordReportedValues_brokerageOnBankItem_followsReportedValue() throws {
+        let checkingId = UUID()
+        try container.accountRepo.save(
+            Account(id: checkingId, createdAt: Date(), name: "Chase Checking",
+                    type: .chequing, currency: "USD", openingBalance: 25))
+        try container.plaidAccountLinkRepo.save(
+            PlaidAccountLink(id: UUID(), createdAt: Date(), plaidAccountId: "plaid-checking",
+                             plaidConnectionId: connectionId, cedarAccountId: checkingId,
+                             plaidAccountName: "TOTAL CHECKING", plaidAccountType: "depository",
+                             plaidAccountSubtype: "checking"))
+
+        engine.recordReportedValues(
+            [plaidAccount(id: plaidBrokerageId, balance: 3012.4),
+             plaidAccount(id: "plaid-checking", type: "depository", balance: 4812.66)],
+            connectionId: connectionId, products: [.transactions])
+
+        let balances = try container.getAccountBalance.executeAll()
+        XCTAssertEqual(balances[brokerageId], Decimal(string: "3012.4")!)
+        XCTAssertEqual(balances[checkingId], Decimal(25), "a bank account stays on its ledger")
+        XCTAssertEqual(try container.accountValueSnapshotRepo.fetchAll().map(\.accountId), [brokerageId])
+    }
+
+    /// An Item with both products leaves every account to its own product.
+    func test_recordReportedValues_itemWithBothProducts_recordsNothing() throws {
+        engine.recordReportedValues(
+            [plaidAccount(id: plaidBrokerageId, balance: 3012.4)],
+            connectionId: connectionId, products: [.transactions, .investments])
+        XCTAssertTrue(try container.accountValueSnapshotRepo.fetchAll().isEmpty)
     }
 
     // MARK: - Product gate
