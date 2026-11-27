@@ -26,7 +26,7 @@ If macOS says it can't verify the developer, the build isn't signed. Click **Don
 
 Everything works without bank sync: add accounts and transactions by hand, or import a bank's CSV export from **Settings → Data**. To pull transactions in automatically, see [Bank sync](#bank-sync-bring-your-own-plaid-keys).
 
-There's also a step-by-step setup guide written for AI assistants: [`skills/cedar-setup/SKILL.md`](skills/cedar-setup/SKILL.md). It's plain Markdown, so any agent (Claude, ChatGPT, Codex) can follow it. Inside this repo, Claude Code also loads it as the `cedar-setup` skill through a symlink in `.claude/skills/`. It walks you through install, Plaid, and the MCP server.
+There's also a step-by-step setup guide written for AI assistants: [`skills/cedar-setup/SKILL.md`](skills/cedar-setup/SKILL.md). It's plain Markdown, so any agent (Claude, ChatGPT, Codex) can follow it. Inside this repo, Claude Code and Codex also load it as the `cedar-setup` skill through symlinks in `.claude/skills/` and `.agents/skills/`. It walks you through install, Plaid, and the MCP server.
 
 ## What it does
 
