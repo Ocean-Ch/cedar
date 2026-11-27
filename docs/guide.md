@@ -1,6 +1,6 @@
 # Using Cedar
 
-How the app works, for people using it and for AI agents helping them. For installing and first-time setup, see [`skills/cedar-setup/SKILL.md`](../skills/cedar-setup/SKILL.md).
+How the app works, for people using it and for AI agents helping them. For installing and first-time setup, see [`.claude/skills/cedar-setup/SKILL.md`](../.claude/skills/cedar-setup/SKILL.md).
 
 ## Where your data lives
 

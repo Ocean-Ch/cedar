@@ -81,7 +81,7 @@ function tool(name, description, shape, handler) {
 // Served from the repo this server lives in, so they never drift from it.
 const DOCS = {
   guide: { file: "docs/guide.md", about: "How Cedar works: screens, balances, transfers, categories and rules, bank sync, CSV, common problems." },
-  setup: { file: "skills/cedar-setup/SKILL.md", about: "Step-by-step setup: install the app, Plaid bank sync, and this MCP server." },
+  setup: { file: ".claude/skills/cedar-setup/SKILL.md", about: "Step-by-step setup: install the app, Plaid bank sync, and this MCP server." },
   readme: { file: "README.md", about: "Install steps, Plaid costs and setup, building from source." },
   architecture: { file: "docs/architecture.md", about: "For developers: layering rules and how to add things." },
   reference: { file: "docs/reference.md", about: "For developers: the domain model and service layer." },

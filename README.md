@@ -26,7 +26,7 @@ If macOS says it can't verify the developer, the build isn't signed. Click **Don
 
 Everything works without bank sync: add accounts and transactions by hand, or import a bank's CSV export from **Settings → Data**. To pull transactions in automatically, see [Bank sync](#bank-sync-bring-your-own-plaid-keys).
 
-There's also a step-by-step setup guide written for AI assistants: [`skills/cedar-setup/SKILL.md`](skills/cedar-setup/SKILL.md). Point Claude or another agent at it and it can walk you through install, Plaid, and the MCP server.
+There's also a step-by-step setup guide written for AI assistants: [`.claude/skills/cedar-setup/SKILL.md`](.claude/skills/cedar-setup/SKILL.md). Claude Code loads it automatically as the `cedar-setup` skill when run inside this repo; any other agent can just read the file. It walks you through install, Plaid, and the MCP server.
 
 ## What it does
 
@@ -100,7 +100,7 @@ The data tools talk to a local API (`http://127.0.0.1:8722`) that only exists in
 cd mcp && npm install
 ```
 
-Claude Code picks the server up from the repo's `.mcp.json`. For other clients, run `node mcp/server.mjs` as a stdio server. Full steps: [`skills/cedar-setup/SKILL.md`](skills/cedar-setup/SKILL.md).
+Claude Code picks the server up from the repo's `.mcp.json`. For other clients, run `node mcp/server.mjs` as a stdio server. Full steps: [`.claude/skills/cedar-setup/SKILL.md`](.claude/skills/cedar-setup/SKILL.md).
 
 ## Building from source
 
@@ -148,7 +148,7 @@ xcodegen generate && scripts/build-release.sh
 | Doc | What's in it |
 | --- | --- |
 | [`docs/guide.md`](docs/guide.md) | How the app works, for users and agents |
-| [`skills/cedar-setup/SKILL.md`](skills/cedar-setup/SKILL.md) | Step-by-step setup, written for an AI agent to follow |
+| [`.claude/skills/cedar-setup/SKILL.md`](.claude/skills/cedar-setup/SKILL.md) | Step-by-step setup, written for an AI agent to follow |
 | [`docs/architecture.md`](docs/architecture.md) | Layering rules and how to add things |
 | [`docs/reference.md`](docs/reference.md) | Domain model and service layer |
 | [`docs/product.md`](docs/product.md) | Visual language and UX principles |
