@@ -5,6 +5,30 @@ Cedar is a local-first macOS/iOS finance app (SwiftUI + GRDB/SQLite). See
 introspection API** an agent can use to verify screen data without
 screenshots or manual entry.
 
+## Skills
+
+Agent skills live in `skills/<name>/SKILL.md`: plain Markdown with a short
+front-matter header (`name`, `description`), so any agent can read them.
+That folder is the only real copy. Each skill is symlinked from the folders
+agent tools scan:
+
+- `.claude/skills/<name>` for Claude Code
+- `.agents/skills/<name>` for Codex and other Agent Skills tools
+
+To add a skill, create `skills/<name>/SKILL.md`, then:
+
+```bash
+ln -s ../../skills/<name> .claude/skills/<name>
+ln -s ../../skills/<name> .agents/skills/<name>
+```
+
+Current skills:
+
+- `skills/cedar-setup/`: walk a user through installing Cedar, setting up
+  Plaid bank sync, and connecting the MCP server.
+- `skills/swiftui-pro/`: review SwiftUI code for modern APIs,
+  maintainability, and performance.
+
 ## Sandbox + debug API
 
 Two things are gated behind the **`Cedar-Sandbox`** Xcode scheme (declared in
