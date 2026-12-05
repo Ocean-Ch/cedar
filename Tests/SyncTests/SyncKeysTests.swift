@@ -43,7 +43,9 @@ final class SyncKeysTests: XCTestCase {
         // would replace the key the other device uses.
         XCTAssertNil(C.offer(hasLedger: false, hasKey: false, syncedLedgerExists: false))
         XCTAssertNil(C.offer(hasLedger: false, hasKey: true, syncedLedgerExists: false))
-        // A device with its own ledger and a key: choosing is Settings' job.
-        XCTAssertNil(C.offer(hasLedger: true, hasKey: true, syncedLedgerExists: true))
+        // A device with its own ledger and a key: offer the synced one (the
+        // card confirms, since it replaces this device's).
+        XCTAssertEqual(C.offer(hasLedger: true, hasKey: true, syncedLedgerExists: true), .replaceWithSyncedLedger)
+        XCTAssertNil(C.offer(hasLedger: true, hasKey: true, syncedLedgerExists: false))
     }
 }

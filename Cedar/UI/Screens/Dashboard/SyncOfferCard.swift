@@ -6,12 +6,15 @@ import SwiftUI
 // something worth a tap:
 //   • a device with a ledger and no sync key yet: start syncing it;
 //   • an empty device whose iCloud Keychain already brought a key: use the
-//     ledger the other device syncs.
+//     ledger the other device syncs;
+//   • a device with a ledger of its own and that key: use the synced ledger
+//     instead, after confirming, since it replaces this device's.
 // Nothing leaves the device until the tap. "Not Now" hides it for good on
 // this device; Settings → Sync keeps every option.
 
 struct SyncOfferCard: View {
     let sync: CloudSyncCoordinator
+    @State private var confirmReplace = false
 
     var body: some View {
         if let offer = sync.offer {
@@ -34,6 +37,12 @@ struct SyncOfferCard: View {
             .padding(.vertical, AppSpacing.md)
             .background(Color.appSurfaceContainerLowest)
             .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
+            .alert("Replace this device's ledger?", isPresented: $confirmReplace) {
+                Button("Replace", role: .destructive) { sync.acceptOffer() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Everything on this device — accounts, transactions, rules, budgets — is replaced with the synced ledger. Bank connections come back with it.")
+            }
         }
     }
 
@@ -66,7 +75,11 @@ struct SyncOfferCard: View {
     private func buttons(_ offer: CloudSyncCoordinator.Offer) -> some View {
         HStack(spacing: AppSpacing.md) {
             PillButton(icon: nil, label: sync.isWorking ? "Turning On…" : accept(offer), style: .primary) {
-                sync.acceptOffer()
+                if offer == .replaceWithSyncedLedger {
+                    confirmReplace = true
+                } else {
+                    sync.acceptOffer()
+                }
             }
             .disabled(sync.isWorking)
             Button("Not Now") { sync.dismissOffer() }
@@ -82,6 +95,7 @@ struct SyncOfferCard: View {
         switch offer {
         case .turnOn: "Use this ledger on your other devices too"
         case .useSyncedLedger: "Your ledger from your other device is ready"
+        case .replaceWithSyncedLedger: "Your other device syncs its ledger"
         }
     }
 
@@ -91,13 +105,15 @@ struct SyncOfferCard: View {
             "Sync keeps your Mac and iPhone the same. It's encrypted on this device first, so the sync server can't read it."
         case .useSyncedLedger:
             "Use it here to bring over your accounts, transactions and rules. Each device still fetches from your banks itself."
+        case .replaceWithSyncedLedger:
+            "Use it here too, so both stay the same from now on. It replaces this device's ledger."
         }
     }
 
     private func accept(_ offer: CloudSyncCoordinator.Offer) -> String {
         switch offer {
         case .turnOn: "Turn On Sync"
-        case .useSyncedLedger: "Use It"
+        case .useSyncedLedger, .replaceWithSyncedLedger: "Use It"
         }
     }
 }
