@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Required for the data protection keychain, which is where Cedar keeps its
+	  Plaid secrets so they sync between the Mac and the iPhone. Without a
+	  keychain access group the app has no keychain identity, and every write
+	  to that keychain fails with errSecMissingEntitlement (-34018) — silently,
+	  as far as the UI is concerned.
+
+	  $(AppIdentifierPrefix) expands to the team id, giving
+	  BL28B363Z5.com.oceanchen.Cedar. Both targets share it because they share
+	  a bundle id, which is the whole reason the Mac and the phone can see each
+	  other's items; this is the app's own default group, not cross-app
+	  Keychain Sharing.
+
+	  The Mac's copy is Cedar.entitlements; keep the two in step. Declaring it is also what makes
+	  Xcode attach a provisioning profile to the Mac build — macOS apps sign
+	  without one otherwise, which is exactly how the entitlement went missing.
+	-->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.oceanchen.Cedar</string>
+	</array>
+
+	<!--
+	  iCloud sync (docs/sync.md): the app's own CloudKit container. Both
+	  targets name the same container, which is what lets the Mac and the
+	  phone read each other's ledger. The environment comes from the
+	  CEDAR_CLOUDKIT_ENV build setting (project.yml): Production for every
+	  build, so a debug build run from Xcode and a TestFlight build on the
+	  phone share one database. Mock and sandbox runs stay apart through the
+	  zone name, not the environment (see CloudSyncEngine).
+	-->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.oceanchen.Cedar</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<key>com.apple.developer.icloud-container-environment</key>
+	<string>$(CEDAR_CLOUDKIT_ENV)</string>
+	<!-- Silent pushes tell the app a change is waiting in iCloud. -->
+	<key>aps-environment</key>
+	<string>$(CEDAR_APS_ENV)</string>
+</dict>
+</plist>

@@ -75,4 +75,10 @@ class MockTransactionRepository: TransactionRepositoryProtocol {
     func fetch(plaidTransactionId: String) throws -> Transaction? {
         saved.first { $0.plaidTransactionId == plaidTransactionId }
     }
+
+    private(set) var tombstones: Set<UUID> = []
+
+    func wasDeleted(id: UUID) throws -> Bool { tombstones.contains(id) }
+
+    func forgetDeletion(id: UUID) throws { tombstones.remove(id) }
 }

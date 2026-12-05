@@ -30,6 +30,8 @@ class DependencyContainer {
     lazy var exchangeRateRepo: ExchangeRateRepositoryProtocol = GRDBExchangeRateRepository(db: db)
     lazy var accountValueSnapshotRepo: AccountValueSnapshotRepositoryProtocol = GRDBAccountValueSnapshotRepository(db: db)
     lazy var investmentHoldingRepo: InvestmentHoldingRepositoryProtocol = GRDBInvestmentHoldingRepository(db: db)
+    lazy var parkedPlaidTransactionRepo: ParkedPlaidTransactionRepositoryProtocol = GRDBParkedPlaidTransactionRepository(db: db)
+    lazy var syncStore: SyncStoreProtocol = GRDBSyncStore(db: db)
 
     // MARK: - Plaid services
     lazy var plaidKeychain: PlaidKeychainService = PlaidKeychainService()
@@ -45,7 +47,8 @@ class DependencyContainer {
         tags: tagRepo,
         categories: categoryRepo,
         valueSnapshots: accountValueSnapshotRepo,
-        holdings: investmentHoldingRepo
+        holdings: investmentHoldingRepo,
+        parked: parkedPlaidTransactionRepo
     )
 
     /// Shared across Settings (full management UI) and Accounts (one-tap
@@ -53,6 +56,12 @@ class DependencyContainer {
     /// either screen actually loads, but reused thereafter so the two
     /// screens observe the same sync state.
     @MainActor lazy var bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(container: self)
+
+    /// iCloud sync (docs/sync.md). Shared by both shells and Settings.
+    @MainActor lazy var cloudSync: CloudSyncCoordinator = CloudSyncCoordinator(
+        store: syncStore,
+        zoneName: PlaidEnvironment.current.syncZoneName
+    )
 
     #if DEBUG
     // MARK: - Debug introspection (read-only, loopback, DEBUG-only)

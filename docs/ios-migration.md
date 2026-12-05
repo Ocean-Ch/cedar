@@ -173,6 +173,6 @@ README's Releasing section).
   entry, so the flow should work as-is; it has not been exercised end to
   end on a phone.
 - **Sync.** Today the Mac and the phone keep separate ledgers and share only
-  the Plaid tokens. The proposed CloudKit design is in [`sync.md`](sync.md).
+  the Plaid tokens. The CloudKit sync is described in [`sync.md`](sync.md).
 - **Desktop Activity.** The phone's search + filter-chip design would also
   improve the Mac's Transactions header; tracked separately.

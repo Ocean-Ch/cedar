@@ -47,6 +47,8 @@ Cedar/
 ├── Database/           ← AppDatabase + Migrations/
 ├── UseCases/           ← one folder per domain, one file per operation
 ├── Helpers/            ← stateless pure functions
+├── Plaid/              ← Plaid API client and the bank sync engine
+├── Sync/               ← iCloud ledger sync: CKSyncEngine delegate + record mapper (docs/sync.md)
 └── UI/
     ├── DesignSystem/   ← AppColors, AppFonts, AppSpacing — single source of truth for tokens
     ├── Components/
@@ -122,6 +124,7 @@ Today, everything is synchronous (`throws`, no `async`). When sync (Phase 3+) or
 2. Add a new migration `Database/Migrations/Migration_NNN_…swift` (never edit an existing one).
 3. Update the GRDB repository extension to read/write the new column.
 4. Update any use case input/output that should expose the field.
+5. If the table syncs through iCloud, the same migration must drop and recreate that table's `<table>_sync_update` trigger so the new column counts as a change (see `Migration_013_CloudSync` and docs/sync.md). Columns that are per-device go in `GRDBSyncStore`'s local-columns list instead.
 
 ### A new query
 

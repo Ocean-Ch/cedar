@@ -201,6 +201,19 @@ struct ContentView: View {
         // inside autoSyncIfDue, so a quick quit-and-relaunch won't re-hit Plaid.
         // Errors surface on per-connection rows in Settings — fire and forget.
         .task {
+            container.cloudSync.resumeIfEnabled()
+        }
+        // Rows arrived from another device through iCloud: reload what's on
+        // screen, and the bank list (a connection may have come with them).
+        .onChange(of: container.cloudSync.appliedGeneration) { _, _ in
+            dashboardViewModel.load()
+            accountsViewModel.load()
+            transactionsViewModel.load()
+            budgetsViewModel.load()
+            categoriesViewModel.load()
+            settingsViewModel.bankSync.refreshConnections()
+        }
+        .task {
             settingsViewModel.bankSync.autoSyncIfDue()
         }
         // Re-sync when the app returns to the foreground so balances and
@@ -209,6 +222,7 @@ struct ContentView: View {
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             settingsViewModel.bankSync.autoSyncIfDue()
+            container.cloudSync.syncIfEnabled()
         }
         #endif
         // Refresh FX rates once per launch, then reload the money-facing

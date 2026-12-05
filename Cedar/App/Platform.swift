@@ -51,6 +51,17 @@ enum Platform {
         #endif
     }
 
+    /// Asks for the silent pushes iCloud sends when another device changes
+    /// the ledger, so changes arrive without waiting for the next launch.
+    @MainActor
+    static func registerForRemoteNotifications() {
+        #if canImport(AppKit)
+        NSApplication.shared.registerForRemoteNotifications()
+        #elseif canImport(UIKit)
+        UIApplication.shared.registerForRemoteNotifications()
+        #endif
+    }
+
     /// Notification posted when the app returns to the foreground — used to
     /// re-poll external flows (Plaid Hosted Link) that the app can't observe
     /// while the user is away in the browser.

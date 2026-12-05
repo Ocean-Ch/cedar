@@ -63,11 +63,31 @@ enum PlaidEnvironment {
     /// their data never lands in the production ledger; production keeps the
     /// original name so an existing database is opened unchanged.
     var databaseFileName: String {
+        #if DEBUG
+        // A second mock or sandbox instance on one Mac (e.g. checking iCloud
+        // sync between two "devices") needs its own file. Never production.
+        if self != .production,
+           let override = ProcessInfo.processInfo.environment["CEDAR_DB_FILE"], !override.isEmpty {
+            return override
+        }
+        #endif
         switch self {
         case .production: return "cedar.sqlite"
         case .sandbox:    return "cedar-sandbox.sqlite"
         case .mock:       return "cedar-mock.sqlite"
         }
+    }
+
+    /// The iCloud zone this environment's ledger syncs through. One per
+    /// environment, so demo and sandbox rows never reach the real ledger.
+    var syncZoneName: String {
+        #if DEBUG
+        if self != .production,
+           let override = ProcessInfo.processInfo.environment["CEDAR_SYNC_ZONE"], !override.isEmpty {
+            return override
+        }
+        #endif
+        return "Ledger-\(name)"
     }
 
     /// Suffix appended to the *fixed-name* Keychain accounts (the shared

@@ -19,4 +19,10 @@ protocol TransactionRepositoryProtocol {
     /// Looks up a transaction by its Plaid identifier. Used by sync to
     /// dedupe added rows and to find the row for modified/removed entries.
     func fetch(plaidTransactionId: String) throws -> Transaction?
+    /// Whether a Plaid-imported row with this id was deleted (by the user,
+    /// here or on another device). The Plaid sync won't re-import it.
+    func wasDeleted(id: UUID) throws -> Bool
+    /// Clears that record, for deletions that aren't the user's choice (a
+    /// bank `removed`, whose posted replacement may reuse the id).
+    func forgetDeletion(id: UUID) throws
 }

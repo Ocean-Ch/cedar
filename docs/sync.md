@@ -1,9 +1,9 @@
 # Design — Keeping the Mac and the iPhone in step
 
-> **Status: proposal, awaiting review. Nothing here is built.** It describes
-> how Cedar on a Mac and Cedar on an iPhone would share one ledger without a
-> server of ours. Re-check the facts against the source before building: the
-> schema it describes is as of migration `012_InvestmentValues`.
+> **Status: phase 1 built** (migration `013_CloudSync`, `Cedar/Sync/`,
+> Settings → iCloud). It describes how Cedar on a Mac and Cedar on an iPhone
+> share one ledger without a server of ours. When this doc and the source
+> disagree, the source wins.
 
 ## The problem
 
@@ -61,10 +61,38 @@ The paid developer account makes CloudKit available now. It needs:
 - `aps-environment` for the silent pushes `CKSyncEngine` uses to fetch
   promptly.
 
-**To verify before building:** that the Developer ID–signed DMG build can use
-CloudKit. It needs a provisioning profile, which Xcode already attaches
-because of the keychain entitlement. If it can't, the Mac app moves to App
-Store / TestFlight distribution first.
+Both are in `Config/Cedar.entitlements` and `Config/CedarMobile.entitlements`.
+The container is registered on team BL28B363Z5 and assigned to the
+`com.oceanchen.Cedar` App ID.
+
+`com.apple.developer.icloud-container-environment` comes from the
+`CEDAR_CLOUDKIT_ENV` build setting, which is **Production for every build**.
+A debug Mac build run from Xcode and the TestFlight phone build then share
+one database. Mock and sandbox runs stay apart by zone (see below), not by
+environment. Because of this, the `CedarRow` record type has to be deployed
+to the Production schema in the CloudKit Console once, after the first
+development write creates it.
+
+**Still to verify:** that the Developer ID–signed DMG build can use CloudKit.
+It needs a provisioning profile, which Xcode already attaches because of the
+keychain entitlement. If it can't, the Mac app moves to App Store /
+TestFlight distribution first.
+
+### Zones and records
+
+- One private-database zone per Plaid environment: `Ledger-production`,
+  `Ledger-mock` and `Ledger-sandbox` (`PlaidEnvironment.syncZoneName`). A demo
+  run never mixes rows into the real ledger. In DEBUG builds,
+  `CEDAR_SYNC_ZONE` (non-production only) and `CEDAR_DB_FILE` let two
+  instances on one Mac act as two devices.
+- **One record type, `CedarRow`**, named `<table>/<key>`. It has these fields:
+  - `table`;
+  - `payload`: JSON of column → value, holding the row's synced columns
+    verbatim;
+  - `modifiedAt`;
+  - `schema`: the writer's latest migration id.
+
+  Adding a column never needs a CloudKit schema change.
 
 ## What syncs
 
@@ -78,40 +106,38 @@ Every table falls into one of three groups.
 | `budget` | **Synced** | |
 | `account` | **Synced** | Name, type, currency, `openingBalance`. |
 | `asset`, `liability` | **Synced** | |
-| `plaid_connection` | **Synced, partly** | Identity only: `id`, `institutionId`, `institutionName`, `keychainTag`, `createdAt`. `cursor`, `syncStatus`, `lastSyncedAt` and `lastErrorMessage` stay per-device: each device has its own place in Plaid's feed. |
+| `plaid_connection` | **Synced, partly** | `syncStatus`, `lastSyncedAt` and `lastErrorMessage` stay per-device. `cursor` travels but is applied only where the local one is empty. See "Plaid transactions". |
 | `plaid_account_link` | **Synced, partly** | The mapping (`plaidAccountId` → `cedarAccountId`, Plaid name/type/subtype). `lastKnownBalance` / `lastBalanceSyncAt` stay per-device. |
-| `transaction`, hand-entered or CSV | **Synced, whole row** | Only the user can recreate these. |
-| `transaction`, from Plaid | **Bank fields fetched; your edits synced** | See "Plaid transactions" below. |
-| `transaction_tag` | **Synced** | Travels inside the transaction's record as a list of tag ids, not as its own records. |
-| `account_value_snapshot` | **Synced** | Derived, but it is history: a device that starts recording today can't recreate last month's brokerage values. Append-only, keyed by `(accountId, date)`. |
+| `transaction` | **Synced, whole row** | Manual, CSV and Plaid rows alike. See "Plaid transactions". |
+| `transaction_tag` | **Synced** | Travels inside the transaction's record as a `__tags` field (comma-separated tag ids), not as its own records. |
+| `account_value_snapshot` | **Synced** | Derived, but it is history: a device that starts recording today can't recreate last month's brokerage values. Keyed by `accountId|date`. |
 | `investment_holding` | Per-device | Today's positions, refetched on every sync. |
 | `exchange_rate` | Per-device | A cache. |
 | `grdb_migrations` | Per-device | See "Schema versions" below. |
 
 ### Plaid transactions
 
-Both devices import the same bank row from Plaid. Sending the bank fields
-(`amount`, `date`, `merchant`, `isPending`, `plaidCategory`) through iCloud as
-well would only create conflicts over facts the bank already settles. So for
-a Plaid row, the synced record is an **overlay** of your decisions, keyed by
-the Plaid transaction:
+The proposal synced only an *overlay* of your decisions on Plaid rows. What was
+built syncs **whole rows**, including the bank fields and the auto results
+(rule and Plaid categories, auto transfer pairs). Two reasons:
 
-- `categoryId` when `categorySource` is `manual`, plus that source;
-- `transferPairId` when `transferSource` is `manual`, plus that source;
-- tag ids and `note`;
-- `reviewed`: you cleared it from the review queue (`needsReview = false` by
-  hand, i.e. "Mark as Seen").
+- **Adoption is exact.** A device that takes iCloud's ledger gets the same
+  balances, pairs and review state at once. Nothing waits for its own Plaid
+  backfill, which is the step that went wrong on the phone.
+- **There is one path for every row.** The pairing and categorization code is
+  unchanged, and nothing needs to match an overlay to a row that hasn't
+  arrived yet.
 
-Auto results are **not** synced: `rule`, `plaid` and `llm` categories, and
-`auto` transfer pairs. Each device derives them from the same inputs: the
-synced rules, the Plaid category map, and the pairing pass in
-`PlaidSyncEngine`. This keeps the overlay small and means the pairing and
-categorization code needs no changes.
+Two devices still fetch the same bank rows. They don't fight over them,
+because both create the **same row id** (see Identity). The second device's
+import is then an update to a row it already has. Bank fields agree, so the
+update triggers see no change and nothing is sent back.
 
-A device applies an overlay whenever both sides exist: when the overlay
-arrives, and when Plaid later delivers the row it belongs to. An overlay that
-arrives first waits for its row, which is the usual order on a device that
-hasn't synced Plaid yet.
+**Cursors.** A device that adopts a connection through sync takes the
+sender's Plaid cursor, because a NULL local cursor is filled from the record.
+It continues the feed where the sender left off instead of re-delivering all
+history, and so it can't resurrect rows the sender already saw removed. A
+device that already has a cursor keeps its own.
 
 ## Identity: making two devices agree on "the same row"
 
@@ -120,68 +146,72 @@ Records are named by stable keys, never by row position.
 - **Rows you create** (accounts, categories, rules, tags, budgets, manual
   transactions) already have UUIDs. A UUID made on either device is valid on
   the other, so the CloudKit record name is the table plus the UUID.
-- **Plaid transactions** are the hard case. Today each device gives its import
-  a random UUID, and pending → posted *changes* `plaidTransactionId` (the
-  `added` path moves the row onto the posted id, see
-  `PlaidSyncEngine.applyPage`). The overlay key is the **root Plaid id**:
-  - the id the row was first seen under; or
-  - for a posted row first seen already posted, its `pending_transaction_id`
-    when Plaid gives one.
+- **Plaid transactions** get deterministic ids, `StableID.plaidTransaction`.
+  This is a version-5 UUID of the id Plaid first issued the row under:
+  `pending_transaction_id` when Plaid gives one, else `transaction_id`. A
+  device that saw the pending row and one that only saw the posted row land on
+  the same UUID. No `plaidRootId` column was needed. Existing rows keep their
+  random ids, which is fine because adoption copies them as they are.
+- **Automatic pairs** get deterministic ids too:
+  - transfer and reversal pairs use `StableID.transferPair`, made from the two
+    leg ids in sorted order;
+  - brokerage contribution legs and pairs use `StableID.contributionLeg` and
+    `StableID.contributionPair`, keyed on the outflow.
 
-  Both devices reach the same root whichever order they saw the pending and
-  posted versions in. That needs one new column, `plaidRootId`, in a new
-  migration, filled from `plaidTransactionId` for existing rows.
-
-  Fallback: some banks don't link pending to posted. Then an overlay whose root
-  isn't found locally is also matched on the *current* `plaidTransactionId`.
-  By the time a row posts, both devices hold the posted id.
-- **New Plaid rows get deterministic UUIDs**: a version-5 UUID of the root id.
-  Two devices importing the same transaction then create the same row id, so
-  any future feature that refers to a transaction by UUID works across devices
-  without a lookup.
+  Two devices that run the same pass agree.
+- **Collisions.** If two rows still claim the same unique key
+  (`plaidTransactionId`, `plaidAccountId` or `keychainTag`), the smaller UUID
+  wins on both devices. The loser is deleted there and in iCloud.
 - **Transfer pairs** need nothing extra. `transferPairId` is a shared group id
   stored on both legs, so it travels as data.
 
 ## Conflicts and deletes
 
-- **One person, two devices.** True conflicts are rare: the same field edited
-  on both devices while one was offline. Resolution is **record-level
-  last-writer-wins on `updatedAt`**, which migration 011 already keeps on
-  every user table through triggers. When CloudKit reports a server-side change
-  (`serverRecordChanged`), the newer `updatedAt` wins and the loser is dropped
-  without asking. This can be revisited per field if it ever bites.
-- **Deletes** are CloudKit record deletions, which `CKSyncEngine` turns into
-  deletion events on the other device. Cascades run there through the same
-  code as local deletes: an account delete takes its links, snapshots and
-  transactions. A deleted Plaid row (bank `removed`) is not a sync event. Each
-  device hears about it from Plaid and drops its overlay with it.
+- **One person, two devices.** True conflicts are rare. Resolution is
+  **record-level last-writer-wins**. A local change is stamped with its
+  outbox time; a record carries `modifiedAt`. An incoming record older than a
+  pending local change is not applied, and the local change goes up over it.
+  CloudKit's `serverRecordChanged` takes the same path.
+- **Deletes** are CloudKit record deletions. The receiving device deletes the
+  row, and foreign keys cascade as they do locally. Records whose parent
+  hasn't arrived (for example a snapshot before its account) are held in
+  `sync_deferred` and retried after the next batch applies.
+- **Deleted Plaid rows stay deleted.** Deleting a Plaid-imported row, for any
+  reason other than the bank's `removed`, leaves a tombstone in
+  `deleted_transaction`. A device whose Plaid feed is behind then won't
+  re-import it. Plaid's `removed` path forgets the tombstone, because the bank
+  withdrawing a row is not the user's choice.
 - **Disconnecting a bank** calls Plaid's `/item/remove`. That kills the token
-  for both devices, so the connection's deletion has to sync too. Otherwise
-  the other device keeps a connection that only errors.
+  for both devices, and the connection's deletion syncs like any other row.
 
 ## Capturing changes without touching the use cases
 
 The use cases stay synchronous and unaware of sync.
 
-1. **Outbox triggers** (a new migration). `AFTER INSERT/UPDATE/DELETE` triggers
-   on each synced table append `(table, key, op, at)` to a `sync_outbox`
-   table. Writes are captured however they happen: through use cases, the
-   Plaid engine, the debug API and MCP agent, or a hand-run SQL fix. Hand-run
-   SQL fixes are how production data has been repaired before, so this
-   matters.
-2. **No echo.** Rows written *by* the sync engine must not re-enter the
-   outbox. The writing connection registers a SQL function
-   (`cedar_sync_applying()`, a GRDB custom function in `Database/`) that the
-   triggers test in their `WHEN` clause.
-3. **`Cedar/Sync/`** is new infrastructure, the same kind of thing as
-   `Cedar/Plaid/`. It holds a `CloudSyncEngine`, the `CKSyncEngineDelegate`
-   (async, like `PlaidSyncEngine.syncAll`), and a mapper between rows and
-   `CKRecord`s. It talks to storage through a new
-   `SyncStoreProtocol` in `Repositories/Protocols/`, implemented by
-   `GRDBSyncStore`: drain the outbox, apply incoming records, look up overlays.
-   CloudKit is imported only under `Sync/`, and GRDB only where it already is.
-4. **Wiring** happens in `DependencyContainer`. Sync starts after launch, and
-   the Settings screen gets an iCloud row with status and last-synced time.
+1. **Outbox triggers** (migration 013). `AFTER INSERT/UPDATE/DELETE` triggers
+   on each synced table upsert `(tableName, recordKey, changedAt)` into
+   `sync_outbox`: one entry per row, however often it changed. Update
+   triggers fire only when a synced column actually changed, so the Plaid
+   sync's no-op saves don't flood iCloud. Every writer is covered: use cases,
+   the Plaid engine, the debug API and MCP agent, and hand-run SQL.
+   - **A later migration that adds a synced column must recreate that
+     table's update trigger.**
+2. **No echo.** While the sync engine writes received rows, it sets
+   `sync_control.applying = 1`, and the triggers' `WHEN` clauses test it.
+   `sync_control` is a plain table rather than a custom SQL function, so the
+   triggers still work in the `sqlite3` shell.
+3. **`Cedar/Sync/`** is new infrastructure, alongside `Cedar/Plaid/`:
+   - `CloudSyncEngine` is an actor and the `CKSyncEngineDelegate`;
+   - `CloudRecordMapper` converts between `SyncRecord` and `CKRecord`.
+
+   They talk to storage through `SyncStoreProtocol`, implemented by
+   `GRDBSyncStore`. CloudKit is imported only under `Sync/`, and GRDB only
+   where it already is.
+4. **Wiring.** `CloudSyncCoordinator` (`@Observable`) is created by
+   `DependencyContainer`. The engine starts at launch when sync is on and
+   fetches when the app comes to the foreground. A batch that changes rows
+   makes both shells reload their view models. Settings → iCloud shows status
+   and has the buttons.
 
 ## The Plaid cursor problem this exposes
 
@@ -192,10 +222,11 @@ skips it and still advances the cursor, so that transaction is gone for good
 1. You map a new card on the Mac.
 2. The phone runs its own Plaid sync before the mapping reaches it.
 
-**Fix (part of phase 1):** a skipped transaction is parked in a per-device
-`plaid_parked_transaction` table instead of dropped. It is replayed through
-the normal `added` path when a link for its account appears, locally or
-through sync. This also fixes the single-device version of the bug.
+**Fix (built):** a skipped transaction is parked in a per-device
+`plaid_parked_transaction` table instead of dropped. At the start of each
+Plaid sync, parked rows whose account now has a link are replayed through the
+normal `added` path. The link can come from a local mapping or from sync.
+This also fixes the single-device version of the bug.
 
 ## Schema versions and stale builds
 
@@ -203,36 +234,40 @@ Two devices can run different builds, and an old build has corrupted
 production data before. To prevent that:
 
 - each record carries the writer's schema version (the latest migration id);
-- a device that receives a record from a **newer** schema stops applying
-  incoming records and shows "Update Cedar on this device to keep syncing";
+- a device that receives a record from a **newer** schema holds it in
+  `sync_deferred` instead of applying it, and shows "Update Cedar on this
+  device to keep syncing". After an update the held records apply;
 - an older build never writes fields it doesn't know about over newer data.
 
-## First run on a device
+## Turning sync on
 
-- **A new device with an empty ledger** fetches the zone and becomes a full
-  copy, including the Plaid connection identities. That replaces "Recover a
-  previous connection" (tokens are already in the Keychain) and removes the
-  mapping and opening-balance steps that went wrong on the phone. Its Plaid
-  cursors start empty. The first Plaid sync re-delivers history, which dedups
-  on `plaidTransactionId` / `plaidRootId`, and the overlays attach to it.
-- **Turning sync on with two non-empty ledgers** (today's situation) is a
-  one-time choice: "Use this device's ledger for both". The other device
-  discards its local copy and adopts the zone. Merging two independent
-  ledgers row by row is not worth building for one user. After today's copy
-  the two are identical anyway.
+Settings → iCloud offers two buttons, used once per device:
+
+- **Start with This Device** uploads this device's whole ledger
+  (`enqueueAll`). Use it on the device whose ledger is right, first.
+- **Use iCloud's Ledger** empties this device's ledger and fetches iCloud's
+  (`resetForAdoption`). It asks for confirmation first. Emptying the ledger
+  never sends deletions. The Plaid tokens are already in the iCloud Keychain,
+  and the cursors come with the connections, so the device carries on syncing
+  its banks with no relink and no history backfill.
+
+Merging two independent ledgers row by row is not built. For one user it
+isn't worth it.
 
 ## Phases
 
-1. **Shared ledger** (the useful part):
-   - CloudKit capability and zone, the outbox, `Cedar/Sync/`;
-   - syncing categories, rules, tags, budgets, accounts, connection identity,
-     links, manual transactions, and Plaid overlays;
-   - `plaidRootId` with deterministic UUIDs;
-   - parked transactions;
+1. **Shared ledger (built).** It includes:
+   - the CloudKit capability and zones, the outbox and `Cedar/Sync/`;
+   - whole-row sync of every ledger table, snapshots, assets and liabilities
+     included;
+   - deterministic ids for Plaid rows and automatic pairs;
+   - tombstones and parked transactions;
    - the schema-version gate;
-   - "Use this device's ledger" on first enable.
-2. **History and polish**: `account_value_snapshot`, assets and liabilities, a
-   sync status page with the last error, and "Reset this device from iCloud".
+   - the two turn-on choices.
+2. **Polish**:
+   - a sync status page with history;
+   - pruning old tombstones;
+   - a "what's different" view before adopting.
 3. **Later, if needed**: per-field merge, or sync with a second person
    (CloudKit sharing).
 
@@ -242,13 +277,7 @@ while Cedar is closed on the phone).
 
 ## Open questions
 
-- Is syncing only *manual* categories right, or should rule-derived ones
-  travel too? A device that imports a transaction before a new rule reaches it
-  categorizes it differently until "Run categorization" is pressed.
-- Should sync be always on, or a Settings toggle (off by default for people
-  who only use one device)?
 - Can the DMG build use CloudKit (see Transport)? If not, the Mac moves to
   TestFlight / App Store first.
-- How much of the review queue should be shared? "Marked as seen" syncs. A
-  brand-new row imported on both devices shows as new on both until it is
-  seen on either.
+- Old tombstones are never pruned. They are tiny, but a cleanup after a year
+  or so would be tidy.

@@ -251,6 +251,8 @@ final class DebugServer: @unchecked Sendable {
                 return (200, try Self.encodeJSON(netWorthHistoryDTO()))
             case "/reports/spending":
                 return (200, try Self.encodeJSON(spendingDTO(query: query)))
+            case "/cloud-sync":
+                return (200, try Self.encodeJSON(cloudSyncStatus()))
             case "/db/tables":
                 return (200, try Self.encodeJSON(["tables": container.debugQueryService.tables()]))
             case "/db/query":
@@ -286,6 +288,7 @@ final class DebugServer: @unchecked Sendable {
         "/reports/networth",
         "/reports/networth-history",
         "/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense|income",
+        "/cloud-sync — iCloud sync status and outbox size",
         "/db/tables",
         "/db/query?sql=SELECT%20...",
         "POST /actions/sync {connectionId?}",
@@ -315,6 +318,7 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/create-transaction {accountId, date: YYYY-MM-DD, amount, merchant, note?, categoryId? | categoryName?, tagIds? | tagNames?, currency?: ISO code the amount is denominated in — converted into the account's currency, original preserved}",
         "POST /actions/update-transaction {transactionId, amount?, currency?, date?, merchant?, note?}",
         "POST /actions/delete-transaction {transactionId}",
+        "POST /actions/cloud-sync {mode: this-device|adopt|now|off} — the Settings → iCloud buttons; returns at once, poll /cloud-sync",
     ]
 
     // MARK: - Actions (main actor)
@@ -474,6 +478,8 @@ final class DebugServer: @unchecked Sendable {
                 return try updateTransactionAction(params)
             case "/actions/delete-transaction":
                 return try deleteTransactionAction(params)
+            case "/actions/cloud-sync":
+                return try cloudSyncAction(params)
             default:
                 return (404, try Self.encodeJSON(NotFoundDTO(error: "unknown action", routes: Self.routeList)))
             }
@@ -1994,6 +2000,49 @@ final class DebugServer: @unchecked Sendable {
         }
         return result
     }
+}
+
+// MARK: - iCloud sync
+
+extension DebugServer {
+    @MainActor
+    fileprivate func cloudSyncStatus() throws -> CloudSyncDTO {
+        let sync = container.cloudSync
+        return CloudSyncDTO(
+            enabled: sync.isEnabled,
+            working: sync.isWorking,
+            lastSyncedAt: sync.lastSyncedAt,
+            error: sync.errorMessage,
+            zone: PlaidEnvironment.current.syncZoneName,
+            outbox: try container.syncStore.outboxEntries().count,
+            appliedGeneration: sync.appliedGeneration)
+    }
+
+    /// The Settings → iCloud buttons. They start work and return; poll
+    /// `/cloud-sync` for the outcome.
+    @MainActor
+    fileprivate func cloudSyncAction(_ params: [String: Any]) throws -> (Int, String) {
+        let sync = container.cloudSync
+        switch params["mode"] as? String {
+        case "this-device": sync.turnOnWithThisDevice()
+        case "adopt": sync.turnOnWithICloudLedger()
+        case "now": sync.syncNow()
+        case "off": sync.turnOff()
+        default:
+            return (400, Self.errorJSON("mode must be this-device, adopt, now or off"))
+        }
+        return (200, try Self.encodeJSON(cloudSyncStatus()))
+    }
+}
+
+private struct CloudSyncDTO: Encodable {
+    let enabled: Bool
+    let working: Bool
+    let lastSyncedAt: Date?
+    let error: String?
+    let zone: String
+    let outbox: Int
+    let appliedGeneration: Int
 }
 
 // MARK: - Response DTOs
