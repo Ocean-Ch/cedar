@@ -172,8 +172,7 @@ README's Releasing section).
   the `cedar://` completion on both platforms without a `CFBundleURLSchemes`
   entry, so the flow should work as-is; it has not been exercised end to
   end on a phone.
-- **Sync.** Two devices will expect it; the GRDB-free repository protocols
-  were designed to absorb a CloudKit/sync backend additively (see
-  `architecture.md`).
+- **Sync.** Today the Mac and the phone keep separate ledgers and share only
+  the Plaid tokens. The proposed CloudKit design is in [`sync.md`](sync.md).
 - **Desktop Activity.** The phone's search + filter-chip design would also
   improve the Mac's Transactions header; tracked separately.
