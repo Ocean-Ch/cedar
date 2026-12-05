@@ -871,9 +871,7 @@ private extension SettingsView {
             return message
         }
         if let last = connection.lastSyncedAt {
-            let formatter = RelativeDateTimeFormatter()
-            formatter.unitsStyle = .full
-            return "Last synced \(formatter.localizedString(for: last, relativeTo: Date()))"
+            return "Last synced \(RelativeTimeFormat.ago(last))"
         }
         return "Not synced yet"
     }

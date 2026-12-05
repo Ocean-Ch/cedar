@@ -37,6 +37,7 @@ struct TransactionsView: View {
             // window; the capped column above sits centered inside.
             .frame(maxWidth: .infinity)
         }
+        .autoSumViewport()
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
@@ -467,6 +468,7 @@ private extension TransactionsView {
                         }
                     }
                 }
+                .autoSumViewport()
                 .frame(maxHeight: 300)
             }
 
@@ -488,6 +490,7 @@ private extension TransactionsView {
                             }
                         }
                     }
+                    .autoSumViewport()
                     .frame(maxHeight: 220)
                     Text("These accounts — a brokerage, say — never send Cedar the money arriving, so Cedar records it for you. Their balance still comes from the institution.")
                         .appCaptionStyle()

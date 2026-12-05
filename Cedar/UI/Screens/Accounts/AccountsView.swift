@@ -72,6 +72,7 @@ struct AccountsView: View {
             // window; the capped column above sits centered inside.
             .frame(maxWidth: .infinity)
         }
+        .autoSumViewport()
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         // Host the shared Bank Sync flow (credentials/Link/mapping sheets +
@@ -197,12 +198,13 @@ private extension AccountsView {
         }
     }
 
-    /// Connect a (first or additional) institution. Always available once a
-    /// coordinator exists — Plaid is a core affordance, not a Settings-only
-    /// one. Previews carry no coordinator, so it hides.
+    /// Connect an additional institution. Available once a coordinator
+    /// exists — Plaid is a core affordance, not a Settings-only one — except
+    /// while the onboarding card is up, which already carries this action a
+    /// few points above. Previews carry no coordinator, so it hides.
     @ViewBuilder
     var connectBankButton: some View {
-        if viewModel.bankSync != nil {
+        if viewModel.bankSync != nil, !viewModel.showBankOnboarding {
             PillButton(icon: "building.columns", label: "Connect Bank", style: .secondary) {
                 viewModel.connectBank()
             }
@@ -327,6 +329,11 @@ private extension AccountsView {
                         onUnlinkSynced: synced == nil ? nil : { viewModel.requestUnlinkSynced(accountId: account.id) }
                     )
                     .frame(maxWidth: .infinity)
+                    .autoSummable(
+                        id: account.id,
+                        amount: viewModel.balanceMap[account.id] ?? account.openingBalance,
+                        currency: account.currency
+                    )
                     // Tap opens the account's ledger; editing stays on the
                     // hover pencil (onEdit above).
                     .onTapGesture { onOpenAccount?(account) }

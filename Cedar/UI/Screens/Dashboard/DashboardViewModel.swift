@@ -18,6 +18,13 @@ struct TopCategorySpend: Identifiable {
     }
 
     var sharePercent: Int { Int((share * 100).rounded()) }
+
+    /// "90%", or "<1%" for a real share that rounds to nothing — a $5 line
+    /// reading "0%" says the category is empty when it isn't.
+    var shareLabel: String {
+        if share > 0, sharePercent == 0 { return "<1%" }
+        return "\(sharePercent)%"
+    }
 }
 
 // MARK: - BudgetUtilizationRow

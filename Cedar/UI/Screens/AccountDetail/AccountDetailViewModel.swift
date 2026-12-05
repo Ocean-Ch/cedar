@@ -174,9 +174,7 @@ final class AccountDetailViewModel {
               let info = container.bankSyncCoordinator.syncedAccountInfoByCedarId[account.id]
         else { return nil }
 
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        let linked = formatter.localizedString(for: info.linkedAt, relativeTo: Date())
+        let linked = RelativeTimeFormat.ago(info.linkedAt)
         return "Linked to \(info.institutionName) \(linked). \(info.institutionName) hasn't sent this account's history yet — newly linked accounts can take a while to backfill, and it arrives on a later sync. The balance above is already up to date."
     }
 

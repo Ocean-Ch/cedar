@@ -34,6 +34,9 @@ struct SidebarNavItem: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, AppSpacing.lg)
             .padding(.vertical, AppSpacing.sm + 2)
+            // A plain-style button only hit-tests its drawn glyphs; the whole
+            // row — padding and the space after the label — is the target.
+            .contentShape(Rectangle())
             .overlay(alignment: .trailing) {
                 if isActive {
                     Rectangle()

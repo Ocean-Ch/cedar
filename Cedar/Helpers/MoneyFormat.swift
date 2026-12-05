@@ -8,6 +8,15 @@ import Foundation
 /// card, a transaction row) don't go through here — they format directly.
 enum MoneyFormat {
 
+    /// A `Double`-typed figure (a few legacy view summaries still carry one)
+    /// as money, rounded to the cent — for anywhere figures get added exactly.
+    static func decimal(_ value: Double) -> Decimal {
+        var exact = Decimal(value)
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &exact, 2, .plain)
+        return rounded
+    }
+
     /// A currency amount split into sign, symbol/code prefix, and bare
     /// numeral, so a view can style them differently (smaller, muted prefix
     /// next to a full-size numeral) instead of rendering one opaque string.
