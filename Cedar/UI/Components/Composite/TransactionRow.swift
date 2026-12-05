@@ -250,6 +250,11 @@ struct TransactionRow: View {
             items: hoverItems
         )
         .hoverActionContext()
+        .autoSummable(
+            id: transaction.id,
+            amount: transaction.amount,
+            currency: currencyCode ?? AppPreferences.displayCurrencyCode
+        )
     }
 
     private var hoverItems: [HoverActionItem] {

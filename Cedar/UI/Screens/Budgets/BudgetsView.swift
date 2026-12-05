@@ -38,6 +38,7 @@ struct BudgetsView: View {
             // window; the capped column above sits centered inside.
             .frame(maxWidth: .infinity)
         }
+        .autoSumViewport()
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .sheet(item: $viewingRow, onDismiss: { viewModel.load() }) { row in
@@ -133,7 +134,9 @@ private extension BudgetsView {
     // rather than alarming the user over normal day-to-day variance.
     func paceValueText(_ delta: Int) -> String {
         if abs(delta) < 5 { return "On track" }
-        return delta > 0 ? "+\(delta)%" : "\(delta)%"
+        // Unsigned: the suffix says which way ("7% under plan", not the
+        // double negative "−7% under plan").
+        return "\(abs(delta))%"
     }
 
     func paceSuffixText(_ delta: Int) -> String? {
@@ -200,6 +203,11 @@ private extension BudgetsView {
                         // the hover edit/delete buttons sit above it and win.
                         .contentShape(RoundedRectangle(cornerRadius: AppRadius.xl))
                         .onTapGesture { viewingRow = row }
+                        .autoSummable(
+                            id: row.category.id,
+                            amount: MoneyFormat.decimal(row.summary.spent),
+                            currency: AppPreferences.displayCurrencyCode
+                        )
                     }
                 }
             } else {

@@ -48,6 +48,7 @@ struct AccountDetailView: View {
             // window; the capped column above sits centered inside.
             .frame(maxWidth: .infinity)
         }
+        .autoSumViewport()
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in
@@ -321,13 +322,7 @@ private extension AccountDetailView {
         let reported = MoneyFormat.single(bank, currency: viewModel.account.currency)
         var when = ""
         if let asOf {
-            if Date().timeIntervalSince(asOf) < 60 {
-                when = " just now"
-            } else {
-                let formatter = RelativeDateTimeFormatter()
-                formatter.unitsStyle = .full
-                when = " \(formatter.localizedString(for: asOf, relativeTo: Date()))"
-            }
+            when = " \(RelativeTimeFormat.ago(asOf))"
         }
         return "\(institution) reported \(reported)\(when). A transaction still on its way usually closes the gap at the next sync. If it doesn't, Reconcile matches the bank without changing your transactions."
     }

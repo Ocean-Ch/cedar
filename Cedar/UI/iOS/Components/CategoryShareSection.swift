@@ -84,7 +84,7 @@ struct CategoryShareSection: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .fixedSize()
-                    Text("\(item.sharePercent)%")
+                    Text(item.shareLabel)
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
                         .monospacedDigit()

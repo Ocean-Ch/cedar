@@ -124,7 +124,9 @@ private extension iPhoneBudgetsView {
     // Within 5pp of where the month is — close enough to read as "on track".
     func paceValueText(_ delta: Int) -> String {
         if abs(delta) < 5 { return "On track" }
-        return delta > 0 ? "+\(delta)%" : "\(delta)%"
+        // Unsigned: the suffix says which way ("7% under plan", not the
+        // double negative "−7% under plan").
+        return "\(abs(delta))%"
     }
 
     func paceSuffixText(_ delta: Int) -> String? {

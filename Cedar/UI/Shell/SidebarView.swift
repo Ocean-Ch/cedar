@@ -140,9 +140,7 @@ struct SyncStatusSummary {
                 : "\(failing.count) banks need attention"
             help = "Open Settings to fix the connection."
         } else if let last = connections.compactMap(\.lastSyncedAt).max() {
-            let ago = now.timeIntervalSince(last) < 60
-                ? "just now"
-                : last.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
+            let ago = RelativeTimeFormat.ago(last, now: now, unitsStyle: .abbreviated)
             label = "Synced \(ago)"
             help = "Sync all banks now."
         } else {

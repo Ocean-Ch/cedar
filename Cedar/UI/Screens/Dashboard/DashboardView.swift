@@ -50,6 +50,7 @@ struct DashboardView: View {
             // window; the capped column above sits centered inside.
             .frame(maxWidth: .infinity)
         }
+        .autoSumViewport()
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .sheet(item: $editingTransaction, onDismiss: { viewModel.load() }) { txn in

@@ -46,6 +46,7 @@ struct CategoriesView: View {
             // window; the capped column above sits centered inside.
             .frame(maxWidth: .infinity)
         }
+        .autoSumViewport()
         .background(Color.appSurface)
         .onAppear { viewModel.load() }
         .sheet(item: $editingCategory, onDismiss: { viewModel.load() }) { category in
@@ -320,6 +321,14 @@ private extension CategoriesView {
                 // still win when clicked directly.
                 .contentShape(RoundedRectangle(cornerRadius: AppRadius.xl))
                 .onTapGesture { viewingCategory = category }
+                .autoSummable(
+                    id: category.id,
+                    // Signed like the ledger — money out negative — so a drag
+                    // across income and expense cards nets them.
+                    amount: MoneyFormat.decimal(viewModel.categorySpend[category.id]?.currentAmount ?? 0)
+                        * (category.kind == .income ? 1 : -1),
+                    currency: AppPreferences.displayCurrencyCode
+                )
             }
         }
     }

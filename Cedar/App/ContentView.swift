@@ -102,6 +102,9 @@ struct ContentView: View {
         } detail: {
             NavigationStack {
                 detailView(for: selection)
+                    // The root screen stays laid out under a pushed account;
+                    // its figures mustn't be caught by a drag over the detail.
+                    .autoSumHidden(detailAccount != nil)
                     // Account drill-in, pushed on the shell's stack (see
                     // `detailAccount`). Reload on pop so edits/deletes made
                     // inside the detail show in cards and totals right away.
@@ -109,9 +112,14 @@ struct ContentView: View {
                         AccountDetailView(
                             viewModel: accountsViewModel.makeAccountDetailViewModel(for: account)
                         )
+                        // A pushed screen's figures don't reach the stack's
+                        // own surface, so it hosts drag-to-sum itself.
+                        .autoSumSurface(resetWhen: account.id)
                     }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Drag a rectangle over figures to total them (macOS).
+            .autoSumSurface(resetWhen: "\(selection)|\(detailAccount?.id.uuidString ?? "")")
             .background(Color.appSurface)
             .id(themeManager.current.id)
             .toolbar {

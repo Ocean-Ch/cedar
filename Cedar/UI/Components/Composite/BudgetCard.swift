@@ -31,6 +31,13 @@ struct BudgetCard: View {
     var editLabel: String = "Edit budget"
     var deleteLabel: String = "Delete budget"
 
+    /// Rounded, not truncated; a real but tiny spend reads "<1%", never "0%".
+    private var utilizationLabel: String {
+        let percent = Int((summary.utilization * 100).rounded())
+        if summary.spent > 0, percent == 0 { return "<1% utilized" }
+        return "\(percent)% utilized"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             HStack(alignment: .top) {
@@ -88,7 +95,7 @@ struct BudgetCard: View {
             BudgetProgressBar(spent: summary.spent, total: summary.budgeted)
 
             HStack {
-                Text("\(Int(summary.utilization * 100))% utilized")
+                Text(utilizationLabel)
                     .appLabelStyle()
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .lineLimit(1)
