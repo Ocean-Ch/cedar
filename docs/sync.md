@@ -267,13 +267,16 @@ foreground):
 - **An empty device whose iCloud Keychain already brought a key**, while the
   server has that key's ledger: "Use It" takes the synced ledger. With nothing
   on the device, there is nothing to lose, so there's no confirmation.
-- **No offer** for an empty device without a key (it is probably a second
+- **A device with a ledger of its own whose iCloud Keychain brought a key**
+  (a phone that was in use before the Mac turned sync on): "Use It" takes the
+  synced ledger after a confirmation, since it replaces this device's.
+- **No offer** for an empty device without a key. It is probably a second
   device whose key hasn't arrived yet, and a new key there would replace the
-  first device's), or for a device that has both a ledger and a key (choosing
-  between two ledgers stays in Settings).
+  first device's. For the same reason, "Turn On Sync" checks for a key again
+  when tapped and switches to the synced-ledger offer if one has arrived.
 
-"Not Now" hides the offer on that device for good. Settings → Sync keeps every
-option.
+"Not Now" and Turn Off hide the offer on that device for good. Settings → Sync
+keeps every option.
 
 Merging two independent ledgers row by row is not built. For one user it
 isn't worth it.
