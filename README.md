@@ -143,6 +143,14 @@ Push a tag like `v1.2.0`. [`.github/workflows/release.yml`](.github/workflows/re
 xcodegen generate && scripts/build-release.sh
 ```
 
+The iPhone app ships through TestFlight. [`scripts/upload-testflight.sh`](scripts/upload-testflight.sh) archives `CedarMobile` and uploads it to App Store Connect (app "Cedar Ledger"), signed with an App Store Connect API key. The key needs the Admin role, because only Admin keys may use Apple's cloud-managed distribution certificate. Testers in the internal group get each build automatically once Apple finishes processing it.
+
+```bash
+ASC_KEY_ID=<key id> ASC_ISSUER_ID=<issuer id> scripts/upload-testflight.sh
+```
+
+The app icon is drawn by [`scripts/render-app-icon.swift`](scripts/render-app-icon.swift); its header says how to regenerate the asset set.
+
 ## Docs
 
 | Doc | What's in it |

@@ -135,9 +135,32 @@ Use a UDID for the destination — several simulators share a name. Without
 scheme sets it, `simctl launch` does not). Debug builds also read
 `CEDAR_UI_TAB` (dashboard · accounts · activity · budgets · categories) and
 `CEDAR_UI_ROUTE` (settings · new · account · transfers · category) so a
-screenshot run can open straight onto the screen under review — see
-`iPhoneDebugRoute`. Check both an iOS 18 and an iOS 26 simulator: the bars
-render differently on each.
+screenshot run can open straight onto the screen under review, and
+`CEDAR_UI_ANCHOR` scrolls Settings to a section (appearance · display ·
+bankSync · data) — see `iPhoneDebugRoute`. Check both an iOS 18 and an
+iOS 26 simulator: the bars render differently on each.
+
+Settings is still the shared `SettingsView`, with phone branches: section
+titles sit on the page above one tonal group (`iPhoneSectionTitle` + the
+row-group fill), themes use the compact `ThemeSwatch`, and rows that pair a
+label with pills stack on the phone.
+
+## On a real iPhone
+
+Install a Release build over USB or Wi-Fi (once the phone is paired with
+Developer Mode on). The bundle id is shared with the Mac app, so it reads the
+same iCloud-synced Plaid tokens and offers "Recover a previous connection":
+
+```sh
+xcodebuild -project Cedar.xcodeproj -scheme CedarMobile -configuration Release \
+  -destination 'generic/platform=iOS' -derivedDataPath <dd> \
+  -allowProvisioningUpdates -authenticationKeyPath <AuthKey.p8> \
+  -authenticationKeyID <id> -authenticationKeyIssuerID <issuer> build
+xcrun devicectl device install app --device <device id> <dd>/Build/Products/Release-iphoneos/CedarMobile.app
+```
+
+Day to day, use TestFlight instead: `scripts/upload-testflight.sh` (see the
+README's Releasing section).
 
 ## Open
 
