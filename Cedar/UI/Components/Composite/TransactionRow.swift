@@ -253,7 +253,8 @@ struct TransactionRow: View {
         .autoSummable(
             id: transaction.id,
             amount: transaction.amount,
-            currency: currencyCode ?? AppPreferences.displayCurrencyCode
+            currency: currencyCode ?? AppPreferences.displayCurrencyCode,
+            transferPair: transaction.transferPairId
         )
     }
 

@@ -26,9 +26,11 @@ struct CedarApp: App {
         // into the synced one, so a second device can see it at all. Cheap and
         // idempotent: attribute-only probes, and a no-op once everything has
         // moved (and always, on iOS, which has no file-based keychain).
-        // Skipped in mock mode, which has no Plaid: a demo build signed
-        // differently would otherwise read the real items and raise prompts.
-        if PlaidEnvironment.current != .mock {
+        // Skipped in mock mode, which has no Plaid, and when hosting unit
+        // tests: a build signed differently (a demo, an ad-hoc test host)
+        // would otherwise read every real item, one password prompt each.
+        let isHostingTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if PlaidEnvironment.current != .mock, !isHostingTests {
             container.plaidKeychain.migrateLegacyItemsToSyncedKeychain()
         }
         registerBundleFonts()
