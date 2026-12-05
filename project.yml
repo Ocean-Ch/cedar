@@ -36,6 +36,12 @@ targets:
         DEVELOPMENT_TEAM: BL28B363Z5
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Config/Cedar.entitlements
+        # Cedar/Resources/Assets.xcassets, drawn by scripts/render-app-icon.swift.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Defaults; scripts/build-release.sh and scripts/upload-testflight.sh
+        # override both per build.
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "1"
 
   # iPhone build of Cedar. Shares the entire Cedar/ source tree with the macOS
   # target — the domain, use-case, repository, and database layers are pure
@@ -72,6 +78,15 @@ targets:
         DEVELOPMENT_TEAM: BL28B363Z5
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: Config/Cedar.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The home-screen name; the product (and Swift module) stays CedarMobile.
+        INFOPLIST_KEY_CFBundleDisplayName: Cedar
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "1"
+        # Cedar only uses the system's HTTPS, which is exempt from export
+        # paperwork; declaring it skips TestFlight's compliance question on
+        # every upload.
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
 
   CedarTests:
     type: bundle.unit-test

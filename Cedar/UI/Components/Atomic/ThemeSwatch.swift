@@ -13,31 +13,69 @@ struct ThemeSwatch: View {
 
     let theme: Theme
     let isSelected: Bool
+    /// Phone size: the tile alone carries the selection ring, with the name
+    /// under it — no surrounding card, so three fit across a 400pt screen.
+    var compact: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                tile
-                Text(theme.name)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurface)
+            if compact {
+                compactBody
+            } else {
+                regularBody
             }
-            .padding(AppSpacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: AppRadius.xl)
-                    .fill(Color.appSurfaceContainerLow)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: AppRadius.xl)
-                    .stroke(isSelected ? Color.appPrimary : Color.clear, lineWidth: 2)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: AppRadius.xl))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(theme.name)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    private var compactBody: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs + 2) {
+            RoundedRectangle(cornerRadius: AppRadius.lg)
+                .fill(theme.surface)
+                .frame(height: 44)
+                .overlay {
+                    HStack(spacing: AppSpacing.xs) {
+                        dot(theme.primary, size: 12)
+                        dot(theme.secondary, size: 12)
+                        dot(theme.onSurface, size: 12)
+                    }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: AppRadius.lg)
+                        .stroke(isSelected ? Color.appPrimary : Color.appOutlineVariant.opacity(0.4),
+                                lineWidth: isSelected ? 2 : 0.5)
+                }
+            Text(theme.name)
+                .appCaptionStyle()
+                .foregroundStyle(isSelected ? Color.appPrimary : Color.appOnSurface)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var regularBody: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            tile
+            Text(theme.name)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+        }
+        .padding(AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: AppRadius.xl)
+                .fill(Color.appSurfaceContainerLow)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: AppRadius.xl)
+                .stroke(isSelected ? Color.appPrimary : Color.clear, lineWidth: 2)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 
     private var tile: some View {
@@ -55,10 +93,10 @@ struct ThemeSwatch: View {
             }
     }
 
-    private func dot(_ color: Color) -> some View {
+    private func dot(_ color: Color, size: CGFloat = 18) -> some View {
         Circle()
             .fill(color)
-            .frame(width: 18, height: 18)
+            .frame(width: size, height: size)
             .overlay {
                 Circle().stroke(Color.appOutlineVariant.opacity(0.4), lineWidth: 0.5)
             }
