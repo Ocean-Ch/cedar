@@ -288,7 +288,7 @@ final class DebugServer: @unchecked Sendable {
         "/reports/networth",
         "/reports/networth-history",
         "/reports/spending?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=expense|income",
-        "/cloud-sync — iCloud sync status and outbox size",
+        "/cloud-sync — ledger sync status and outbox size",
         "/db/tables",
         "/db/query?sql=SELECT%20...",
         "POST /actions/sync {connectionId?}",
@@ -318,7 +318,7 @@ final class DebugServer: @unchecked Sendable {
         "POST /actions/create-transaction {accountId, date: YYYY-MM-DD, amount, merchant, note?, categoryId? | categoryName?, tagIds? | tagNames?, currency?: ISO code the amount is denominated in — converted into the account's currency, original preserved}",
         "POST /actions/update-transaction {transactionId, amount?, currency?, date?, merchant?, note?}",
         "POST /actions/delete-transaction {transactionId}",
-        "POST /actions/cloud-sync {mode: this-device|adopt|now|off} — the Settings → iCloud buttons; returns at once, poll /cloud-sync",
+        "POST /actions/cloud-sync {mode: this-device|adopt|now|off, server?} — the Settings → Sync buttons; returns at once, poll /cloud-sync",
     ]
 
     // MARK: - Actions (main actor)
@@ -2002,7 +2002,7 @@ final class DebugServer: @unchecked Sendable {
     }
 }
 
-// MARK: - iCloud sync
+// MARK: - Ledger sync
 
 extension DebugServer {
     @MainActor
@@ -2013,19 +2013,22 @@ extension DebugServer {
             working: sync.isWorking,
             lastSyncedAt: sync.lastSyncedAt,
             error: sync.errorMessage,
-            zone: PlaidEnvironment.current.syncZoneName,
+            needsRejoin: sync.needsRejoin,
+            server: sync.serverAddress,
+            ledger: PlaidEnvironment.current.syncLedgerName,
             outbox: try container.syncStore.outboxEntries().count,
             appliedGeneration: sync.appliedGeneration)
     }
 
-    /// The Settings → iCloud buttons. They start work and return; poll
+    /// The Settings → Sync buttons. They start work and return; poll
     /// `/cloud-sync` for the outcome.
     @MainActor
     fileprivate func cloudSyncAction(_ params: [String: Any]) throws -> (Int, String) {
         let sync = container.cloudSync
+        if let server = params["server"] as? String { sync.serverAddress = server }
         switch params["mode"] as? String {
         case "this-device": sync.turnOnWithThisDevice()
-        case "adopt": sync.turnOnWithICloudLedger()
+        case "adopt": sync.turnOnWithSyncedLedger()
         case "now": sync.syncNow()
         case "off": sync.turnOff()
         default:
@@ -2040,7 +2043,9 @@ private struct CloudSyncDTO: Encodable {
     let working: Bool
     let lastSyncedAt: Date?
     let error: String?
-    let zone: String
+    let needsRejoin: Bool
+    let server: String
+    let ledger: String
     let outbox: Int
     let appliedGeneration: Int
 }

@@ -23,7 +23,7 @@ struct SettingsView: View {
     @State private var showSyncActionGuide = false
     @State private var pendingReconcile: PlaidConnection?
     @State private var pendingReimport: PlaidConnection?
-    @State private var showAdoptICloudLedger = false
+    @State private var showAdoptSyncedLedger = false
 
     init(viewModel: SettingsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -42,7 +42,7 @@ struct SettingsView: View {
                     appearanceSection.id("appearance")
                     displaySection.id("display")
                     bankSyncSection.id("bankSync")
-                    iCloudSection.id("iCloud")
+                    syncSection.id("sync")
                     dataSection.id("data")
                     versionFooter
                 }
@@ -82,13 +82,13 @@ struct SettingsView: View {
         // — the same structure FormSheet uses for its modal pickers.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .floatingPickerOverlayHost()
-        .alert("Replace this device's ledger?", isPresented: $showAdoptICloudLedger) {
+        .alert("Replace this device's ledger?", isPresented: $showAdoptSyncedLedger) {
             Button("Replace", role: .destructive) {
-                viewModel.cloudSync.turnOnWithICloudLedger()
+                viewModel.cloudSync.turnOnWithSyncedLedger()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Everything on this device — accounts, transactions, rules, budgets — is replaced with the ledger in iCloud. Bank connections come back with it.")
+            Text("Everything on this device — accounts, transactions, rules, budgets — is replaced with the synced ledger. Bank connections come back with it.")
         }
         .alert("Reset all data?", isPresented: $showResetConfirm) {
             Button("Delete Everything", role: .destructive) {
@@ -965,19 +965,28 @@ private extension SettingsView {
     }
 }
 
-// MARK: - iCloud
+// MARK: - Sync
 
 private extension SettingsView {
-    var iCloudSection: some View {
-        let cloud = viewModel.cloudSync
-        return sectionCard(title: "iCloud Sync") {
+    var syncSection: some View {
+        @Bindable var sync = viewModel.cloudSync
+        return sectionCard(title: "Sync") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                Text(iCloudSummary)
+                Text(syncSummary)
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if let error = cloud.errorMessage {
+                if !sync.isEnabled {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Server")
+                            .appLabelStyle()
+                            .foregroundStyle(Color.appOnSurfaceVariant)
+                        AppTextField(placeholder: "https://cedar-sync.you.workers.dev", text: $sync.serverAddress)
+                    }
+                }
+
+                if let error = sync.errorMessage {
                     HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
                         Image(systemName: "exclamationmark.circle.fill")
                             .imageScale(.small)
@@ -990,33 +999,41 @@ private extension SettingsView {
                 }
 
                 WrapLayout(spacing: AppSpacing.md) {
-                    if cloud.isEnabled {
+                    if sync.isEnabled {
                         PillButton(icon: "arrow.triangle.2.circlepath", label: "Sync Now", style: .secondary) {
-                            cloud.syncNow()
+                            sync.syncNow()
+                        }
+                        if sync.needsRejoin {
+                            PillButton(icon: "arrow.down.circle", label: "Use the Synced Ledger", style: .secondary) {
+                                showAdoptSyncedLedger = true
+                            }
                         }
                         PillButton(icon: nil, label: "Turn Off", style: .destructive) {
-                            cloud.turnOff()
+                            sync.turnOff()
                         }
                     } else {
-                        PillButton(icon: "icloud.and.arrow.up", label: "Start with This Device", style: .secondary) {
-                            cloud.turnOnWithThisDevice()
+                        PillButton(icon: "arrow.up.circle", label: "Start with This Device", style: .secondary) {
+                            sync.turnOnWithThisDevice()
                         }
-                        PillButton(icon: "icloud.and.arrow.down", label: "Use iCloud's Ledger", style: .secondary) {
-                            showAdoptICloudLedger = true
+                        .disabled(sync.isWorking || !sync.hasServerAddress)
+                        PillButton(icon: "arrow.down.circle", label: "Use the Synced Ledger", style: .secondary) {
+                            showAdoptSyncedLedger = true
                         }
+                        .disabled(sync.isWorking)
                     }
                 }
             }
         }
     }
 
-    var iCloudSummary: String {
-        let cloud = viewModel.cloudSync
-        guard cloud.isEnabled else {
-            return "Keep this ledger the same on your Mac and iPhone, through your own iCloud. Start with the device whose ledger you want to keep; on the others, use iCloud's ledger. Each device still fetches from your banks itself."
+    var syncSummary: String {
+        let sync = viewModel.cloudSync
+        guard sync.isEnabled else {
+            if sync.isWorking { return "Turning on…" }
+            return "Keep this ledger the same on your Mac and iPhone through your own sync server. Everything is encrypted on this device first, with a key only your devices have (it travels in your iCloud Keychain). Start with the device whose ledger you want to keep; on the others, use the synced ledger. Each device still fetches from your banks itself."
         }
-        if cloud.isWorking { return "On. Syncing…" }
-        if let last = cloud.lastSyncedAt { return "On. Last synced \(RelativeTimeFormat.ago(last))." }
+        if sync.isWorking { return "On. Syncing…" }
+        if let last = sync.lastSyncedAt { return "On. Last synced \(RelativeTimeFormat.ago(last))." }
         return "On."
     }
 }

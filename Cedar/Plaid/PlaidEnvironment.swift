@@ -64,7 +64,7 @@ enum PlaidEnvironment {
     /// original name so an existing database is opened unchanged.
     var databaseFileName: String {
         #if DEBUG
-        // A second mock or sandbox instance on one Mac (e.g. checking iCloud
+        // A second mock or sandbox instance on one Mac (e.g. checking ledger
         // sync between two "devices") needs its own file. Never production.
         if self != .production,
            let override = ProcessInfo.processInfo.environment["CEDAR_DB_FILE"], !override.isEmpty {
@@ -78,16 +78,28 @@ enum PlaidEnvironment {
         }
     }
 
-    /// The iCloud zone this environment's ledger syncs through. One per
+    /// The synced ledger this environment uses on the sync server. One per
     /// environment, so demo and sandbox rows never reach the real ledger.
-    var syncZoneName: String {
+    var syncLedgerName: String {
         #if DEBUG
         if self != .production,
-           let override = ProcessInfo.processInfo.environment["CEDAR_SYNC_ZONE"], !override.isEmpty {
+           let override = ProcessInfo.processInfo.environment["CEDAR_SYNC_LEDGER"], !override.isEmpty {
             return override
         }
         #endif
         return "Ledger-\(name)"
+    }
+
+    /// DEBUG only: a sync server to use instead of the saved one, e.g.
+    /// `http://127.0.0.1:8787` for `wrangler dev`. Runs that set it keep
+    /// their own sync key, so they never touch the real one.
+    static var syncServerOverride: URL? {
+        #if DEBUG
+        if let raw = ProcessInfo.processInfo.environment["CEDAR_SYNC_URL"], !raw.isEmpty {
+            return URL(string: raw)
+        }
+        #endif
+        return nil
     }
 
     /// Suffix appended to the *fixed-name* Keychain accounts (the shared

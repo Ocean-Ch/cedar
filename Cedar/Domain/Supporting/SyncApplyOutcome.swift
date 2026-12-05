@@ -1,6 +1,6 @@
 import Foundation
 
-/// What applying a batch of changes from iCloud did.
+/// What applying a batch of changes from other devices did.
 struct SyncApplyOutcome: Equatable, Sendable {
     var applied = 0
     var deleted = 0

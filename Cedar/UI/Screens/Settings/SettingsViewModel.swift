@@ -36,7 +36,7 @@ final class SettingsViewModel {
     // the per-connection sync state surfaced in the Bank Sync section.
     let bankSync: BankSyncCoordinator
 
-    // iCloud sync — whether it is on, and its status.
+    // Ledger sync between devices — whether it is on, and its status.
     let cloudSync: CloudSyncCoordinator
 
     // Use cases

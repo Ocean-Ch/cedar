@@ -57,10 +57,11 @@ class DependencyContainer {
     /// screens observe the same sync state.
     @MainActor lazy var bankSyncCoordinator: BankSyncCoordinator = BankSyncCoordinator(container: self)
 
-    /// iCloud sync (docs/sync.md). Shared by both shells and Settings.
+    /// Ledger sync between devices (docs/sync.md). Shared by both shells
+    /// and Settings.
     @MainActor lazy var cloudSync: CloudSyncCoordinator = CloudSyncCoordinator(
         store: syncStore,
-        zoneName: PlaidEnvironment.current.syncZoneName
+        ledger: PlaidEnvironment.current.syncLedgerName
     )
 
     #if DEBUG

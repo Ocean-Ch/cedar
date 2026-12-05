@@ -15,7 +15,7 @@
 	  other's items; this is the app's own default group, not cross-app
 	  Keychain Sharing.
 
-	  The iPhone's copy is CedarMobile.entitlements; keep the two in step. Declaring it is also what makes
+	  Shared by the macOS and iOS targets. Declaring it is also what makes
 	  Xcode attach a provisioning profile to the Mac build — macOS apps sign
 	  without one otherwise, which is exactly how the entitlement went missing.
 	-->
@@ -23,28 +23,5 @@
 	<array>
 		<string>$(AppIdentifierPrefix)com.oceanchen.Cedar</string>
 	</array>
-
-	<!--
-	  iCloud sync (docs/sync.md): the app's own CloudKit container. Both
-	  targets name the same container, which is what lets the Mac and the
-	  phone read each other's ledger. The environment comes from the
-	  CEDAR_CLOUDKIT_ENV build setting (project.yml): Production for every
-	  build, so a debug build run from Xcode and a TestFlight build on the
-	  phone share one database. Mock and sandbox runs stay apart through the
-	  zone name, not the environment (see CloudSyncEngine).
-	-->
-	<key>com.apple.developer.icloud-container-identifiers</key>
-	<array>
-		<string>iCloud.com.oceanchen.Cedar</string>
-	</array>
-	<key>com.apple.developer.icloud-services</key>
-	<array>
-		<string>CloudKit</string>
-	</array>
-	<key>com.apple.developer.icloud-container-environment</key>
-	<string>$(CEDAR_CLOUDKIT_ENV)</string>
-	<!-- Silent pushes tell the app a change is waiting in iCloud. -->
-	<key>com.apple.developer.aps-environment</key>
-	<string>$(CEDAR_APS_ENV)</string>
 </dict>
 </plist>

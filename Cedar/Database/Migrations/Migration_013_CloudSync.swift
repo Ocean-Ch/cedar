@@ -1,17 +1,18 @@
 import GRDB
 
-/// iCloud sync bookkeeping (docs/sync.md).
+/// Ledger sync bookkeeping (docs/sync.md).
 ///
 /// • `sync_control` — one row whose `applying` flag is set while the sync
 ///   engine writes rows it received, so those writes don't echo back out. A
 ///   plain table rather than a custom SQL function, so the triggers below
 ///   still run in the `sqlite3` shell, where hand-run fixes happen.
-/// • `sync_outbox` — the set of rows changed locally and not yet in iCloud,
+/// • `sync_outbox` — the set of rows changed locally and not yet on the server,
 ///   one entry per row however often it changed. Filled by triggers, so every
 ///   writer is covered: use cases, the Plaid sync, the debug API, hand SQL.
-/// • `sync_record_meta` — per record, CloudKit's system fields (its change
-///   tag) and when the row last changed, for last-writer-wins.
-/// • `sync_state` — the engine's serialized state, keyed blobs.
+/// • `sync_record_meta` — per record, the version this device last sent or
+///   received, so the server's echo of it isn't applied twice.
+/// • `sync_state` — the engine's state (feed cursor, ledger epoch), keyed
+///   blobs.
 /// • `sync_deferred` — received records that couldn't be applied yet (a newer
 ///   app's schema, or a row whose account hasn't arrived).
 /// • `deleted_transaction` — ids of deleted Plaid-imported rows, so a device
@@ -21,7 +22,7 @@ import GRDB
 ///   mapping yet, kept instead of dropped (the cursor moves past them).
 ///
 /// The update triggers fire only when a synced column really changed, so the
-/// no-op saves the Plaid sync makes don't flood iCloud. They are built from
+/// no-op saves the Plaid sync makes don't flood the server. They are built from
 /// each table's columns as of this migration: a later migration that adds a
 /// synced column must recreate that table's update trigger.
 enum Migration_013_CloudSync {
@@ -63,7 +64,6 @@ enum Migration_013_CloudSync {
             }
             try db.create(table: "sync_record_meta") { t in
                 t.column("recordName", .text).primaryKey()
-                t.column("systemFields", .blob)
                 t.column("modifiedAt", .datetime)
             }
             try db.create(table: "sync_state") { t in

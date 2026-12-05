@@ -1,13 +1,13 @@
 import Foundation
 import GRDB
 
-/// The GRDB side of iCloud sync (docs/sync.md). Reads the outbox the
+/// The GRDB side of ledger sync (docs/sync.md). Reads the outbox the
 /// migration-013 triggers fill, turns rows into `SyncRecord`s and back, and
 /// keeps the sync engine's bookkeeping.
 ///
 /// Rows travel as their stored SQLite values, column by column, so the
 /// domain models stay out of it and a column added later syncs without
-/// changes here. Rows written here (received from iCloud) run with
+/// changes here. Rows written here (received from the server) run with
 /// `sync_control.applying` set, so the triggers don't send them back out.
 final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
 
@@ -105,35 +105,20 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
             let changedAt = try Date.fetchOne(
                 db, sql: "SELECT changedAt FROM sync_outbox WHERE tableName = ? AND recordKey = ?",
                 arguments: [table.name, key])
-            let meta = try Row.fetchOne(
-                db, sql: "SELECT systemFields, modifiedAt FROM sync_record_meta WHERE recordName = ?",
+            let known = try Date.fetchOne(
+                db, sql: "SELECT modifiedAt FROM sync_record_meta WHERE recordName = ?",
                 arguments: [recordName])
             return SyncRecord(
                 recordName: recordName,
                 fields: fields,
-                modifiedAt: changedAt ?? meta?["modifiedAt"] ?? Date(),
-                schema: try Self.schema(db),
-                systemFields: meta?["systemFields"])
-        }
-    }
-
-    func systemFields(recordName: String) throws -> Data? {
-        try read { db in
-            try Data.fetchOne(db, sql: "SELECT systemFields FROM sync_record_meta WHERE recordName = ?",
-                              arguments: [recordName])
-        }
-    }
-
-    func forgetSystemFields(recordName: String) throws {
-        try write { db in
-            try db.execute(sql: "UPDATE sync_record_meta SET systemFields = NULL WHERE recordName = ?",
-                           arguments: [recordName])
+                modifiedAt: changedAt ?? known ?? Date(),
+                schema: try Self.schema(db))
         }
     }
 
     // MARK: - After sending
 
-    func markSent(recordName: String, systemFields: Data?, modifiedAt: Date) throws {
+    func markSent(recordName: String, modifiedAt: Date) throws {
         let probe = SyncRecord(recordName: recordName, fields: [:], modifiedAt: modifiedAt, schema: "")
         try write { db in
             try db.execute(
@@ -142,22 +127,13 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
                     WHERE tableName = ? AND recordKey = ? AND changedAt <= ?
                     """,
                 arguments: [probe.table, probe.key, modifiedAt])
-            try Self.storeMeta(recordName, systemFields: systemFields, modifiedAt: modifiedAt, db)
+            try Self.storeMeta(recordName, modifiedAt: modifiedAt, db)
         }
     }
 
-    func markDeleted(recordName: String) throws {
-        let probe = SyncRecord(recordName: recordName, fields: [:], modifiedAt: Date(), schema: "")
-        try write { db in
-            try db.execute(sql: "DELETE FROM sync_outbox WHERE tableName = ? AND recordKey = ?",
-                           arguments: [probe.table, probe.key])
-            try db.execute(sql: "DELETE FROM sync_record_meta WHERE recordName = ?", arguments: [recordName])
-        }
-    }
+    // MARK: - Applying what other devices sent
 
-    // MARK: - Applying what iCloud sent
-
-    func apply(_ records: [SyncRecord], deletions: [String]) throws -> SyncApplyOutcome {
+    func apply(_ records: [SyncRecord], deletions: [SyncDeletion]) throws -> SyncApplyOutcome {
         var outcome = try applyBatch(records, deletions: deletions)
         // Something new arrived: a held-back row may have its parent now.
         if outcome.applied > 0 {
@@ -176,7 +152,7 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
         return try applyBatch(held, deletions: [])
     }
 
-    private func applyBatch(_ records: [SyncRecord], deletions: [String]) throws -> SyncApplyOutcome {
+    private func applyBatch(_ records: [SyncRecord], deletions: [SyncDeletion]) throws -> SyncApplyOutcome {
         let order = Dictionary(uniqueKeysWithValues: Self.tables.enumerated().map { ($1.name, $0) })
         let sorted = records.sorted {
             (order[$0.table] ?? Int.max) < (order[$1.table] ?? Int.max)
@@ -190,8 +166,8 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
             for record in sorted {
                 outcome.add(try Self.applyOne(record, localSchema: localSchema, db))
             }
-            for recordName in deletions {
-                if try Self.deleteOne(recordName, db) { outcome.deleted += 1 }
+            for deletion in deletions {
+                outcome.add(try Self.deleteOne(deletion, db))
             }
             return outcome
         }
@@ -209,14 +185,17 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
         let key = record.key
 
         // Last writer wins. Changed here after the incoming version: keep
-        // ours (it is queued to send), but take the server's change tag so
-        // that send doesn't bounce as a conflict.
+        // ours, which is queued to send and will replace it on the server.
         let pending = try Date.fetchOne(
             db, sql: "SELECT changedAt FROM sync_outbox WHERE tableName = ? AND recordKey = ?",
             arguments: [table.name, key])
         if let pending, pending > record.modifiedAt {
-            try storeMeta(record.recordName, systemFields: record.systemFields, modifiedAt: nil, db)
             return SyncApplyOutcome(keptLocal: 1)
+        }
+        // This version is already here: it is the server's echo of a row this
+        // device sent, or one applied on an earlier pull.
+        if pending == nil, try isKnown(record.recordName, at: record.modifiedAt, db) {
+            return SyncApplyOutcome()
         }
 
         do {
@@ -249,8 +228,7 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
             try db.execute(sql: "DELETE FROM sync_outbox WHERE tableName = ? AND recordKey = ?",
                            arguments: [table.name, key])
         }
-        try storeMeta(record.recordName, systemFields: record.systemFields,
-                      modifiedAt: record.modifiedAt, db)
+        try storeMeta(record.recordName, modifiedAt: record.modifiedAt, db)
         return SyncApplyOutcome(applied: 1)
     }
 
@@ -302,16 +280,34 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
         }
     }
 
-    private static func deleteOne(_ recordName: String, _ db: Database) throws -> Bool {
+    private static func deleteOne(_ deletion: SyncDeletion, _ db: Database) throws -> SyncApplyOutcome {
+        let recordName = deletion.recordName
         let probe = SyncRecord(recordName: recordName, fields: [:], modifiedAt: Date(), schema: "")
-        guard let table = table(named: probe.table) else { return false }
+        guard let table = table(named: probe.table) else { return SyncApplyOutcome() }
+        // Edited here after it was deleted there: the edit wins and goes up.
+        let pending = try Date.fetchOne(
+            db, sql: "SELECT changedAt FROM sync_outbox WHERE tableName = ? AND recordKey = ?",
+            arguments: [table.name, probe.key])
+        if let pending, pending > deletion.modifiedAt {
+            return SyncApplyOutcome(keptLocal: 1)
+        }
         try deleteRow(table, key: probe.key, db)
         let deleted = db.changesCount > 0
         try db.execute(sql: "DELETE FROM sync_outbox WHERE tableName = ? AND recordKey = ?",
                        arguments: [table.name, probe.key])
-        try db.execute(sql: "DELETE FROM sync_record_meta WHERE recordName = ?", arguments: [recordName])
         try db.execute(sql: "DELETE FROM sync_deferred WHERE recordName = ?", arguments: [recordName])
-        return deleted
+        try storeMeta(recordName, modifiedAt: deletion.modifiedAt, db)
+        return SyncApplyOutcome(deleted: deleted ? 1 : 0)
+    }
+
+    /// Whether this device already has the record at `modifiedAt` or later.
+    /// Dates go through SQLite at millisecond precision, hence the slack.
+    private static func isKnown(_ recordName: String, at modifiedAt: Date, _ db: Database) throws -> Bool {
+        guard let known = try Date.fetchOne(
+            db, sql: "SELECT modifiedAt FROM sync_record_meta WHERE recordName = ?",
+            arguments: [recordName])
+        else { return false }
+        return known >= modifiedAt.addingTimeInterval(-0.001)
     }
 
     private static func deleteRow(_ table: SyncedTable, key: String, _ db: Database) throws {
@@ -337,17 +333,10 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
             arguments: [table, key, Date()])
     }
 
-    private static func storeMeta(
-        _ recordName: String, systemFields: Data?, modifiedAt: Date?, _ db: Database
-    ) throws {
+    private static func storeMeta(_ recordName: String, modifiedAt: Date, _ db: Database) throws {
         try db.execute(
-            sql: """
-                INSERT INTO sync_record_meta (recordName, systemFields, modifiedAt) VALUES (?, ?, ?)
-                ON CONFLICT(recordName) DO UPDATE SET
-                    systemFields = COALESCE(excluded.systemFields, systemFields),
-                    modifiedAt = COALESCE(excluded.modifiedAt, modifiedAt)
-                """,
-            arguments: [recordName, systemFields, modifiedAt])
+            sql: "INSERT OR REPLACE INTO sync_record_meta (recordName, modifiedAt) VALUES (?, ?)",
+            arguments: [recordName, modifiedAt])
     }
 
     // MARK: - Turning sync on and off

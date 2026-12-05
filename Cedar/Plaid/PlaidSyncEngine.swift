@@ -121,7 +121,7 @@ final class PlaidSyncEngine {
 
             if products.contains(.transactions) {
                 // Transactions that arrived before their account was mapped —
-                // on this device or, with iCloud sync, on another — go in
+                // on this device or, with ledger sync, on another — go in
                 // first, now that a mapping may exist.
                 try replayParked(rules: activeRules)
                 var pageCount = 0

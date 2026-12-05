@@ -3,7 +3,7 @@ import Foundation
 
 /// Name-based (version 5) UUIDs: the same name always gives the same UUID.
 ///
-/// With iCloud sync, two devices can create the same row independently. Both
+/// With ledger sync, two devices can create the same row independently. Both
 /// import the same bank transaction from Plaid, and both pair the same two legs
 /// of a transfer. A random `UUID()` would give that row two identities, and
 /// sync would keep both copies. Deriving the id from what the row *is* lets

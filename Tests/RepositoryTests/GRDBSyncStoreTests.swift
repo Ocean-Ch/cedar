@@ -2,7 +2,7 @@ import XCTest
 import GRDB
 @testable import Cedar
 
-/// The storage half of iCloud sync, against a real in-memory database: the
+/// The storage half of ledger sync, against a real in-memory database: the
 /// outbox triggers, turning rows into records and back, last-writer-wins, and
 /// the collisions two devices can produce.
 final class GRDBSyncStoreTests: XCTestCase {
@@ -135,7 +135,7 @@ final class GRDBSyncStoreTests: XCTestCase {
         let name = SyncRecord.name(table: "transaction", key: txn.id.uuidString)
         try db.queue.write { try $0.execute(sql: "DELETE FROM sync_outbox") }
 
-        let outcome = try store.apply([], deletions: [name])
+        let outcome = try store.apply([], deletions: [SyncDeletion(recordName: name, modifiedAt: Date())])
 
         XCTAssertEqual(outcome.deleted, 1)
         XCTAssertNil(try transactions.fetch(id: txn.id))
@@ -145,6 +145,19 @@ final class GRDBSyncStoreTests: XCTestCase {
     }
 
     // MARK: - Last writer wins
+
+    func test_olderDeletion_losesToNewerLocalEdit() throws {
+        let account = try makeAccount(name: "Kept")
+        let name = SyncRecord.name(table: "account", key: account.id.uuidString)
+
+        let outcome = try store.apply([], deletions: [
+            SyncDeletion(recordName: name, modifiedAt: Date(timeIntervalSinceNow: -3600)),
+        ])
+
+        XCTAssertEqual(outcome.keptLocal, 1)
+        XCTAssertEqual(try accounts.fetch(id: account.id)?.name, "Kept")
+        XCTAssertEqual(try names(), [name], "the edit goes up and replaces the deletion")
+    }
 
     func test_newerLocalChange_survivesOlderIncoming() throws {
         let account = try makeAccount(name: "Local name")
@@ -281,12 +294,14 @@ final class GRDBSyncStoreTests: XCTestCase {
         let name = SyncRecord.name(table: "account", key: account.id.uuidString)
         let sentVersion = try XCTUnwrap(store.record(named: name))
 
-        try store.markSent(recordName: name, systemFields: Data([1, 2, 3]),
-                           modifiedAt: sentVersion.modifiedAt.addingTimeInterval(-1))
+        try store.markSent(recordName: name, modifiedAt: sentVersion.modifiedAt.addingTimeInterval(-1))
         XCTAssertEqual(try names(), [name], "changed after the version iCloud confirmed")
 
-        try store.markSent(recordName: name, systemFields: Data([1, 2, 3]), modifiedAt: sentVersion.modifiedAt)
+        try store.markSent(recordName: name, modifiedAt: sentVersion.modifiedAt)
         XCTAssertTrue(try names().isEmpty)
-        XCTAssertEqual(try store.systemFields(recordName: name), Data([1, 2, 3]))
+
+        // The server's echo of the version just sent changes nothing.
+        let echo = try store.apply([sentVersion], deletions: [])
+        XCTAssertEqual(echo, SyncApplyOutcome())
     }
 }
