@@ -180,6 +180,9 @@ final class TransactionsViewModel {
     // Excluded unless the user opts in via Settings
     // (`transfersIncludedInFlows`). External transfers stay unpaired and
     // always count.
+    //
+    // Both cards are net by category, like the category reports (`NetFlows`):
+    // a payback filed under Dining Out lowers OUT rather than adding to IN.
     /// Each transaction's currency, resolved from its account. Amounts are
     /// accumulated per currency so the flow totals convert (or break out) rather
     /// than summing mixed currencies as one unit.
@@ -187,20 +190,21 @@ final class TransactionsViewModel {
         accountMap.mapValues(\.currency)
     }
 
+    private var netFlows: NetFlows.Totals {
+        NetFlows.totals(
+            transactions,
+            kindByCategory: categoryMap.mapValues(\.kind),
+            currencyByAccount: currencyByAccount,
+            includeTransfers: AppPreferences.transfersIncludedInFlows
+        )
+    }
+
     var inflowTotal: String {
-        flowTotal { $0 > 0 ? $0 : nil }
+        MoneyFormat.aggregate(netFlows.inflow)
     }
 
     var outflowTotal: String {
-        flowTotal { $0 < 0 ? abs($0) : nil }
-    }
-
-    private func flowTotal(_ magnitude: (Decimal) -> Decimal?) -> String {
-        let breakdown = MoneyBreakdown.from(transactions, currencyByAccount: currencyByAccount) { tx in
-            guard AppPreferences.transfersIncludedInFlows || tx.transferPairId == nil else { return nil }
-            return magnitude(tx.amount)
-        }
-        return MoneyFormat.aggregate(breakdown)
+        MoneyFormat.aggregate(netFlows.outflow)
     }
 
     /// Names the slice the header cards sum, mirroring the active filter
