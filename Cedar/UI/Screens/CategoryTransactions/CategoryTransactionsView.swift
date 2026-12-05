@@ -67,37 +67,58 @@ struct CategoryTransactionsView: View {
 // MARK: - Header
 
 private extension CategoryTransactionsView {
+    var summaryLine: some View {
+        Text("\(viewModel.countLabel) · \(viewModel.netTotalFormatted) net")
+            .appLabelStyle()
+            .foregroundStyle(Color.appOnSurfaceVariant)
+    }
+
+    @ViewBuilder
+    var periodPicker: some View {
+        if let periodLabel = viewModel.periodLabel {
+            SegmentedPillPicker<Bool>(
+                segments: [
+                    .init(label: periodLabel, value: false),
+                    .init(label: "All time", value: true),
+                ],
+                selection: $viewModel.showsAllTime
+            )
+        }
+    }
+
+    #if os(iOS)
+    // Phone: the navigation bar carries the name, the summary line gets the
+    // full width, and the period switch drops below it. Sharing one row with
+    // the pill left the summary a column a few letters wide.
+    var header: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            HStack(spacing: AppSpacing.md) {
+                iconBadge
+                summaryLine
+                Spacer(minLength: 0)
+            }
+            periodPicker
+        }
+        .padding(.horizontal, iPhoneLayout.margin)
+        .padding(.top, AppSpacing.md)
+        .padding(.bottom, AppSpacing.sm)
+    }
+    #else
     var header: some View {
         HStack(alignment: .center, spacing: AppSpacing.md) {
             iconBadge
 
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                // On iPhone the navigation bar carries the name.
-                #if os(macOS)
                 Text(viewModel.category.name)
                     .font(.appHeadline)
                     .foregroundStyle(Color.appOnSurface)
-                #endif
-                Text("\(viewModel.countLabel) · \(viewModel.netTotalFormatted) net")
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
+                summaryLine
             }
 
             Spacer()
 
-            if let periodLabel = viewModel.periodLabel {
-                SegmentedPillPicker<Bool>(
-                    segments: [
-                        .init(label: periodLabel, value: false),
-                        .init(label: "All time", value: true),
-                    ],
-                    selection: $viewModel.showsAllTime
-                )
-            }
+            periodPicker
 
-            // The close button is desktop chrome; on iPhone the navigation
-            // bar's back chevron dismisses the pushed screen.
-            #if os(macOS)
             Button {
                 dismiss()
             } label: {
@@ -110,12 +131,12 @@ private extension CategoryTransactionsView {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
-            #endif
         }
         .padding(.horizontal, AppSpacing.xl)
         .padding(.top, AppSpacing.lg)
         .padding(.bottom, AppSpacing.md)
     }
+    #endif
 
     var iconBadge: some View {
         ZStack {
@@ -171,7 +192,11 @@ private extension CategoryTransactionsView {
                             showsDate: false
                         )
                 }
+                #if os(iOS)
+                .padding(.horizontal, iPhoneLayout.margin)
+                #else
                 .padding(.horizontal, AppSpacing.md)
+                #endif
                 .padding(.bottom, AppSpacing.lg)
             }
         }

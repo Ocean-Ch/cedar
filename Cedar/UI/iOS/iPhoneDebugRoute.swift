@@ -7,10 +7,13 @@ import Foundation
 // `CEDAR_UI_TAB` (dashboard · accounts · activity · budgets · categories)
 // and optionally `CEDAR_UI_ROUTE` (settings · account · transfers ·
 // category) to open the app straight onto the screen under review.
+// `CEDAR_UI_ANCHOR` then scrolls that screen to a named section (Settings:
+// appearance · display · bankSync · data).
 // Debug builds only; a release build never reads these.
 
 enum iPhoneDebugRoute {
     static var tab: String? { ProcessInfo.processInfo.environment["CEDAR_UI_TAB"] }
     static var route: String? { ProcessInfo.processInfo.environment["CEDAR_UI_ROUTE"] }
+    static var anchor: String? { ProcessInfo.processInfo.environment["CEDAR_UI_ANCHOR"] }
 }
 #endif

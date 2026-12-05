@@ -31,33 +31,43 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                // On iPhone the navigation bar carries the "Settings" title.
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                    // On iPhone the navigation bar carries the "Settings" title.
+                    #if os(macOS)
+                    headerSection
+                    #endif
+                    appearanceSection.id("appearance")
+                    displaySection.id("display")
+                    bankSyncSection.id("bankSync")
+                    dataSection.id("data")
+                    versionFooter
+                }
+                .frame(maxWidth: 880, alignment: .leading)
                 #if os(macOS)
-                headerSection
+                // Narrower than other pages (it's a form), but it starts at the
+                // same left edge — centring it made the page jump on switching.
+                .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
                 #endif
-                appearanceSection
-                displaySection
-                bankSyncSection
-                dataSection
-                versionFooter
+                #if os(iOS)
+                .padding(.horizontal, AppSpacing.md + AppSpacing.xs)
+                .padding(.vertical, AppSpacing.sm)
+                #else
+                .padding(.horizontal, AppSpacing.xl)
+                .padding(.vertical, AppSpacing.lg)
+                // Fill the scroll view, so it — and its scrollbar — span the
+                // window; the capped column above sits centered inside.
+                .frame(maxWidth: .infinity)
+                #endif
             }
-            .frame(maxWidth: 880, alignment: .leading)
-            #if os(macOS)
-            // Narrower than other pages (it's a form), but it starts at the
-            // same left edge — centring it made the page jump on switching.
-            .frame(maxWidth: AppSpacing.pageMaxWidth, alignment: .leading)
-            #endif
-            #if os(iOS)
-            .padding(.horizontal, AppSpacing.md + AppSpacing.xs)
-            .padding(.vertical, AppSpacing.sm)
-            #else
-            .padding(.horizontal, AppSpacing.xl)
-            .padding(.vertical, AppSpacing.lg)
-            // Fill the scroll view, so it — and its scrollbar — span the
-            // window; the capped column above sits centered inside.
-            .frame(maxWidth: .infinity)
+            #if os(iOS) && DEBUG
+            // Screenshot runs open a section directly (CEDAR_UI_ANCHOR=bankSync …).
+            .onAppear {
+                if let anchor = iPhoneDebugRoute.anchor {
+                    DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
+                }
+            }
             #endif
         }
         .background(Color.appSurface)
@@ -161,6 +171,20 @@ private extension SettingsView {
         title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
+        #if os(iOS)
+        // Phone: the same silhouette as every other tab — serif title on the
+        // page, then one tonal group. Putting the title inside the card
+        // stacked a third inset onto the page margin and the card padding.
+        VStack(alignment: .leading, spacing: AppSpacing.sm + 2) {
+            iPhoneSectionTitle(title)
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(AppSpacing.md)
+            .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
+        }
+        #else
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             Text(title)
                 .font(.appHeadlineSm)
@@ -168,15 +192,12 @@ private extension SettingsView {
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        #if os(iOS)
-        .padding(AppSpacing.md)
-        #else
         .padding(AppSpacing.lg)
-        #endif
         // Background painted as a rounded rect rather than via .clipShape so
         // floating dropdowns hosted inside the card (e.g. the currency
         // picker) can extend below the card edge.
         .background(RoundedRectangle(cornerRadius: AppRadius.xl).fill(Color.appSurfaceContainerLowest))
+        #endif
     }
 
     func settingsRow<Trailing: View>(
@@ -230,19 +251,22 @@ private extension SettingsView {
                 // 3-column grid keeps the light row above the dark row at the
                 // canonical 3-up layout — same silhouette as a single-row picker
                 // but doubled. `Theme.all`'s ordering puts light themes first.
-                #if os(iOS)
-                let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
-                               GridItem(.flexible(), spacing: AppSpacing.md)]
-                #else
+                // The phone keeps the 3-up rows with compact swatches: full
+                // desktop swatches two-up filled the first screen with paint chips.
                 let columns = [GridItem(.flexible(), spacing: AppSpacing.md),
                                GridItem(.flexible(), spacing: AppSpacing.md),
                                GridItem(.flexible(), spacing: AppSpacing.md)]
-                #endif
                 LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.md) {
                     ForEach(Theme.all) { theme in
+                        #if os(iOS)
+                        let compact = true
+                        #else
+                        let compact = false
+                        #endif
                         ThemeSwatch(
                             theme: theme,
                             isSelected: themeManager.current.id == theme.id,
+                            compact: compact,
                             action: { viewModel.selectTheme(theme) }
                         )
                     }
@@ -252,12 +276,17 @@ private extension SettingsView {
                     label: "Grain",
                     caption: "Adds a soft film texture to the canvas."
                 ) {
-                    GrainSlider(
-                        value: Binding(
-                            get: { preferences.grainIntensity },
-                            set: { viewModel.setGrainIntensity($0) }
-                        )
+                    let grain = Binding(
+                        get: { preferences.grainIntensity },
+                        set: { viewModel.setGrainIntensity($0) }
                     )
+                    #if os(iOS)
+                    // A touch control wants the whole row, not a 160pt strip.
+                    Slider(value: grain, in: GrainIntensity.min...GrainIntensity.max)
+                        .tint(Color.appPrimary)
+                    #else
+                    GrainSlider(value: grain)
+                    #endif
                 }
             }
         }
@@ -365,20 +394,19 @@ private extension SettingsView {
                         bankSyncRow(connection)
                             .padding(.vertical, AppSpacing.sm)
                     }
-                    HStack(spacing: AppSpacing.sm) {
-                        Spacer()
-                        PillButton(
-                            label: "Link a Brokerage",
-                            style: .secondary,
-                            action: { viewModel.bankSync.startConnectBrokerage() }
-                        )
-                        PillButton(
-                            label: "Connect Another Institution",
-                            style: .secondary,
-                            action: { viewModel.bankSync.startConnectAnother() }
-                        )
+                    #if os(iOS)
+                    // Two long labels side by side overflow a phone; let them wrap.
+                    WrapLayout(spacing: AppSpacing.sm) {
+                        connectMorePills
                     }
                     .padding(.top, AppSpacing.sm)
+                    #else
+                    HStack(spacing: AppSpacing.sm) {
+                        Spacer()
+                        connectMorePills
+                    }
+                    .padding(.top, AppSpacing.sm)
+                    #endif
                 }
 
                 bankSyncHintBar
@@ -412,24 +440,49 @@ private extension SettingsView {
     /// they hit a connect error), plus — once there is a connection to act on —
     /// a toggle for the per-action guide. Low-contrast links rather than pills,
     /// so they read as annotation instead of two more things to press.
+    @ViewBuilder
+    var connectMorePills: some View {
+        PillButton(
+            label: "Link a Brokerage",
+            style: .secondary,
+            action: { viewModel.bankSync.startConnectBrokerage() }
+        )
+        PillButton(
+            label: "Connect Another Institution",
+            style: .secondary,
+            action: { viewModel.bankSync.startConnectAnother() }
+        )
+    }
+
     var bankSyncHintBar: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            // Side by side on the desktop; stacked on the phone, where the two
+            // sentences don't fit on one line.
+            #if os(iOS)
+            VStack(alignment: .leading, spacing: AppSpacing.sm) { hintLinks }
+            #else
             HStack(spacing: AppSpacing.md) {
-                hintLink(icon: "info.circle", label: "New to Plaid? See setup guide") {
-                    viewModel.bankSync.showPlaidSetup()
-                }
-                if !viewModel.bankSync.connections.isEmpty {
-                    hintLink(
-                        icon: showSyncActionGuide ? "chevron.up" : "questionmark.circle",
-                        label: "What do these buttons do?"
-                    ) {
-                        showSyncActionGuide.toggle()
-                    }
-                }
+                hintLinks
                 Spacer(minLength: AppSpacing.md)
             }
+            #endif
             if showSyncActionGuide {
                 syncActionGuide
+            }
+        }
+    }
+
+    @ViewBuilder
+    var hintLinks: some View {
+        hintLink(icon: "info.circle", label: "New to Plaid? See setup guide") {
+            viewModel.bankSync.showPlaidSetup()
+        }
+        if !viewModel.bankSync.connections.isEmpty {
+            hintLink(
+                icon: showSyncActionGuide ? "chevron.up" : "questionmark.circle",
+                label: "What do these buttons do?"
+            ) {
+                showSyncActionGuide.toggle()
             }
         }
     }
@@ -537,30 +590,55 @@ private extension SettingsView {
                 .foregroundStyle(Color.appOnSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(viewModel.bankSync.orphanedTokenTags, id: \.self) { tag in
-                HStack(spacing: AppSpacing.sm) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .imageScale(.small)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                    Text("Previous connection \(shortConnectionLabel(tag))")
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurface)
-                    Spacer(minLength: AppSpacing.md)
-                    if viewModel.bankSync.recoveringTokenTags.contains(tag) {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        PillButton(icon: "arrow.clockwise", label: "Restore", style: .secondary) {
-                            viewModel.bankSync.recoverConnection(keychainTag: tag)
-                        }
-                        PillButton(icon: nil, label: "Forget", style: .destructive) {
-                            viewModel.bankSync.forgetOrphanedToken(keychainTag: tag)
-                        }
-                        .fixedSize()
+                #if os(iOS)
+                // Phone: the label keeps its line and the two pills sit under
+                // it — in one row the label was squeezed to a few letters.
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    HStack(spacing: AppSpacing.sm) {
+                        recoverableLabel(tag)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: AppSpacing.sm) {
+                        recoverableActions(tag)
                     }
                 }
                 .padding(.vertical, AppSpacing.xs)
+                #else
+                HStack(spacing: AppSpacing.sm) {
+                    recoverableLabel(tag)
+                    Spacer(minLength: AppSpacing.md)
+                    recoverableActions(tag)
+                }
+                .padding(.vertical, AppSpacing.xs)
+                #endif
             }
         }
         .padding(.top, AppSpacing.sm)
+    }
+
+    @ViewBuilder
+    func recoverableLabel(_ tag: String) -> some View {
+        Image(systemName: "clock.arrow.circlepath")
+            .imageScale(.small)
+            .foregroundStyle(Color.appOnSurfaceVariant)
+        Text("Previous connection \(shortConnectionLabel(tag))")
+            .font(.appBody)
+            .foregroundStyle(Color.appOnSurface)
+    }
+
+    @ViewBuilder
+    func recoverableActions(_ tag: String) -> some View {
+        if viewModel.bankSync.recoveringTokenTags.contains(tag) {
+            ProgressView().controlSize(.small)
+        } else {
+            PillButton(icon: "arrow.clockwise", label: "Restore", style: .secondary) {
+                viewModel.bankSync.recoverConnection(keychainTag: tag)
+            }
+            PillButton(icon: nil, label: "Forget", style: .destructive) {
+                viewModel.bankSync.forgetOrphanedToken(keychainTag: tag)
+            }
+            .fixedSize()
+        }
     }
 
     func shortConnectionLabel(_ tag: String) -> String {
@@ -1017,7 +1095,13 @@ private extension SettingsView {
             }
         }
         .padding(AppSpacing.xl)
+        #if os(iOS)
+        // A fixed 460pt sheet is wider than the phone.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presentationDetents([.medium, .large])
+        #else
         .frame(width: 460)
+        #endif
         .background(Color.appSurface)
     }
 
