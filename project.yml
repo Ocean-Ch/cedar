@@ -126,6 +126,11 @@ schemes:
       config: Debug
       targets:
         - CedarTests
+      # The test host is Cedar.app itself: keep it off the real ledger.
+      environmentVariables:
+        - variable: CEDAR_PLAID_ENV
+          value: mock
+          isEnabled: true
     profile:
       config: Release
     analyze:
@@ -152,6 +157,11 @@ schemes:
       config: Debug
       targets:
         - CedarTests
+      # The test host is Cedar.app itself: keep it off the real ledger.
+      environmentVariables:
+        - variable: CEDAR_PLAID_ENV
+          value: mock
+          isEnabled: true
     profile:
       config: Release
     analyze:
@@ -173,6 +183,11 @@ schemes:
       config: Debug
       targets:
         - CedarTests
+      # The test host is Cedar.app itself: keep it off the real ledger.
+      environmentVariables:
+        - variable: CEDAR_PLAID_ENV
+          value: mock
+          isEnabled: true
     profile:
       config: Release
     analyze:
@@ -201,6 +216,11 @@ schemes:
       config: Debug
       targets:
         - CedarTests
+      # The test host is Cedar.app itself: keep it off the real ledger.
+      environmentVariables:
+        - variable: CEDAR_PLAID_ENV
+          value: mock
+          isEnabled: true
     profile:
       config: Release
     analyze:

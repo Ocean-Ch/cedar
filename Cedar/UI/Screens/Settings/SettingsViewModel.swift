@@ -36,6 +36,9 @@ final class SettingsViewModel {
     // the per-connection sync state surfaced in the Bank Sync section.
     let bankSync: BankSyncCoordinator
 
+    // Ledger sync between devices — whether it is on, and its status.
+    let cloudSync: CloudSyncCoordinator
+
     // Use cases
     private let exportTransactionsUseCase: ExportTransactionsUseCase
     private let importTransactionsUseCase: ImportTransactionsUseCase
@@ -54,6 +57,7 @@ final class SettingsViewModel {
         self.findDuplicateImportsUseCase = container.findDuplicateImports
         self.removeDuplicateImportsUseCase = container.removeDuplicateImports
         self.bankSync = container.bankSyncCoordinator
+        self.cloudSync = container.cloudSync
     }
 
     // MARK: - Theme

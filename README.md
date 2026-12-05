@@ -161,4 +161,5 @@ The app icon is drawn by [`scripts/render-app-icon.swift`](scripts/render-app-ic
 | [`docs/reference.md`](docs/reference.md) | Domain model and service layer |
 | [`docs/product.md`](docs/product.md) | Visual language and UX principles |
 | [`docs/ios-migration.md`](docs/ios-migration.md) | The iPhone app and how to check it |
+| [`docs/sync.md`](docs/sync.md) | How the Mac and iPhone share one ledger (sync server in `server/sync/`) |
 | [`docs/roadmap.md`](docs/roadmap.md) | What's done and what's next |

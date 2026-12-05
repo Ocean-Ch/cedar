@@ -70,7 +70,9 @@ enum BrokerageContribution {
                 "\(source.name) is in \(source.currency) and \(destination.name) is in \(destination.currency). Cedar can only record a transfer between accounts in the same currency.")
         }
 
-        let pairId = UUID()
+        // Derived from the outflow, so a "transfer to account" rule that runs
+        // on two devices records one leg, not two (see StableID).
+        let pairId = StableID.contributionPair(outflowId: outflow.id)
         var paired = outflow
         paired.transferPairId = pairId
         paired.transferSource = .manual
@@ -83,7 +85,7 @@ enum BrokerageContribution {
         paired.needsReview = false
 
         let leg = Transaction(
-            id: UUID(),
+            id: StableID.contributionLeg(outflowId: outflow.id),
             createdAt: Date(),
             accountId: destination.id,
             amount: -outflow.amount,

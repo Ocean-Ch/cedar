@@ -35,6 +35,7 @@ final class PlaidSyncEngine {
     private let categories: CategoryRepositoryProtocol
     private let valueSnapshots: AccountValueSnapshotRepositoryProtocol
     private let holdings: InvestmentHoldingRepositoryProtocol
+    private let parked: ParkedPlaidTransactionRepositoryProtocol
 
     init(
         api: PlaidAPIClient,
@@ -47,8 +48,10 @@ final class PlaidSyncEngine {
         tags: TagRepositoryProtocol,
         categories: CategoryRepositoryProtocol,
         valueSnapshots: AccountValueSnapshotRepositoryProtocol,
-        holdings: InvestmentHoldingRepositoryProtocol
+        holdings: InvestmentHoldingRepositoryProtocol,
+        parked: ParkedPlaidTransactionRepositoryProtocol
     ) {
+        self.parked = parked
         self.valueSnapshots = valueSnapshots
         self.holdings = holdings
         self.api = api
@@ -117,6 +120,10 @@ final class PlaidSyncEngine {
             let products = Self.products(of: accountsResponse.item)
 
             if products.contains(.transactions) {
+                // Transactions that arrived before their account was mapped —
+                // on this device or, with ledger sync, on another — go in
+                // first, now that a mapping may exist.
+                try replayParked(rules: activeRules)
                 var pageCount = 0
                 while true {
                     pageCount += 1
@@ -214,10 +221,8 @@ final class PlaidSyncEngine {
         // ---- added ----
         for plaidTxn in page.added {
             guard let link = try links.fetch(plaidAccountId: plaidTxn.account_id) else {
+                try park(plaidTxn)
                 report.skipped += 1
-                #if DEBUG
-                print("[PlaidSync] skip added — no mapping for account \(plaidTxn.account_id)")
-                #endif
                 continue
             }
             // Dedup against the unique index on plaidTransactionId. The
@@ -251,6 +256,11 @@ final class PlaidSyncEngine {
                 from: plaidTxn,
                 cedarAccountId: link.cedarAccountId
             )
+            // Deleted by the user, here or on another device: stays deleted.
+            if try transactions.wasDeleted(id: txn.id) {
+                report.skipped += 1
+                continue
+            }
             let (toSave, tagIds) = CategorizationPipeline.run(
                 txn, rules: activeRules,
                 categoriesById: categoriesById, accountTypesById: accountTypesById)
@@ -264,6 +274,7 @@ final class PlaidSyncEngine {
         // ---- modified ----
         for plaidTxn in page.modified {
             guard let link = try links.fetch(plaidAccountId: plaidTxn.account_id) else {
+                try park(plaidTxn)
                 report.skipped += 1
                 continue
             }
@@ -277,6 +288,10 @@ final class PlaidSyncEngine {
                     from: plaidTxn,
                     cedarAccountId: link.cedarAccountId
                 )
+                if try transactions.wasDeleted(id: txn.id) {
+                    report.skipped += 1
+                    continue
+                }
                 let (toSave, tagIds) = CategorizationPipeline.run(
                     txn, rules: activeRules,
                     categoriesById: categoriesById, accountTypesById: accountTypesById)
@@ -296,6 +311,7 @@ final class PlaidSyncEngine {
         // since that row now carries the posted id, so this never
         // double-handles a pending → posted transition.
         for plaidRemoved in page.removed {
+            try parked.delete(plaidTransactionId: plaidRemoved.transaction_id)
             if let existing = try transactions.fetch(plaidTransactionId: plaidRemoved.transaction_id) {
                 // If this row was one leg of a transfer, un-pair its partner(s)
                 // first — otherwise the survivor lingers flagged as a transfer
@@ -314,11 +330,42 @@ final class PlaidSyncEngine {
                     }
                 }
                 try transactions.delete(id: existing.id)
+                // The bank's doing, not the user's: no tombstone. The posted
+                // row that replaces a removed pending one reuses its id.
+                try transactions.forgetDeletion(id: existing.id)
                 report.removed += 1
             }
         }
 
         return report
+    }
+
+    // MARK: - Parked transactions
+
+    /// Keeps a transaction for an unmapped account. Plaid's cursor moves past
+    /// it either way; parked, it is imported once the account is mapped.
+    private func park(_ plaidTxn: PlaidTransaction) throws {
+        guard let payload = try? JSONEncoder().encode(plaidTxn) else { return }
+        try parked.save(ParkedPlaidTransaction(
+            plaidTransactionId: plaidTxn.transaction_id,
+            plaidAccountId: plaidTxn.account_id,
+            payload: payload,
+            parkedAt: Date()))
+    }
+
+    /// Imports parked transactions whose account now has a mapping.
+    func replayParked(rules activeRules: [Rule]) throws {
+        let ready = try parked.fetchAll().filter {
+            (try? links.fetch(plaidAccountId: $0.plaidAccountId)) != nil
+        }
+        guard !ready.isEmpty else { return }
+        let decoded = ready.compactMap { try? JSONDecoder().decode(PlaidTransaction.self, from: $0.payload) }
+        for entry in ready {
+            try parked.delete(plaidTransactionId: entry.plaidTransactionId)
+        }
+        let page = SyncTransactionsResponse(
+            added: decoded, modified: [], removed: [], next_cursor: "", has_more: false)
+        _ = try applyPage(page, rules: activeRules)
     }
 
     // MARK: - Balances
@@ -514,7 +561,9 @@ final class PlaidSyncEngine {
             windowDays: Self.transferMatchWindowDays,
             currencyByAccount: currencyByAccount()
         ) {
-            let pairId = UUID()
+            // Derived from the legs, so two devices pairing the same transfer
+            // on their own produce the same pair.
+            let pairId = StableID.transferPair(out.id, inflow.id)
             var outLeg = out
             var inLeg = inflow
             outLeg.transferPairId = pairId
@@ -538,7 +587,7 @@ final class PlaidSyncEngine {
     /// `MarkTransferUseCase` reversal produces, stamped `.auto`.
     private func pairReversals(in all: [Transaction]) {
         for (reversal, original) in Self.matchReversals(all, windowDays: Self.transferMatchWindowDays) {
-            let pairId = UUID()
+            let pairId = StableID.transferPair(reversal.id, original.id)
             var a = reversal
             var b = original
             a.transferPairId = pairId
@@ -802,7 +851,10 @@ final class PlaidSyncEngine {
         let date = Self.parseDate(plaidTxn.authorized_date ?? plaidTxn.date) ?? Date()
         let merchant = plaidTxn.merchant_name?.nilIfBlank ?? plaidTxn.name
         return Transaction(
-            id: UUID(),
+            // The same on every device that imports it (see StableID).
+            id: StableID.plaidTransaction(
+                transactionId: plaidTxn.transaction_id,
+                pendingTransactionId: plaidTxn.pending_transaction_id),
             createdAt: Date(),
             accountId: cedarAccountId,
             amount: signedAmount(from: plaidTxn.amount),

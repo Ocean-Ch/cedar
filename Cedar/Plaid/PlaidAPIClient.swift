@@ -452,7 +452,7 @@ struct SyncTransactionsResponse: Decodable {
     let has_more: Bool
 }
 
-struct PlaidTransaction: Decodable {
+struct PlaidTransaction: Codable {
     let transaction_id: String
     let account_id: String
     let amount: Double
@@ -473,7 +473,7 @@ struct PlaidTransaction: Decodable {
 /// Plaid's modern transaction taxonomy. `detailed` is the most specific
 /// label (e.g. `LOAN_PAYMENTS_CREDIT_CARD_PAYMENT`,
 /// `TRANSFER_IN_ACCOUNT_TRANSFER`); `primary` is its top-level group.
-struct PlaidPersonalFinanceCategory: Decodable {
+struct PlaidPersonalFinanceCategory: Codable {
     let primary: String?
     let detailed: String?
 }

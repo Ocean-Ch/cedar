@@ -63,11 +63,48 @@ enum PlaidEnvironment {
     /// their data never lands in the production ledger; production keeps the
     /// original name so an existing database is opened unchanged.
     var databaseFileName: String {
+        #if DEBUG
+        // A second mock or sandbox instance on one Mac (e.g. checking ledger
+        // sync between two "devices") needs its own file. Never production.
+        if self != .production,
+           let override = ProcessInfo.processInfo.environment["CEDAR_DB_FILE"], !override.isEmpty {
+            return override
+        }
+        #endif
         switch self {
         case .production: return "cedar.sqlite"
         case .sandbox:    return "cedar-sandbox.sqlite"
         case .mock:       return "cedar-mock.sqlite"
         }
+    }
+
+    /// The synced ledger this environment uses on the sync server. One per
+    /// environment, so demo and sandbox rows never reach the real ledger.
+    var syncLedgerName: String {
+        #if DEBUG
+        if self != .production,
+           let override = ProcessInfo.processInfo.environment["CEDAR_SYNC_LEDGER"], !override.isEmpty {
+            return override
+        }
+        #endif
+        return "Ledger-\(name)"
+    }
+
+    /// The sync server everyone's Cedar uses unless told otherwise. Each sync
+    /// key has its own space on it, so there is nothing to set up
+    /// (server/sync/README.md). Hosted on Cloudflare's free plan.
+    static let sharedSyncServer = URL(string: "https://cedar-sync.ledger-e7a5sh.workers.dev")!
+
+    /// DEBUG only: a sync server to use instead of the shared one, e.g.
+    /// `http://127.0.0.1:8787` for `wrangler dev`. Runs that set it keep
+    /// their own sync key, so they never touch the real one.
+    static var syncServerOverride: URL? {
+        #if DEBUG
+        if let raw = ProcessInfo.processInfo.environment["CEDAR_SYNC_URL"], !raw.isEmpty {
+            return URL(string: raw)
+        }
+        #endif
+        return nil
     }
 
     /// Suffix appended to the *fixed-name* Keychain accounts (the shared

@@ -213,6 +213,27 @@ class GRDBTransactionRepository: TransactionRepositoryProtocol {
         }
     }
 
+    func wasDeleted(id: UUID) throws -> Bool {
+        do {
+            return try db.queue.read { dbConn in
+                try Bool.fetchOne(dbConn, sql: "SELECT EXISTS (SELECT 1 FROM deleted_transaction WHERE id = ?)",
+                                  arguments: [id.uuidString]) ?? false
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
+    func forgetDeletion(id: UUID) throws {
+        do {
+            try db.queue.write { dbConn in
+                try dbConn.execute(sql: "DELETE FROM deleted_transaction WHERE id = ?", arguments: [id.uuidString])
+            }
+        } catch {
+            throw AppError.databaseError(error)
+        }
+    }
+
     func deleteAll(accountId: UUID) throws {
         do {
             _ = try db.queue.write { dbConn in

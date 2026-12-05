@@ -119,10 +119,24 @@ struct iPhoneRootView: View {
         // (again whenever the app returns to the foreground) and refresh FX
         // rates, then reload the money-facing screens.
         .task {
+            container.cloudSync.resumeIfEnabled()
+        }
+        // Rows arrived from another device through sync: reload what's on
+        // screen, and the bank list (a connection may have come with them).
+        .onChange(of: container.cloudSync.appliedGeneration) { _, _ in
+            dashboardViewModel.load()
+            accountsViewModel.load()
+            transactionsViewModel.load()
+            budgetsViewModel.load()
+            categoriesViewModel.load()
+            settingsViewModel.bankSync.refreshConnections()
+        }
+        .task {
             settingsViewModel.bankSync.autoSyncIfDue()
         }
         .onReceive(NotificationCenter.default.publisher(for: Platform.didBecomeActiveNotification)) { _ in
             settingsViewModel.bankSync.autoSyncIfDue()
+            container.cloudSync.syncIfEnabled()
         }
         .task {
             do {
@@ -143,6 +157,7 @@ struct iPhoneRootView: View {
         NavigationStack {
             iPhoneDashboardView(
                 viewModel: dashboardViewModel,
+                sync: container.cloudSync,
                 onOpenSettings: { showSettings = true },
                 onNewTransaction: { showNewTransaction = true },
                 onNavigateToBudgets: { selection = .budgets },

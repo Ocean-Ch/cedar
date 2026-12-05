@@ -50,6 +50,7 @@ class AppDatabase {
         Migration_010_LocalMidnightDates.register(in: &migrator)
         Migration_011_UpdatedAt.register(in: &migrator)
         Migration_012_InvestmentValues.register(in: &migrator)
+        Migration_013_CloudSync.register(in: &migrator)
         try migrator.migrate(queue)
     }
 }

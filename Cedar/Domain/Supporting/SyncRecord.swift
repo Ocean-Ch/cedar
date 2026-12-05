@@ -1,0 +1,29 @@
+import Foundation
+
+/// One synced row as it travels between devices: which table and row it is,
+/// its columns, when it last changed, and the schema of the app that wrote
+/// it. Storage-neutral: the GRDB store builds and applies these, and the sync
+/// engine encrypts them for the server. See docs/sync.md.
+struct SyncRecord: Equatable, Sendable, Codable {
+    /// `<table>/<key>`, unique within a ledger. The key is the row's id, or
+    /// `<accountId>|<date>` for an account value snapshot.
+    var recordName: String
+    var fields: [String: SyncValue]
+    /// When the row last changed on the device that wrote it. Last writer wins.
+    var modifiedAt: Date
+    /// The writer's newest migration id. A device older than this defers the
+    /// record until it is updated, instead of half-applying columns it lacks.
+    var schema: String
+
+    /// The pseudo-column carrying a transaction's tag ids, comma-separated.
+    static let tagsField = "__tags"
+
+    static func name(table: String, key: String) -> String { "\(table)/\(key)" }
+
+    var table: String { String(recordName.prefix { $0 != "/" }) }
+
+    var key: String {
+        guard let slash = recordName.firstIndex(of: "/") else { return "" }
+        return String(recordName[recordName.index(after: slash)...])
+    }
+}

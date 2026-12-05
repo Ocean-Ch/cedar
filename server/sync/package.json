@@ -1,0 +1,14 @@
+{
+  "name": "cedar-sync",
+  "private": true,
+  "description": "Cedar's ledger sync server: a Cloudflare Worker over D1 that stores encrypted rows (see docs/sync.md).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "migrate:local": "wrangler d1 migrations apply cedar-sync --local",
+    "migrate:remote": "wrangler d1 migrations apply cedar-sync --remote",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
