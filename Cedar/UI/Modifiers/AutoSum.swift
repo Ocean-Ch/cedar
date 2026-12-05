@@ -25,6 +25,13 @@ import AppKit
 // figures are caught — a drag across a category card and its rows sums the
 // rows rather than adding the card's total on top of them.
 //
+// Transfers show up twice, once per account, and the legs cancel: summed
+// naively, a list of transfers always reads "$0.00" (or, across currencies,
+// "−CA$1,350 · +US$1,000"). So a drag over nothing but transfers totals what
+// moved, each transfer once at its outgoing amount; in a mixed drag a
+// transfer caught with both legs is left out (it changed nothing) and stays
+// unhighlighted, while a lone leg counts like any other row.
+//
 // macOS only. On touch a drag is a scroll and a long-press is the row's
 // action menu, so the gesture has no free slot there; the modifiers are inert.
 
@@ -35,11 +42,18 @@ enum AutoSumTier {
     case total
 }
 
-struct AutoSumEntry {
+/// One figure a drag can catch, apart from where it sits.
+struct AutoSumFigure: Equatable {
     let id: AnyHashable
     let amount: Decimal
     let currency: String
-    let tier: AutoSumTier
+    var tier: AutoSumTier = .item
+    /// Shared by the legs of one transfer (`Transaction.transferPairId`).
+    var transferPair: AnyHashable? = nil
+}
+
+struct AutoSumEntry {
+    let figure: AutoSumFigure
     let bounds: Anchor<CGRect>
     var viewport: Anchor<CGRect>?
 }
@@ -57,14 +71,18 @@ extension View {
         id: some Hashable,
         amount: Decimal,
         currency: String,
-        tier: AutoSumTier = .item
+        tier: AutoSumTier = .item,
+        transferPair: AnyHashable? = nil
     ) -> some View {
         // `transform…` appends rather than replacing, so a summable card
         // keeps the summable rows inside it.
         transformAnchorPreference(key: AutoSumKey.self, value: .bounds) { entries, bounds in
             entries.append(AutoSumEntry(
-                id: AnyHashable(id), amount: amount, currency: currency,
-                tier: tier, bounds: bounds
+                figure: AutoSumFigure(
+                    id: AnyHashable(id), amount: amount, currency: currency,
+                    tier: tier, transferPair: transferPair
+                ),
+                bounds: bounds
             ))
         }
     }
@@ -103,32 +121,80 @@ extension View {
 /// What a set of caught figures adds up to. Pure, so it's testable apart
 /// from any geometry.
 struct AutoSumResult: Equatable {
+    enum Kind: Equatable {
+        /// The signed net of what was caught.
+        case sum
+        /// Only transfers were caught: how much moved, each transfer once.
+        case transfers
+    }
+
     /// One total per currency, in first-seen order. Currencies are never
     /// converted: a sum of CAD and USD rows reads "CA$… · US$…".
     let totals: [(currency: String, amount: Decimal)]
+    /// Figures counted — or, for `.transfers`, transfers.
     let count: Int
+    let kind: Kind
+    /// The caught figures that went into the total — what gets highlighted.
+    let countedIDs: Set<AnyHashable>
 
     static func == (lhs: AutoSumResult, rhs: AutoSumResult) -> Bool {
         lhs.count == rhs.count
+            && lhs.kind == rhs.kind
+            && lhs.countedIDs == rhs.countedIDs
             && lhs.totals.map(\.currency) == rhs.totals.map(\.currency)
             && lhs.totals.map(\.amount) == rhs.totals.map(\.amount)
     }
 
     /// `figures` in on-screen order; duplicates by id count once.
-    init(figures: [(id: AnyHashable, amount: Decimal, currency: String, tier: AutoSumTier)]) {
+    init(figures: [AutoSumFigure]) {
         let hasItems = figures.contains { $0.tier == .item }
         var seen = Set<AnyHashable>()
+        let caught = figures.filter {
+            (!hasItems || $0.tier == .item) && seen.insert($0.id).inserted
+        }
+
+        var legsByPair: [AnyHashable: [AutoSumFigure]] = [:]
+        var pairOrder: [AnyHashable] = []
+        for figure in caught {
+            guard let pair = figure.transferPair else { continue }
+            if legsByPair[pair] == nil { pairOrder.append(pair) }
+            legsByPair[pair, default: []].append(figure)
+        }
+
+        var counted: [(id: AnyHashable, amount: Decimal, currency: String)] = []
+        var countedIDs = Set<AnyHashable>()
+        let onlyTransfers = !caught.isEmpty && caught.allSatisfy { $0.transferPair != nil }
+
+        if onlyTransfers {
+            // One figure per transfer: its outgoing leg's size, in that leg's
+            // currency (so a CAD→USD transfer reads as the CAD that left).
+            for pair in pairOrder {
+                let legs = legsByPair[pair] ?? []
+                guard let leg = legs.first(where: { $0.amount < 0 }) ?? legs.first else { continue }
+                counted.append((pair, abs(leg.amount), leg.currency))
+                countedIDs.formUnion(legs.map(\.id))
+            }
+            self.kind = .transfers
+        } else {
+            for figure in caught {
+                // Both legs caught: money moved between the user's own
+                // accounts, which changes nothing a sum is asking about.
+                if let pair = figure.transferPair, (legsByPair[pair]?.count ?? 0) > 1 { continue }
+                counted.append((figure.id, figure.amount, figure.currency))
+                countedIDs.insert(figure.id)
+            }
+            self.kind = .sum
+        }
+
         var order: [String] = []
         var sums: [String: Decimal] = [:]
-        var count = 0
-        for figure in figures where (!hasItems || figure.tier == .item) {
-            guard seen.insert(figure.id).inserted else { continue }
+        for figure in counted {
             if sums[figure.currency] == nil { order.append(figure.currency) }
             sums[figure.currency, default: 0] += figure.amount
-            count += 1
         }
         self.totals = order.map { ($0, sums[$0] ?? 0) }
-        self.count = count
+        self.count = counted.count
+        self.countedIDs = countedIDs
     }
 
     /// Plain figures for the pasteboard — "-1234.50", or one per line when
@@ -267,28 +333,25 @@ private struct AutoSumOverlay: View {
                 return !overlap.isNull && overlap.width >= 4 && overlap.height >= 4
             }
         } else if let caught {
-            hits = pool.filter { caught.contains($0.entry.id) }
+            hits = pool.filter { caught.contains($0.entry.figure.id) }
         } else {
             return []
         }
-        // Only the figures that will actually count get highlighted — a card
-        // total beside its own rows stays plain.
-        let hasItems = hits.contains { $0.entry.tier == .item }
         return hits
-            .filter { !hasItems || $0.entry.tier == .item }
             .sorted { ($0.rect.minY, $0.rect.minX) < ($1.rect.minY, $1.rect.minX) }
     }
 
     var body: some View {
         let selected = selected
-        let result = AutoSumResult(figures: selected.map {
-            (id: $0.entry.id, amount: $0.entry.amount, currency: $0.entry.currency, tier: $0.entry.tier)
-        })
+        let result = AutoSumResult(figures: selected.map(\.entry.figure))
+        // Only what went into the total gets highlighted — a card total beside
+        // its own rows, or a transfer whose legs cancel, stays plain.
+        let counted = selected.filter { result.countedIDs.contains($0.entry.figure.id) }
         let active = !entries.isEmpty
 
         ZStack(alignment: .topLeading) {
             if active {
-                ForEach(Array(selected.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(counted.enumerated()), id: \.offset) { _, item in
                     RoundedRectangle(cornerRadius: AppRadius.xl, style: .continuous)
                         .fill(Color.appPrimary.opacity(0.12))
                         .frame(width: item.rect.width + AppSpacing.sm, height: item.rect.height)
@@ -312,7 +375,7 @@ private struct AutoSumOverlay: View {
                     AutoSumChip(result: result, onDismiss: { caught = nil })
                         .fixedSize()
                         .onGeometryChange(for: CGSize.self, of: { $0.size }) { chipSize = $0 }
-                        .offset(chipOffset(selected: selected))
+                        .offset(chipOffset(selected: counted))
                         .transition(.opacity)
                 }
             }
@@ -322,7 +385,7 @@ private struct AutoSumOverlay: View {
         .onChange(of: marqueeReleased) { _, released in
             guard released else { return }
             marqueeReleased = false
-            let ids = Set(selected.map(\.entry.id))
+            let ids = Set(selected.map(\.entry.figure.id))
             caught = ids.isEmpty ? nil : ids
             marquee = nil
         }
@@ -359,13 +422,20 @@ private struct AutoSumChip: View {
 
     @State private var copied = false
 
+    private var label: String {
+        switch result.kind {
+        case .sum: "\(result.count) selected"
+        case .transfers: result.count == 1 ? "1 transfer" : "\(result.count) transfers"
+        }
+    }
+
     private var parts: [MoneyFormat.MoneyParts] {
         result.totals.map { MoneyFormat.singleParts($0.amount, currency: $0.currency, fractionDigits: 2) }
     }
 
     var body: some View {
         HStack(spacing: AppSpacing.md) {
-            Text("\(result.count) selected")
+            Text(label)
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
 
