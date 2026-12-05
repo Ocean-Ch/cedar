@@ -35,10 +35,15 @@ final class SyncKeysTests: XCTestCase {
                           production.authToken)
     }
 
-    func test_serverAddress_needsHTTPSExceptOnThisMachine() {
-        XCTAssertNotNil(CloudSyncCoordinator.parseServer("https://cedar-sync.me.workers.dev"))
-        XCTAssertNotNil(CloudSyncCoordinator.parseServer("  http://127.0.0.1:8787 "))
-        XCTAssertNil(CloudSyncCoordinator.parseServer("http://cedar-sync.me.workers.dev"))
-        XCTAssertNil(CloudSyncCoordinator.parseServer("cedar-sync"))
+    func test_syncOffer_onlyWhereATapIsSafe() {
+        typealias C = CloudSyncCoordinator
+        XCTAssertEqual(C.offer(hasLedger: true, hasKey: false, syncedLedgerExists: false), .turnOn)
+        XCTAssertEqual(C.offer(hasLedger: false, hasKey: true, syncedLedgerExists: true), .useSyncedLedger)
+        // An empty device whose key hasn't arrived: starting a ledger there
+        // would replace the key the other device uses.
+        XCTAssertNil(C.offer(hasLedger: false, hasKey: false, syncedLedgerExists: false))
+        XCTAssertNil(C.offer(hasLedger: false, hasKey: true, syncedLedgerExists: false))
+        // A device with its own ledger and a key: choosing is Settings' job.
+        XCTAssertNil(C.offer(hasLedger: true, hasKey: true, syncedLedgerExists: true))
     }
 }

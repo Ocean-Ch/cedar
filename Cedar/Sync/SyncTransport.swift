@@ -28,7 +28,7 @@ enum SyncTransportError: Error, Equatable {
     /// Another device replaced the ledger ("Start with This Device") since
     /// this one joined it.
     case epochChanged
-    /// The server was claimed by a different secret.
+    /// The server didn't accept this device's token.
     case unauthorized
     /// There's no ledger of this name on the server yet.
     case noLedger
@@ -38,7 +38,7 @@ enum SyncTransportError: Error, Equatable {
 /// The sync server, as the engine sees it. `HTTPSyncTransport` talks to the
 /// Cloudflare Worker; tests use an in-memory stand-in with the same rules.
 protocol SyncTransport: Sendable {
-    /// Makes this secret the server's owner, or confirms it already is.
+    /// Gives this secret its own space on the server, or confirms it has one.
     func claim() async throws
     /// The ledger's current epoch, or nil when it has never been started.
     func epoch(ledger: String) async throws -> String?

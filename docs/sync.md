@@ -50,41 +50,54 @@ storage. On the free 5 GB plan that storage was full, so every write failed
 with `quotaExceeded`.
 
 What replaced it is a **Cloudflare Worker over a D1 database**
-(`server/sync/`). It costs nothing at this size. The Workers Free plan allows:
+(`server/sync/`). **One deployment serves everyone who uses Cedar**, at
+`https://cedar-sync.ledger-e7a5sh.workers.dev`
+(`PlaidEnvironment.sharedSyncServer`), so turning sync on needs no setup. It
+costs nothing at the expected size (up to about 100 people). The Workers Free
+plan allows:
 
 - 100,000 requests a day;
 - 100,000 D1 rows written a day;
 - 5 million D1 rows read a day;
-- 5 GB of storage.
+- 500 MB for one D1 database.
 
-Cedar uses a few hundred requests and rows a day. A first upload writes about
-10,000 rows, once. Storage is about 10 MB. The free plan takes no card, so
-going over a limit fails with an error rather than a bill.
+One person uses a few hundred requests and rows a day. A first upload writes
+a few thousand rows, once, and a ledger takes a few MB. The free plan takes no
+card, so going over a limit fails with an error rather than a bill.
 
 The server is a **dumb, encrypted mailbox**:
 
-- **One secret per person.** It is 32 random bytes, kept in the iCloud
+- **One secret per person, and it is the account.** It is 32 random bytes, kept in the iCloud
   Keychain (`SyncCredentialStore`, service `com.oceanchen.Cedar.Sync`). The
   Keychain doesn't count against iCloud storage, and it already carries the
   Plaid tokens between the devices. The item also holds the server's address,
   so the second device needs no setup. It is saved "after first unlock", so a
   timed sync works while the screen is locked.
 - **Keys** (`SyncKeys`, HKDF-SHA256 from the secret):
-  - an **auth token**: the first device's `/v1/claim` makes the server store
-    its SHA-256, and every later request must carry it;
+  - an **auth token**: the server files everything under the token's
+    SHA-256, so each secret has its own space and a request only ever reaches
+    the space of the token it carries. There are no sign-ups or passwords;
   - per ledger, an **id key**: the server stores each record under
     `HMAC(recordName)`, so it can't tell which table or row a record is;
   - per ledger, an **encryption key**: each record travels as AES-GCM
     ciphertext. The record's id is bound in as associated data, so the server
     can't swap two records.
 - **What the server sees:** opaque ids, ciphertext, a `modifiedAt` per record,
-  a deleted flag, and the ledger's name.
+  a deleted flag, the ledger's name, and a hash of the token.
+- **Light guards** against filling the shared server (`src/index.ts`):
+  - 25 MB of records per key; a push that would grow past it gets `413`, but
+    deletions still go through;
+  - about 300 requests a minute per key, and 5 new keys a minute per IP
+    address (`429`);
+  - at most 500 keys, and no growth once the database passes 450 MB (`507`).
+
+  The engine reports each in Settings and keeps changes on the device.
 
 ### Server API (`server/sync/src/index.ts`)
 
 | Route | What it does |
 |---|---|
-| `POST /v1/claim` | The first caller's token becomes the server's owner; later calls must match. |
+| `POST /v1/claim` | Gives the token's key its own space, or confirms it has one. |
 | `GET /v1/ledger?ledger=` | The ledger's current epoch, or null if it was never started. |
 | `POST /v1/reset {ledger}` | Empties the ledger and starts a new epoch ("Start with This Device"). |
 | `POST /v1/push {ledger, epoch, records}` | Up to 200 records. A record replaces the stored one only if its `modifiedAt` is at least as new. Returns the ids it took. |
@@ -231,10 +244,10 @@ can come from a local mapping or from sync.
 
 Settings → Sync:
 
-- **Start with This Device** (asks for the server address the first time):
-  1. creates the secret and saves it, with the address, to the iCloud
-     Keychain;
-  2. claims the server;
+- **Start with This Device**:
+  1. creates the secret and saves it, with the server's address, to the
+     iCloud Keychain;
+  2. claims a space for the key on the server;
   3. resets the ledger;
   4. uploads this device's whole ledger.
 - **Use the Synced Ledger** finds the key in the iCloud Keychain. It then
@@ -243,13 +256,32 @@ Settings → Sync:
   come with the connections, so the device carries on syncing its banks with
   no relink.
 
+**Sync is off until someone turns it on.** A device that never turns it on
+makes no sync requests and takes no space on the server. To make turning it on
+one tap, the dashboard on both shells shows a `SyncOfferCard` while sync is
+off (`CloudSyncCoordinator.offer`, checked at launch and on returning to the
+foreground):
+
+- **A device with a ledger and no sync key yet:** "Turn On Sync" does what
+  Start with This Device does.
+- **An empty device whose iCloud Keychain already brought a key**, while the
+  server has that key's ledger: "Use It" takes the synced ledger. With nothing
+  on the device, there is nothing to lose, so there's no confirmation.
+- **No offer** for an empty device without a key (it is probably a second
+  device whose key hasn't arrived yet, and a new key there would replace the
+  first device's), or for a device that has both a ledger and a key (choosing
+  between two ledgers stays in Settings).
+
+"Not Now" hides the offer on that device for good. Settings → Sync keeps every
+option.
+
 Merging two independent ledgers row by row is not built. For one user it
 isn't worth it.
 
 ## Running the server
 
 See [`server/sync/README.md`](../server/sync/README.md):
-- deploying to your own Cloudflare account;
+- how the shared deployment is set up, or deploying your own;
 - running it locally with `wrangler dev`;
 - resetting it if the key is ever lost.
 

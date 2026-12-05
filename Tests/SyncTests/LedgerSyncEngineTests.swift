@@ -210,16 +210,25 @@ final class LedgerSyncEngineTests: XCTestCase {
         XCTAssertNotNil(mac.status.lastError)
     }
 
-    func test_anotherSecret_isRefused() async throws {
+    func test_anotherKey_getsItsOwnSpace_andSeesNothing() async throws {
         let mac = try makeDevice()
+        try addAccount(mac, name: "Checking")
         try await startWithThisDevice(mac)
 
+        // Someone else's Cedar on the same server, with its own key.
         let stranger = server.transport(authToken: SyncKeys(secret: SyncKeys.newSecret(), ledger: ledger).authToken)
-        do {
-            try await stranger.claim()
-            XCTFail("a second secret must not claim the server")
-        } catch {
-            XCTAssertEqual(error as? SyncTransportError, .unauthorized)
-        }
+        try await stranger.claim()
+        let strangersView = try await stranger.epoch(ledger: ledger)
+        XCTAssertNil(strangersView, "another key must not see this ledger")
+
+        // Starting its own ledger of the same name leaves this one alone.
+        let epoch = try await stranger.reset(ledger: ledger)
+        let page = try await stranger.pull(ledger: ledger, epoch: epoch, since: 0, limit: 500)
+        XCTAssertTrue(page.records.isEmpty)
+
+        try addAccount(mac, name: "Savings")
+        await mac.sync()
+        XCTAssertFalse(mac.status.replacedElsewhere)
+        XCTAssertNil(mac.status.lastError)
     }
 }

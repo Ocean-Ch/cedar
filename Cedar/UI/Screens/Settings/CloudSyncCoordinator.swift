@@ -23,42 +23,114 @@ final class CloudSyncCoordinator {
     private(set) var needsRejoin = false
     /// Bumped whenever rows from other devices land, so screens reload.
     private(set) var appliedGeneration = 0
-    /// The server address the first device enters. Later devices get it,
-    /// with the key, from the iCloud Keychain.
-    var serverAddress: String
+    /// The nudge the dashboard shows while sync is off, if any.
+    private(set) var offer: Offer?
 
     private let store: SyncStoreProtocol
     private let ledger: String
     private let credentials: SyncCredentialStore
     private let serverOverride: URL?
+    private let sharedServer: URL
     private var engine: LedgerSyncEngine?
+    private var checkingOffer = false
 
-    init(store: SyncStoreProtocol, ledger: String, serverOverride: URL? = PlaidEnvironment.syncServerOverride) {
+    init(
+        store: SyncStoreProtocol,
+        ledger: String,
+        serverOverride: URL? = PlaidEnvironment.syncServerOverride,
+        sharedServer: URL = PlaidEnvironment.sharedSyncServer
+    ) {
         self.store = store
         self.ledger = ledger
         self.serverOverride = serverOverride
+        self.sharedServer = sharedServer
         self.credentials = SyncCredentialStore(account: serverOverride == nil ? "ledger" : "ledger-debug-override")
         self.isEnabled = ((try? store.loadState(key: Self.enabledKey)) ?? nil) != nil
-        self.serverAddress = serverOverride?.absoluteString
-            ?? ((try? credentials.load()) ?? nil)?.serverURL.absoluteString
-            ?? ""
     }
 
-    /// Whether `serverAddress` is something the buttons can use.
-    var hasServerAddress: Bool { Self.parseServer(serverAddress) != nil }
+    /// The server this device syncs through: the one its key was first used
+    /// with, else the shared one everyone starts on.
+    var server: URL {
+        serverOverride ?? ((try? credentials.load()) ?? nil)?.serverURL ?? sharedServer
+    }
 
     // MARK: - Lifecycle
 
-    /// Called at launch. Starts the engine if sync was turned on before.
+    /// Called at launch. Starts the engine if sync was turned on before;
+    /// otherwise looks for something to offer.
     func resumeIfEnabled() {
-        guard isEnabled, engine == nil else { return }
+        guard isEnabled else { return refreshOffer() }
+        guard engine == nil else { return }
         startEngine()
     }
 
     /// Called when the app returns to the foreground.
     func syncIfEnabled() {
-        guard isEnabled else { return }
+        guard isEnabled else { return refreshOffer() }
         syncNow()
+    }
+
+    // MARK: - Offers
+
+    /// A one-tap way to turn sync on, shown on the dashboard. Sync stays off
+    /// until someone taps it (docs/sync.md, "Turning sync on").
+    enum Offer: String, Equatable, Sendable {
+        /// This device has a ledger and there's no sync key yet.
+        case turnOn
+        /// This device is empty, and another device already syncs a ledger.
+        case useSyncedLedger
+    }
+
+    /// Which offer fits. An empty device with no key yet gets none: it's
+    /// probably a second device whose key is still on its way through the
+    /// iCloud Keychain, and starting a new ledger there would replace the key
+    /// the first device uses. A device with a ledger and a key (sync turned
+    /// off, or a ledger of its own beside a synced one) gets none either:
+    /// choosing between two ledgers belongs in Settings.
+    nonisolated static func offer(hasLedger: Bool, hasKey: Bool, syncedLedgerExists: Bool) -> Offer? {
+        switch (hasLedger, hasKey) {
+        case (true, false): return .turnOn
+        case (false, true): return syncedLedgerExists ? .useSyncedLedger : nil
+        default: return nil
+        }
+    }
+
+    func acceptOffer() {
+        switch offer {
+        case .turnOn: turnOnWithThisDevice()
+        case .useSyncedLedger: turnOnWithSyncedLedger()
+        case nil: break
+        }
+    }
+
+    /// "Not Now": this device doesn't offer again. Settings still has it all.
+    func dismissOffer() {
+        UserDefaults.standard.set(true, forKey: offerDismissedKey)
+        offer = nil
+    }
+
+    private var offerDismissedKey: String { "cedar.sync.offerDismissed.\(ledger)" }
+
+    /// Works out the offer quietly: a failed check just shows nothing.
+    private func refreshOffer() {
+        guard !isEnabled, !isWorking, !checkingOffer else { return }
+        guard !UserDefaults.standard.bool(forKey: offerDismissedKey) else {
+            offer = nil
+            return
+        }
+        checkingOffer = true
+        Task {
+            defer { checkingOffer = false }
+            guard let hasLedger = try? store.hasLedgerData() else { return }
+            let saved = (try? credentials.load()) ?? nil
+            var syncedLedgerExists = false
+            if !hasLedger, let saved {
+                let transport = makeTransport(server: saved.serverURL, secret: saved.secret)
+                syncedLedgerExists = ((try? await transport.epoch(ledger: ledger)) ?? nil) != nil
+            }
+            guard !isEnabled else { return }
+            offer = Self.offer(hasLedger: hasLedger, hasKey: saved != nil, syncedLedgerExists: syncedLedgerExists)
+        }
     }
 
     // MARK: - User actions
@@ -68,12 +140,10 @@ final class CloudSyncCoordinator {
     func turnOnWithThisDevice() {
         perform { [self] in
             let saved = try credentials.load()
-            guard let server = Self.parseServer(serverAddress) ?? saved?.serverURL else {
-                throw AppError.validationFailed("Enter your sync server's address first.")
-            }
+            let server = serverOverride ?? saved?.serverURL ?? sharedServer
             let secret = saved?.secret ?? SyncKeys.newSecret()
-            // Keep the key before the server learns it: a claim made with a
-            // key that then failed to save would lock the server for good.
+            // Keep the key before the server learns it, so a space is never
+            // made for a key no device has.
             try credentials.save(SyncCredentials(serverURL: server, secret: secret))
             let transport = makeTransport(server: server, secret: secret)
             try await transport.claim()
@@ -85,6 +155,7 @@ final class CloudSyncCoordinator {
             try store.saveState(Data(epoch.utf8), key: LedgerSyncEngine.epochKey)
             try store.saveState(Data([1]), key: Self.enabledKey)
             isEnabled = true
+            offer = nil
             startEngine()
         }
     }
@@ -106,6 +177,7 @@ final class CloudSyncCoordinator {
             try store.saveState(Data(epoch.utf8), key: LedgerSyncEngine.epochKey)
             try store.saveState(Data([1]), key: Self.enabledKey)
             isEnabled = true
+            offer = nil
             appliedGeneration += 1
             startEngine()
         }
@@ -206,16 +278,5 @@ final class CloudSyncCoordinator {
         if let last = status.lastSyncedAt { lastSyncedAt = last }
         errorMessage = status.lastError
         needsRejoin = status.replacedElsewhere
-    }
-
-    /// An `https` address, or plain `http` to this machine (a local server).
-    nonisolated static func parseServer(_ text: String) -> URL? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), let host = url.host, !host.isEmpty else { return nil }
-        switch url.scheme {
-        case "https": return url
-        case "http" where host == "127.0.0.1" || host == "localhost": return url
-        default: return nil
-        }
     }
 }

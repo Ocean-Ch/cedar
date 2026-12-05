@@ -1,4 +1,5 @@
-// Cedar's sync server. See docs/sync.md and server/sync/README.md.
+// Cedar's sync server, shared by everyone who uses Cedar. See docs/sync.md
+// and server/sync/README.md.
 {
   "name": "cedar-sync",
   "main": "src/index.ts",
@@ -9,8 +10,17 @@
       "database_name": "cedar-sync",
       // Filled in by `wrangler d1 create cedar-sync` before the first deploy.
       // Any value works for `wrangler dev`, which uses a local database.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "dd120d57-c6ed-4044-9991-22fe80621cc4",
       "migrations_dir": "migrations"
     }
+  ],
+  // Light abuse guards (src/index.ts). Counted per Cloudflare location, so
+  // they're approximate, which is all they need to be.
+  "ratelimits": [
+    // Requests per sync key. A first upload of a large ledger is about 50
+    // pushes; a normal day is a few hundred requests in all.
+    { "name": "KEY_LIMIT", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } },
+    // New sync keys per IP address.
+    { "name": "NEW_KEY_LIMIT", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }
   ]
 }

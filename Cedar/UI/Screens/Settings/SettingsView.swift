@@ -969,22 +969,13 @@ private extension SettingsView {
 
 private extension SettingsView {
     var syncSection: some View {
-        @Bindable var sync = viewModel.cloudSync
+        let sync = viewModel.cloudSync
         return sectionCard(title: "Sync") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 Text(syncSummary)
                     .font(.appBody)
                     .foregroundStyle(Color.appOnSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
-
-                if !sync.isEnabled {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Server")
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appOnSurfaceVariant)
-                        AppTextField(placeholder: "https://cedar-sync.you.workers.dev", text: $sync.serverAddress)
-                    }
-                }
 
                 if let error = sync.errorMessage {
                     HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
@@ -1015,7 +1006,7 @@ private extension SettingsView {
                         PillButton(icon: "arrow.up.circle", label: "Start with This Device", style: .secondary) {
                             sync.turnOnWithThisDevice()
                         }
-                        .disabled(sync.isWorking || !sync.hasServerAddress)
+                        .disabled(sync.isWorking)
                         PillButton(icon: "arrow.down.circle", label: "Use the Synced Ledger", style: .secondary) {
                             showAdoptSyncedLedger = true
                         }
@@ -1030,7 +1021,7 @@ private extension SettingsView {
         let sync = viewModel.cloudSync
         guard sync.isEnabled else {
             if sync.isWorking { return "Turning on…" }
-            return "Keep this ledger the same on your Mac and iPhone through your own sync server. Everything is encrypted on this device first, with a key only your devices have (it travels in your iCloud Keychain). Start with the device whose ledger you want to keep; on the others, use the synced ledger. Each device still fetches from your banks itself."
+            return "Keep this ledger the same on your Mac and iPhone. Everything is encrypted on this device before it leaves, with a key only your devices have (it travels in your iCloud Keychain), so the sync server can't read it. Start with the device whose ledger you want to keep; on the others, use the synced ledger. Each device still fetches from your banks itself."
         }
         if sync.isWorking { return "On. Syncing…" }
         if let last = sync.lastSyncedAt { return "On. Last synced \(RelativeTimeFormat.ago(last))." }

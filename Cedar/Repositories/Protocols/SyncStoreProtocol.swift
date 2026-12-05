@@ -37,6 +37,10 @@ protocol SyncStoreProtocol: AnyObject, Sendable {
     /// can take the synced ledger instead of its own.
     func resetForAdoption() throws
 
+    /// Whether this device has a ledger of its own: any account or
+    /// transaction. Seeded categories don't count.
+    func hasLedgerData() throws -> Bool
+
     /// Removes sync bookkeeping (cursor, epoch, record versions, held-back
     /// records) but keeps the ledger. Used when sync is turned off.
     func forgetSyncState() throws

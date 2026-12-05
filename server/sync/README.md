@@ -4,43 +4,50 @@ A Cloudflare Worker over a D1 database that keeps Cedar on your Mac and iPhone
 in step. It only ever stores ciphertext: the key lives in your iCloud Keychain
 and never reaches the server. Design: [`docs/sync.md`](../../docs/sync.md).
 
-It runs on Cloudflare's free plan. One person's ledger uses a tiny fraction of
-the daily limits. The free plan takes no card, so going over a limit makes
-requests fail rather than cost money.
+**One deployment serves everyone.** Cedar has its address built in
+(`PlaidEnvironment.sharedSyncServer`). Each sync key gets its own space on it,
+named by a hash of the key's token, so people need no account and no setup:
+they turn sync on in Settings.
 
-## Deploy to your Cloudflare account
+It runs on Cloudflare's free plan, which covers about 100 people. The free
+plan takes no card, so going over a limit makes requests fail rather than cost
+money. Light guards keep one key from filling it (see `src/index.ts`):
+- 25 MB per key;
+- about 300 requests a minute per key, and 5 new keys a minute per IP address;
+- 500 keys at most, and no growth once the database passes 450 MB of the free
+  plan's 500 MB.
 
-You need Node 18 or later and a free Cloudflare account.
+## Deploy
 
-1. Install the tools and sign in to Cloudflare. Sign-in opens your browser.
+The shared server lives in the maintainer's Cloudflare account. To deploy
+changes to it, or to run your own copy, you need Node 18 or later and a free
+Cloudflare account.
+
+1. Install the tools and sign in to Cloudflare. Sign-in opens your browser,
+   and Wrangler waits 2 minutes for you to approve it. These scopes are all it
+   needs:
 
    ```bash
-   cd server/sync && npm install && npx wrangler login
+   cd server/sync && npm install && npx wrangler login --scopes account:read user:read workers:write workers_scripts:write d1:write
    ```
 
-2. Create the database. Copy the `database_id` it prints into
-   `wrangler.jsonc`.
+2. For a new copy only: create the database and copy the `database_id` it
+   prints into `wrangler.jsonc`. A new account also needs a workers.dev
+   subdomain, which you can pick under Workers & Pages in the dashboard.
 
    ```bash
    npx wrangler d1 create cedar-sync
    ```
 
-3. Create the tables, then deploy.
+3. Apply any new migrations, then deploy.
 
    ```bash
    npm run migrate:remote && npm run deploy
    ```
 
-   The deploy prints the Worker's address, for example
-   `https://cedar-sync.<you>.workers.dev`.
-
-4. In Cedar on the device whose ledger you want to keep, open Settings →
-   Sync, paste that address, and choose **Start with This Device**. On your
-   other devices, choose **Use the Synced Ledger**. They find the address and
-   the key in the iCloud Keychain.
-
-The first device to connect claims the server. No other key can use it after
-that.
+   The deploy prints the Worker's address. For your own copy, put it in
+   `PlaidEnvironment.sharedSyncServer`, or point a DEBUG build at it with
+   `CEDAR_SYNC_URL`.
 
 ## Run it locally
 
@@ -60,12 +67,14 @@ in your login session and can reach the Keychain. Drive them with
 `POST /actions/cloud-sync {mode}` and watch `GET /cloud-sync` on each debug
 API.
 
-## If the key is lost
+## If a key is lost
 
-If every device lost the key (the iCloud Keychain was reset), the server still
-belongs to the old one. Release it and start again from one device with
-**Start with This Device**:
+If every one of a person's devices lost the key (their iCloud Keychain was
+reset), they turn sync on again with **Start with This Device**. That makes a
+new key and a new space; the old space can't be reached by anyone and only
+takes room. To find such spaces, list when each last changed, then delete
+the stale ones by `owner`:
 
 ```bash
-npx wrangler d1 execute cedar-sync --remote --command "DELETE FROM meta WHERE key = 'auth'; DELETE FROM record; DELETE FROM ledger;"
+npx wrangler d1 execute cedar-sync --remote --command "SELECT owner, ledger, COUNT(*), MAX(modifiedAt) FROM record GROUP BY owner, ledger"
 ```

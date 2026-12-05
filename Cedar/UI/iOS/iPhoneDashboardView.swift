@@ -11,7 +11,8 @@ import SwiftUI
 //   2. Trajectory — the net-worth line, full width, no card, no card title
 //      (the hero already named it). Range pills beneath; the range's own
 //      delta sits above-right, mirroring the desktop card's idle readout.
-//   3. Review nudge — only while new uncategorized rows are waiting.
+//   3. Nudges — turning sync on (only while sync is off and there's
+//      something worth a tap), then new uncategorized rows to review.
 //   4. Budget Health — a compact rings + top-rows block that hands off to
 //      the Budgets tab.
 //   5. Top Categories — share bar + legend on the page surface.
@@ -22,6 +23,7 @@ import SwiftUI
 
 struct iPhoneDashboardView: View {
     var viewModel: DashboardViewModel
+    var sync: CloudSyncCoordinator
     var onOpenSettings: () -> Void
     var onNewTransaction: () -> Void
     var onNavigateToBudgets: () -> Void
@@ -38,6 +40,9 @@ struct iPhoneDashboardView: View {
                 VStack(alignment: .leading, spacing: iPhoneLayout.sectionGap) {
                     hero
                     trajectory
+                    if sync.offer != nil {
+                        SyncOfferCard(sync: sync)
+                    }
                     if viewModel.unseenUncategorizedCount > 0 {
                         reviewNudge
                     }

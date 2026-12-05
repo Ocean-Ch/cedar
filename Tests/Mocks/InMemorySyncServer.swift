@@ -2,8 +2,9 @@ import Foundation
 @testable import Cedar
 
 /// The sync server's rules (server/sync/src/index.ts) in memory, so tests
-/// can run two devices against one server with no network: one owner, last
-/// writer wins per id, a feed position that only goes up, epochs per ledger.
+/// can run two devices against one server with no network: a space per sync
+/// key, last writer wins per id, a feed position that only goes up, epochs
+/// per ledger.
 final class InMemorySyncServer: @unchecked Sendable {
     private struct Stored {
         var seq: Int64
@@ -12,11 +13,15 @@ final class InMemorySyncServer: @unchecked Sendable {
         var blob: String
     }
 
+    /// One sync key's records, as the Worker keeps them under the token's hash.
+    private struct Space {
+        var epochs: [String: String] = [:]
+        var records: [String: [String: Stored]] = [:]
+    }
+
     private let lock = NSLock()
-    private var owner: String?
     private var seq: Int64 = 0
-    private var epochs: [String: String] = [:]
-    private var records: [String: [String: Stored]] = [:]
+    private var spaces: [String: Space] = [:]
 
     /// A device's view of the server, authenticated with its token.
     func transport(authToken: String) -> SyncTransport {
@@ -25,48 +30,51 @@ final class InMemorySyncServer: @unchecked Sendable {
 
     /// Every stored blob, to check the server only ever holds ciphertext.
     var allBlobs: [String] {
-        lock.withLock { records.values.flatMap { $0.values.map(\.blob) } }
+        lock.withLock { spaces.values.flatMap { $0.records.values.flatMap { $0.values.map(\.blob) } } }
     }
 
-    private func authorize(_ token: String, claiming: Bool = false) throws {
-        try lock.withLock {
-            if owner == nil, claiming { owner = token }
-            guard owner == token else { throw SyncTransportError.unauthorized }
-        }
+    /// The token's space for a push or pull on `ledger` at `epoch`, with the
+    /// Worker's errors: no ledger yet, or a different epoch.
+    private func requireEpoch(_ token: String, ledger: String, epoch: String) throws {
+        guard let current = spaces[token]?.epochs[ledger] else { throw SyncTransportError.noLedger }
+        guard current == epoch else { throw SyncTransportError.epochChanged }
     }
 
     private struct Transport: SyncTransport {
         let server: InMemorySyncServer
         let token: String
 
-        func claim() async throws { try server.authorize(token, claiming: true) }
+        func claim() async throws {
+            server.lock.withLock { if server.spaces[token] == nil { server.spaces[token] = Space() } }
+        }
 
         func epoch(ledger: String) async throws -> String? {
-            try server.authorize(token)
-            return server.lock.withLock { server.epochs[ledger] }
+            server.lock.withLock { server.spaces[token]?.epochs[ledger] }
         }
 
         func reset(ledger: String) async throws -> String {
-            try server.authorize(token)
-            let epoch = UUID().uuidString
-            server.lock.withLock {
-                server.records[ledger] = [:]
-                server.epochs[ledger] = epoch
+            try server.lock.withLock {
+                guard server.spaces[token] != nil else {
+                    throw SyncTransportError.server(status: 409, message: "unclaimed")
+                }
+                let epoch = UUID().uuidString
+                server.spaces[token]?.records[ledger] = [:]
+                server.spaces[token]?.epochs[ledger] = epoch
+                return epoch
             }
-            return epoch
         }
 
         func push(ledger: String, epoch: String, records: [SyncWireRecord]) async throws -> Set<String> {
-            try server.authorize(token)
-            return try server.lock.withLock {
-                guard server.epochs[ledger] == epoch else { throw SyncTransportError.epochChanged }
+            try server.lock.withLock {
+                try server.requireEpoch(token, ledger: ledger, epoch: epoch)
                 var accepted = Set<String>()
                 for record in records {
                     server.seq += 1
-                    if let existing = server.records[ledger]?[record.id], existing.modifiedAt > record.modifiedAt {
+                    if let existing = server.spaces[token]?.records[ledger]?[record.id],
+                       existing.modifiedAt > record.modifiedAt {
                         continue
                     }
-                    server.records[ledger, default: [:]][record.id] = Stored(
+                    server.spaces[token]?.records[ledger, default: [:]][record.id] = Stored(
                         seq: server.seq, modifiedAt: record.modifiedAt, deleted: record.deleted, blob: record.blob)
                     accepted.insert(record.id)
                 }
@@ -75,10 +83,9 @@ final class InMemorySyncServer: @unchecked Sendable {
         }
 
         func pull(ledger: String, epoch: String, since: Int64, limit: Int) async throws -> SyncPullPage {
-            try server.authorize(token)
-            return try server.lock.withLock {
-                guard server.epochs[ledger] == epoch else { throw SyncTransportError.epochChanged }
-                let page = (server.records[ledger] ?? [:])
+            try server.lock.withLock {
+                try server.requireEpoch(token, ledger: ledger, epoch: epoch)
+                let page = (server.spaces[token]?.records[ledger] ?? [:])
                     .filter { $0.value.seq > since }
                     .sorted { $0.value.seq < $1.value.seq }
                     .prefix(limit)

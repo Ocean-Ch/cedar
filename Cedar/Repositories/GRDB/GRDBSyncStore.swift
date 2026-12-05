@@ -371,6 +371,14 @@ final class GRDBSyncStore: SyncStoreProtocol, @unchecked Sendable {
         }
     }
 
+    func hasLedgerData() throws -> Bool {
+        try read { db in
+            try Bool.fetchOne(db, sql: """
+                SELECT EXISTS (SELECT 1 FROM account) OR EXISTS (SELECT 1 FROM "transaction")
+                """) ?? false
+        }
+    }
+
     func forgetSyncState() throws {
         try write { db in
             for table in ["sync_state", "sync_record_meta", "sync_deferred"] {

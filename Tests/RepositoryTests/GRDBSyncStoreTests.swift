@@ -51,6 +51,12 @@ final class GRDBSyncStoreTests: XCTestCase {
 
     // MARK: - Outbox
 
+    func test_hasLedgerData_ignoresSeededCategories() throws {
+        XCTAssertFalse(try store.hasLedgerData(), "a fresh database only has seeded categories")
+        _ = try makeAccount()
+        XCTAssertTrue(try store.hasLedgerData())
+    }
+
     func test_insertUpdateDelete_allQueueTheRow() throws {
         let account = try makeAccount()
         let name = SyncRecord.name(table: "account", key: account.id.uuidString)

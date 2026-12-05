@@ -2014,10 +2014,11 @@ extension DebugServer {
             lastSyncedAt: sync.lastSyncedAt,
             error: sync.errorMessage,
             needsRejoin: sync.needsRejoin,
-            server: sync.serverAddress,
+            server: sync.server.absoluteString,
             ledger: PlaidEnvironment.current.syncLedgerName,
             outbox: try container.syncStore.outboxEntries().count,
-            appliedGeneration: sync.appliedGeneration)
+            appliedGeneration: sync.appliedGeneration,
+            offer: sync.offer?.rawValue)
     }
 
     /// The Settings → Sync buttons. They start work and return; poll
@@ -2025,7 +2026,6 @@ extension DebugServer {
     @MainActor
     fileprivate func cloudSyncAction(_ params: [String: Any]) throws -> (Int, String) {
         let sync = container.cloudSync
-        if let server = params["server"] as? String { sync.serverAddress = server }
         switch params["mode"] as? String {
         case "this-device": sync.turnOnWithThisDevice()
         case "adopt": sync.turnOnWithSyncedLedger()
@@ -2048,6 +2048,7 @@ private struct CloudSyncDTO: Encodable {
     let ledger: String
     let outbox: Int
     let appliedGeneration: Int
+    let offer: String?
 }
 
 // MARK: - Response DTOs

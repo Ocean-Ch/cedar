@@ -19,15 +19,18 @@ struct DashboardView: View {
     @State private var viewingCategory: Category?
     @State private var hoveredNetWorthPoint: NetWorthDataPoint? = nil
     private let topCardHeight: CGFloat = 430
+    var sync: CloudSyncCoordinator?
     var onNavigateToBudgets: (() -> Void)?
     var onNavigateToReview: (() -> Void)?
 
     init(
         viewModel: DashboardViewModel,
+        sync: CloudSyncCoordinator? = nil,
         onNavigateToBudgets: (() -> Void)? = nil,
         onNavigateToReview: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
+        self.sync = sync
         self.onNavigateToBudgets = onNavigateToBudgets
         self.onNavigateToReview = onNavigateToReview
     }
@@ -36,6 +39,9 @@ struct DashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                 headerSection
+                if let sync, sync.offer != nil {
+                    SyncOfferCard(sync: sync)
+                }
                 if viewModel.unseenUncategorizedCount > 0 {
                     reviewNudgeCard
                 }

@@ -121,7 +121,7 @@ struct iPhoneRootView: View {
         .task {
             container.cloudSync.resumeIfEnabled()
         }
-        // Rows arrived from another device through iCloud: reload what's on
+        // Rows arrived from another device through sync: reload what's on
         // screen, and the bank list (a connection may have come with them).
         .onChange(of: container.cloudSync.appliedGeneration) { _, _ in
             dashboardViewModel.load()
@@ -157,6 +157,7 @@ struct iPhoneRootView: View {
         NavigationStack {
             iPhoneDashboardView(
                 viewModel: dashboardViewModel,
+                sync: container.cloudSync,
                 onOpenSettings: { showSettings = true },
                 onNewTransaction: { showNewTransaction = true },
                 onNavigateToBudgets: { selection = .budgets },

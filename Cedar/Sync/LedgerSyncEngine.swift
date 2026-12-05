@@ -214,11 +214,17 @@ actor LedgerSyncEngine {
     static func describe(_ error: Error) -> String {
         switch error {
         case SyncTransportError.unauthorized:
-            return "The sync server belongs to another ledger, or this device's sync key is out of date."
+            return "The sync server didn't accept this device's sync key."
         case SyncTransportError.noLedger:
             return "There's no synced ledger on the server yet. Start with this device on the device whose ledger you want to keep."
         case SyncTransportError.epochChanged:
             return "Another device replaced the synced ledger."
+        case SyncTransportError.server(413, _):
+            return "Your synced ledger has reached the sync server's size limit. Changes stay on this device."
+        case SyncTransportError.server(429, _):
+            return "The sync server is busy. Cedar will try again in a few minutes."
+        case SyncTransportError.server(507, _):
+            return "The sync server is full right now. Changes stay on this device."
         case SyncTransportError.server(let status, let message):
             return "The sync server failed (\(status)): \(message)"
         case let urlError as URLError:

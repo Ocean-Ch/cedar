@@ -90,7 +90,12 @@ enum PlaidEnvironment {
         return "Ledger-\(name)"
     }
 
-    /// DEBUG only: a sync server to use instead of the saved one, e.g.
+    /// The sync server everyone's Cedar uses unless told otherwise. Each sync
+    /// key has its own space on it, so there is nothing to set up
+    /// (server/sync/README.md). Hosted on Cloudflare's free plan.
+    static let sharedSyncServer = URL(string: "https://cedar-sync.ledger-e7a5sh.workers.dev")!
+
+    /// DEBUG only: a sync server to use instead of the shared one, e.g.
     /// `http://127.0.0.1:8787` for `wrangler dev`. Runs that set it keep
     /// their own sync key, so they never touch the real one.
     static var syncServerOverride: URL? {
