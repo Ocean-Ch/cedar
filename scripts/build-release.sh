@@ -7,7 +7,9 @@
 #
 # With no signing variables set it produces an ad-hoc signed ("unsigned") app:
 # it runs, but Gatekeeper makes the user approve it once in System Settings.
-# Set the variables below to get a Developer ID signed, notarized build.
+# It is not sandboxed and can't use ledger sync. Set the variables below to
+# get a Developer ID signed, notarized build, which is sandboxed like the
+# TestFlight one. TestFlight is the main Mac channel: docs/mac-distribution.md.
 #
 # Inputs (environment):
 #   VERSION                 Marketing version, e.g. 1.2.0 (default: 0.0.0-dev)
@@ -137,6 +139,13 @@ else
   # restricted and an ad-hoc app claiming it is killed at launch. Without it
   # PlaidKeychainService falls back to the login keychain, so bank sync still
   # works — the keys just stay on this Mac instead of syncing via iCloud.
+  #
+  # Dropping the entitlements also drops the App Sandbox, on purpose. This
+  # build keeps its data in ~/Library/Application Support/ as before, while
+  # TestFlight and Xcode builds use the sandbox container. A sandboxed ad-hoc
+  # build would share that container, and macOS guards a container once a
+  # team-signed build has opened it: switching between the two signatures
+  # stalls on a consent prompt. See docs/mac-distribution.md.
   xcb "$WORK/archive.log" archive \
     -project Cedar.xcodeproj \
     -scheme "$SCHEME" \

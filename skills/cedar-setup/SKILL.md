@@ -66,7 +66,10 @@ Troubleshooting:
 
 Cedar includes an MCP server (`mcp/server.mjs`) that lets an agent read accounts, transactions, budgets, and reports, and make changes through the same rules the app uses. It talks to a local API that **only exists in debug builds run from Xcode**. The downloaded app doesn't include it, on purpose. So this step means building Cedar from source.
 
-Before starting, warn the user: the debug build opens the same data file as the downloaded app (`~/Library/Application Support/cedar.sqlite`). Quit the downloaded Cedar before running the Xcode one, and never run both at once.
+Before starting, warn the user about their data. The Xcode build is sandboxed, like the TestFlight app. Its first launch **moves** the ledger from `~/Library/Application Support/cedar.sqlite` into its sandbox container, `~/Library/Containers/com.oceanchen.Cedar/Data/Library/Application Support/cedar.sqlite`. After that:
+
+- The TestFlight app and the Xcode build share that one file. Never run both at once.
+- The unsigned downloaded app (the GitHub DMG) isn't sandboxed and won't see it. It would start an empty ledger in the old place. Have them quit it before the first Xcode run and stop using it.
 
 1. **Install the tools.**
    - Xcode from the Mac App Store, opened once so it finishes installing.
@@ -98,4 +101,4 @@ Once connected: read tools are safe to use freely. Anything that changes data (c
 
 ## When you're done
 
-Tell the user what's set up, where their data lives (`~/Library/Application Support/cedar.sqlite`; back it up by copying it while Cedar is closed), and that `docs/guide.md` explains the screens.
+Tell the user what's set up, where their data lives, and that `docs/guide.md` explains the screens. The downloaded unsigned app keeps it in `~/Library/Application Support/cedar.sqlite`. The TestFlight app and Xcode builds keep it in `~/Library/Containers/com.oceanchen.Cedar/Data/Library/Application Support/cedar.sqlite`. To back it up, copy that file while Cedar is closed.

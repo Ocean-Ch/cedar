@@ -10,6 +10,11 @@ XCODE_DEVELOPER_DIR ?= $(shell [ -d /Applications/Xcode.app/Contents/Developer ]
 # `devicectl`'s identifier is a CoreDevice UUID, not the UDID xcodebuild uses.
 PICK_IPHONE = xcrun devicectl list devices --json-output - 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin).get('result',{}).get('devices',[]);i=[x['identifier'] for x in d if x.get('hardwareProperties',{}).get('platform')=='iOS' and x.get('connectionProperties',{}).get('tunnelState')!='unavailable'];print(i[0] if len(i)==1 else '')"
 
+# This launches the sandboxed Debug build. On a Mac that has never run a
+# sandboxed Cedar, its first launch moves every database, the real
+# cedar.sqlite included, from ~/Library/Application Support/ into the sandbox
+# container (docs/mac-distribution.md).
+#
 # Builds and launches the Cedar-Mock scheme, which seeds synthetic
 # multi-currency (CAD + USD) demo data into the isolated cedar-mock.sqlite on
 # first launch (MockDataSeeder). Safe to re-run: seeding is a no-op once that
@@ -33,11 +38,20 @@ mock:
 	  if [ ! -x "$$BIN" ]; then echo "Could not locate built binary at $$BIN"; exit 1; fi; \
 	  CEDAR_PLAID_ENV=mock CEDAR_DEBUG_API=1 "$$BIN"
 
-# Removes ~/Library/Application Support/cedar.sqlite (see CedarApp).
-# Quit Cedar before running so the file is not open.
+# Where the sandboxed app (Xcode builds, TestFlight) keeps its databases. The
+# unsigned DMG isn't sandboxed and still uses ~/Library/Application Support/.
+# macOS guards this container: Terminal may need to be allowed to access data
+# from other apps (or get Full Disk Access) before these targets can delete
+# anything. See docs/mac-distribution.md.
+CEDAR_DATA_DIR ?= $(HOME)/Library/Containers/com.oceanchen.Cedar/Data/Library/Application Support
+
+# Removes cedar.sqlite (see CedarApp). Quit Cedar before running so the file
+# is not open.
 reset-db:
 	@echo "Removing Cedar database (quit the app first if it is running)…"
-	rm -f "$(HOME)/Library/Application Support/cedar.sqlite"
+	rm -f "$(CEDAR_DATA_DIR)/cedar.sqlite" \
+	      "$(CEDAR_DATA_DIR)/cedar.sqlite-wal" \
+	      "$(CEDAR_DATA_DIR)/cedar.sqlite-shm"
 	@echo "Done. Run Cedar to create a new empty database."
 
 # Removes the isolated sandbox database used by the Cedar-Sandbox scheme
@@ -45,9 +59,9 @@ reset-db:
 # untouched. Quit Cedar before running so the file is not open.
 reset-sandbox-db:
 	@echo "Removing Cedar SANDBOX database (quit the app first if it is running)…"
-	rm -f "$(HOME)/Library/Application Support/cedar-sandbox.sqlite" \
-	      "$(HOME)/Library/Application Support/cedar-sandbox.sqlite-wal" \
-	      "$(HOME)/Library/Application Support/cedar-sandbox.sqlite-shm"
+	rm -f "$(CEDAR_DATA_DIR)/cedar-sandbox.sqlite" \
+	      "$(CEDAR_DATA_DIR)/cedar-sandbox.sqlite-wal" \
+	      "$(CEDAR_DATA_DIR)/cedar-sandbox.sqlite-shm"
 	@echo "Purging sandbox Plaid access tokens from the Keychain (env-suffixed)…"
 	@security dump-keychain "$(HOME)/Library/Keychains/login.keychain-db" 2>/dev/null \
 	  | grep -oE 'cedar\.plaid\.token\.[0-9A-Fa-f-]+\.sandbox' | sort -u \
@@ -63,9 +77,9 @@ reset-sandbox-db:
 # Quit Cedar before running so the file is not open.
 reset-mock-db:
 	@echo "Removing Cedar MOCK database (quit the app first if it is running)…"
-	rm -f "$(HOME)/Library/Application Support/cedar-mock.sqlite" \
-	      "$(HOME)/Library/Application Support/cedar-mock.sqlite-wal" \
-	      "$(HOME)/Library/Application Support/cedar-mock.sqlite-shm"
+	rm -f "$(CEDAR_DATA_DIR)/cedar-mock.sqlite" \
+	      "$(CEDAR_DATA_DIR)/cedar-mock.sqlite-wal" \
+	      "$(CEDAR_DATA_DIR)/cedar-mock.sqlite-shm"
 	@echo "Done. Run \`make mock\` (or the Cedar-Mock scheme) to reseed demo data."
 
 # Builds CedarMobile and installs it on a connected iPhone. Plug the phone in

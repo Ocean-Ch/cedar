@@ -15,9 +15,15 @@
 	  other's items; this is the app's own default group, not cross-app
 	  Keychain Sharing.
 
-	  Shared by the macOS and iOS targets. Declaring it is also what makes
-	  Xcode attach a provisioning profile to the Mac build — macOS apps sign
-	  without one otherwise, which is exactly how the entitlement went missing.
+	  The iPhone app's entitlements, and the Mac app's in the Test
+	  configuration: the unit-test host must not be sandboxed, or running the
+	  tests would move the real ledger into the sandbox container (see
+	  project.yml). The Mac app's Run and Release builds use their own pair,
+	  Cedar-macOS.entitlements and Cedar-macOS-Debug.entitlements, which add
+	  the App Sandbox and declare this same group. Declaring the group is also
+	  what makes Xcode attach a provisioning profile to the Mac build: macOS
+	  apps sign without one otherwise, which is exactly how the entitlement
+	  went missing once.
 	-->
 	<key>keychain-access-groups</key>
 	<array>

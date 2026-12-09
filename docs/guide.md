@@ -4,7 +4,12 @@ How the app works, for people using it and for AI agents helping them. For insta
 
 ## Where your data lives
 
-Everything is in one SQLite file on your Mac: `~/Library/Application Support/cedar.sqlite`. There is no Cedar server or account. To back up, quit Cedar and copy that file. To start over, use **Settings → Data → Reset All Data**.
+Everything is in one SQLite file on your Mac, `cedar.sqlite`. There is no Cedar account. The optional ledger sync keeps an encrypted copy on a sync server (see `docs/sync.md`). Where the file is depends on how you installed Cedar:
+
+- **TestFlight, or built in Xcode** (sandboxed): `~/Library/Containers/com.oceanchen.Cedar/Data/Library/Application Support/cedar.sqlite`
+- **The unsigned DMG from GitHub**: `~/Library/Application Support/cedar.sqlite`
+
+The first time a sandboxed build opens, macOS moves the file from the second place to the first. To back up, quit Cedar and copy that file. To start over, use **Settings → Data → Reset All Data**. See [`mac-distribution.md`](mac-distribution.md).
 
 Plaid keys and bank connection tokens are not in that file. They live in your Keychain. Signed builds use iCloud Keychain, so the iPhone app can reuse them. Unsigned builds use this Mac's login keychain only.
 
