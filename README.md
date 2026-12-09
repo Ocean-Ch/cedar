@@ -119,7 +119,7 @@ open Cedar.xcodeproj
 | `Cedar-Sandbox` | `cedar-sandbox.sqlite` | Plaid sandbox, separate Keychain entries. |
 | `CedarMobile` | `cedar-mock.sqlite` | The iPhone app in the simulator. |
 
-Databases live in `~/Library/Application Support/`. The mock and sandbox schemes never touch `cedar.sqlite`.
+The Mac app is sandboxed, so databases live in `~/Library/Containers/com.oceanchen.Cedar/Data/Library/Application Support/`. The first sandboxed launch moves them there from `~/Library/Application Support/`, where the unsigned DMG still keeps them ([`docs/mac-distribution.md`](docs/mac-distribution.md)). The mock and sandbox schemes never touch `cedar.sqlite`.
 
 Signing uses the maintainer's team (`BL28B363Z5`). To build yourself, pick your own team under **Signing & Capabilities**.
 
@@ -143,7 +143,7 @@ Push a tag like `v1.2.0`. [`.github/workflows/release.yml`](.github/workflows/re
 xcodegen generate && scripts/build-release.sh
 ```
 
-The iPhone app ships through TestFlight. [`scripts/upload-testflight.sh`](scripts/upload-testflight.sh) archives `CedarMobile` and uploads it to App Store Connect (app "Cedar Ledger"), signed with an App Store Connect API key. The key needs the Admin role, because only Admin keys may use Apple's cloud-managed distribution certificate. Testers in the internal group get each build automatically once Apple finishes processing it.
+Both apps ship through TestFlight, which is the main channel for the Mac too. [`scripts/upload-testflight.sh`](scripts/upload-testflight.sh) archives `CedarMobile` and `Cedar (Release)` and uploads them to App Store Connect (app "Cedar Ledger"), signed with an App Store Connect API key. Set `PLATFORM=ios` or `PLATFORM=macos` to upload one; the default is both. The key needs the Admin role, because only Admin keys may use Apple's cloud-managed distribution certificate. Testers in the internal group get each build automatically once Apple finishes processing it. The unsigned DMG stays for people without an Apple account; it can't use ledger sync. Details, and the one-time setup on Apple's sites: [`docs/mac-distribution.md`](docs/mac-distribution.md).
 
 ```bash
 ASC_KEY_ID=<key id> ASC_ISSUER_ID=<issuer id> scripts/upload-testflight.sh
@@ -156,6 +156,7 @@ The app icon is drawn by [`scripts/render-app-icon.swift`](scripts/render-app-ic
 | Doc | What's in it |
 | --- | --- |
 | [`docs/guide.md`](docs/guide.md) | How the app works, for users and agents |
+| [`docs/mac-distribution.md`](docs/mac-distribution.md) | TestFlight and the DMG, the App Sandbox, where the data lives |
 | [`skills/cedar-setup/SKILL.md`](skills/cedar-setup/SKILL.md) | Step-by-step setup, written for an AI agent to follow |
 | [`docs/architecture.md`](docs/architecture.md) | Layering rules and how to add things |
 | [`docs/reference.md`](docs/reference.md) | Domain model and service layer |

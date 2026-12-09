@@ -22,6 +22,11 @@ targets:
       - path: Cedar
         excludes:
           - "**/*.md"
+      # Moves the pre-sandbox databases into the App Sandbox container on the
+      # first sandboxed launch. macOS looks for it at exactly
+      # Contents/Resources/container-migration.plist. Mac only.
+      - path: Config/container-migration.plist
+        buildPhase: resources
     dependencies:
       - package: GRDB
     settings:
@@ -35,13 +40,24 @@ targets:
         # Keychain item at launch.
         DEVELOPMENT_TEAM: BL28B363Z5
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: Config/Cedar.entitlements
+        # Sandboxed in every configuration, because TestFlight requires it.
+        # Debug also allows the loopback DebugServer to listen; Release
+        # doesn't. See docs/mac-distribution.md.
+        CODE_SIGN_ENTITLEMENTS: Config/Cedar-macOS.entitlements
         # Cedar/Resources/Assets.xcassets, drawn by scripts/render-app-icon.swift.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Defaults; scripts/build-release.sh and scripts/upload-testflight.sh
         # override both per build.
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "1"
+        # App Store Connect refuses a Mac build without a category.
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.finance
+        # Only the system's HTTPS, which is exempt: skips TestFlight's
+        # export-compliance question on every upload (as on the iPhone).
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Config/Cedar-macOS-Debug.entitlements
 
   # iPhone build of Cedar. Shares the entire Cedar/ source tree with the macOS
   # target — the domain, use-case, repository, and database layers are pure

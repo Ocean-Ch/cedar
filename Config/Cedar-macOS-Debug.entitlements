@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  The macOS app, Debug. Same as Cedar-macOS.entitlements, plus
+	  network.server for DebugServer, the loopback API on 127.0.0.1:8722 that
+	  the MCP server in mcp/ talks to. DebugServer is compiled only in DEBUG
+	  builds, so keeping this key out of Release keeps the shipped app from
+	  being able to listen at all.
+
+	  Debug and Release share a bundle id, so they share one sandbox container
+	  and one cedar.sqlite.
+	-->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.security.network.server</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.oceanchen.Cedar</string>
+	</array>
+</dict>
+</plist>

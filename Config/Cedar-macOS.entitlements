@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  The macOS app, Release. TestFlight and the Mac App Store only take
+	  sandboxed apps. Debug uses Cedar-macOS-Debug.entitlements, which is this
+	  plus the loopback server for the debug API.
+
+	  Sandboxed, the app's files live in
+	  ~/Library/Containers/com.oceanchen.Cedar/. container-migration.plist moves
+	  the pre-sandbox databases there on first launch.
+
+	  scripts/build-release.sh's unsigned (ad-hoc) DMG drops this whole file:
+	  that build is neither sandboxed nor in the keychain group. See
+	  docs/mac-distribution.md.
+	-->
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<!-- Outgoing HTTPS: Plaid, the sync server, exchange rates. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<!-- CSV import and export, through NSOpenPanel / NSSavePanel. -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!--
+	  The synced keychain for Plaid secrets and the sync key. See
+	  Cedar.entitlements for why this is required.
+	-->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.oceanchen.Cedar</string>
+	</array>
+</dict>
+</plist>

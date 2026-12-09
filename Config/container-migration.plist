@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Moves the macOS app's data into its App Sandbox container on the first
+	  sandboxed launch. Bundled as Contents/Resources/container-migration.plist
+	  (macOS target only, see project.yml).
+
+	  Before the sandbox, Cedar kept its databases in
+	  ~/Library/Application Support/. Sandboxed, that same API answers
+	  ~/Library/Containers/com.oceanchen.Cedar/Data/Library/Application Support/,
+	  and the old folder is out of reach. macOS reads this file once, when it
+	  creates the container and before any Cedar code runs, and moves each
+	  listed path to the same place inside the container. The container is on
+	  the same volume, so each move is a rename: no copy, no half-written file.
+	  Paths that don't exist are skipped.
+
+	  It runs once per container. If the container already exists, this file
+	  is ignored, so it has to be right before the first sandboxed build ships.
+
+	  Every database file name PlaidEnvironment.databaseFileName can return is
+	  listed, each with its SQLite sidecars. A -journal or -wal left by a crash
+	  holds committed data that isn't in the main file yet, so it has to move
+	  with it. UserDefaults (com.oceanchen.Cedar.plist) isn't listed: macOS
+	  migrates an app's preferences into the container on its own.
+
+	  Proven against copies, not the real ledger: see docs/mac-distribution.md.
+	-->
+	<key>Move</key>
+	<array>
+		<string>${ApplicationSupport}/cedar.sqlite</string>
+		<string>${ApplicationSupport}/cedar.sqlite-journal</string>
+		<string>${ApplicationSupport}/cedar.sqlite-wal</string>
+		<string>${ApplicationSupport}/cedar.sqlite-shm</string>
+		<string>${ApplicationSupport}/cedar-mock.sqlite</string>
+		<string>${ApplicationSupport}/cedar-mock.sqlite-journal</string>
+		<string>${ApplicationSupport}/cedar-mock.sqlite-wal</string>
+		<string>${ApplicationSupport}/cedar-mock.sqlite-shm</string>
+		<string>${ApplicationSupport}/cedar-sandbox.sqlite</string>
+		<string>${ApplicationSupport}/cedar-sandbox.sqlite-journal</string>
+		<string>${ApplicationSupport}/cedar-sandbox.sqlite-wal</string>
+		<string>${ApplicationSupport}/cedar-sandbox.sqlite-shm</string>
+	</array>
+</dict>
+</plist>
