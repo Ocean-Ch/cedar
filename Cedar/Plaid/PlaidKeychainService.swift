@@ -102,12 +102,26 @@ struct PlaidKeychainService {
     /// therefore read as production — acceptable, since the cleanup path
     /// retires them.
     func allAccessTokenTags() -> [String] {
-        let suffix = PlaidEnvironment.current.keychainSuffix
         // Both namespaces, unioned: a token written before the data protection
         // migration is still a live Plaid Item, and missing it here would make
         // orphan detection offer to re-Link a bank Cedar can already reach.
+        accessTokenTags(in: [Self.syncedNamespace, Self.legacyNamespace])
+    }
+
+    /// Whether the iCloud Keychain holds an access token for the current
+    /// environment. On a device with an empty ledger, that means a bank was
+    /// linked somewhere else: Cedar is set up on another device. Only the
+    /// synced namespace counts. A token left in this Mac's own login keychain
+    /// by an older, unsigned Cedar says nothing about other devices.
+    /// Attributes only, so it never prompts.
+    func hasSyncedAccessTokens() -> Bool {
+        !accessTokenTags(in: [Self.syncedNamespace]).isEmpty
+    }
+
+    private func accessTokenTags(in namespaces: [[String: Any]]) -> [String] {
+        let suffix = PlaidEnvironment.current.keychainSuffix
         var accounts: Set<String> = []
-        for namespace in [Self.syncedNamespace, Self.legacyNamespace] {
+        for namespace in namespaces {
             var query = self.query(account: nil, in: namespace)
             query[kSecReturnAttributes as String] = kCFBooleanTrue as Any
             query[kSecMatchLimit as String] = kSecMatchLimitAll

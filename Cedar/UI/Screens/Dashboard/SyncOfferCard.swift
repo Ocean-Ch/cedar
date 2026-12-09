@@ -6,7 +6,10 @@ import SwiftUI
 // something worth a tap:
 //   • a device with a ledger and no sync key yet: start syncing it;
 //   • an empty device whose iCloud Keychain already brought a key: use the
-//     ledger the other device syncs.
+//     ledger the other device syncs;
+//   • an empty device with no key yet, while Cedar looks set up on another
+//     device: a hint pointing there, with nothing to tap but "Not Now". It
+//     turns into "Use It" by itself once the key arrives.
 // Nothing leaves the device until the tap. "Not Now" hides it for good on
 // this device; Settings → Sync keeps every option.
 
@@ -65,10 +68,12 @@ struct SyncOfferCard: View {
 
     private func buttons(_ offer: CloudSyncCoordinator.Offer) -> some View {
         HStack(spacing: AppSpacing.md) {
-            PillButton(icon: nil, label: sync.isWorking ? "Turning On…" : accept(offer), style: .primary) {
-                sync.acceptOffer()
+            if let accept = accept(offer) {
+                PillButton(icon: nil, label: sync.isWorking ? "Turning On…" : accept, style: .primary) {
+                    sync.acceptOffer()
+                }
+                .disabled(sync.isWorking)
             }
-            .disabled(sync.isWorking)
             Button("Not Now") { sync.dismissOffer() }
                 .buttonStyle(.plain)
                 .appLabelStyle()
@@ -82,6 +87,7 @@ struct SyncOfferCard: View {
         switch offer {
         case .turnOn: "Use this ledger on your other devices too"
         case .useSyncedLedger: "Your ledger from your other device is ready"
+        case .setUpElsewhere: "Using Cedar on another device?"
         }
     }
 
@@ -91,13 +97,18 @@ struct SyncOfferCard: View {
             "Sync keeps your Mac and iPhone the same. It's encrypted on this device first, so the sync server can't read it."
         case .useSyncedLedger:
             "Use it here to bring over your accounts, transactions and rules. Each device still fetches from your banks itself."
+        case .setUpElsewhere:
+            "Turn on sync there, from its dashboard or Settings → Sync. Your ledger will show up here a minute or so later."
         }
     }
 
-    private func accept(_ offer: CloudSyncCoordinator.Offer) -> String {
+    /// The main button's label; nil for the hint, where the step happens on
+    /// the other device.
+    private func accept(_ offer: CloudSyncCoordinator.Offer) -> String? {
         switch offer {
         case .turnOn: "Turn On Sync"
         case .useSyncedLedger: "Use It"
+        case .setUpElsewhere: nil
         }
     }
 }

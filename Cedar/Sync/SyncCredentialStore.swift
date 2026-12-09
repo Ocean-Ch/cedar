@@ -38,6 +38,19 @@ struct SyncCredentialStore: Sendable {
         }
     }
 
+    /// Whether this build can use the iCloud Keychain at all. An unsigned
+    /// (ad-hoc) build has no keychain access group, and the data protection
+    /// keychain refuses it every read with `errSecMissingEntitlement`. Then
+    /// the key can never arrive here, however long you wait. Asks for
+    /// attributes only, so it reads no secret and never prompts.
+    var isReachable: Bool {
+        var query = baseQuery
+        query[kSecReturnAttributes as String] = kCFBooleanTrue as Any
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        return SecItemCopyMatching(query as CFDictionary, &result) != errSecMissingEntitlement
+    }
+
     func save(_ credentials: SyncCredentials) throws {
         let data = try JSONEncoder().encode(credentials)
         // Readable while the screen is locked (after the first unlock since

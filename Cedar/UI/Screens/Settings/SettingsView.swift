@@ -1002,7 +1002,7 @@ private extension SettingsView {
                         PillButton(icon: nil, label: "Turn Off", style: .destructive) {
                             sync.turnOff()
                         }
-                    } else {
+                    } else if sync.canUseKeychain {
                         PillButton(icon: "arrow.up.circle", label: "Start with This Device", style: .secondary) {
                             sync.turnOnWithThisDevice()
                         }
@@ -1021,6 +1021,9 @@ private extension SettingsView {
         let sync = viewModel.cloudSync
         guard sync.isEnabled else {
             if sync.isWorking { return "Turning on…" }
+            if !sync.canUseKeychain {
+                return "Sync needs a signed copy of Cedar. This copy isn't signed, so it can't use your iCloud Keychain, which is how the sync key reaches your devices. Everything else works as usual, and your data stays on this Mac."
+            }
             return "Keep this ledger the same on your Mac and iPhone. Everything is encrypted on this device before it leaves, with a key only your devices have (it travels in your iCloud Keychain), so the sync server can't read it. Start with the device whose ledger you want to keep; on the others, use the synced ledger. Each device still fetches from your banks itself."
         }
         if sync.isWorking { return "On. Syncing…" }
