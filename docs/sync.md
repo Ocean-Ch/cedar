@@ -270,13 +270,31 @@ foreground):
 - **A device with a ledger of its own whose iCloud Keychain brought a key**
   (a phone that was in use before the Mac turned sync on): "Use It" takes the
   synced ledger after a confirmation, since it replaces this device's.
-- **No offer** for an empty device without a key. It is probably a second
-  device whose key hasn't arrived yet, and a new key there would replace the
-  first device's. For the same reason, "Turn On Sync" checks for a key again
-  when tapped and switches to the synced-ledger offer if one has arrived.
+- **An empty device without a key** is never offered a turn-on. It is
+  probably a second device whose key hasn't arrived yet, and a new key there
+  would replace the first device's. For the same reason, "Turn On Sync"
+  checks for a key again when tapped and switches to the synced-ledger offer
+  if one has arrived. If Cedar looks set up on another device (the iCloud
+  Keychain holds a bank access token for this environment), it shows a hint
+  instead: "Using Cedar on another device?", pointing at that device's
+  dashboard or Settings → Sync. The hint has no button to accept. It looks
+  for the key again every 20 seconds and turns into "Use It" once the key
+  arrives. With no sign of another device it shows nothing, since it's most
+  likely someone's first device.
 
-"Not Now" and Turn Off hide the offer on that device for good. Settings → Sync
-keeps every option.
+"Not Now" and Turn Off hide the offer on that device for good. On the hint,
+"Not Now" hides only the hint, so "Use It" still appears when the key arrives.
+Settings → Sync keeps every option.
+
+**Unsigned builds can't sync.** The iCloud Keychain needs the app's
+`keychain-access-groups` entitlement, and an ad-hoc signed build (the default
+from `scripts/build-release.sh` with no signing variables) can't carry it, so
+every read is refused with `errSecMissingEntitlement` (-34018). The key could
+already be in the user's iCloud Keychain and this build would never see it.
+`SyncCredentialStore.isReachable` detects this. The dashboard then shows no
+offer, and Settings → Sync explains that sync needs a signed copy instead of
+showing buttons that can only fail. To check a build: `codesign -dvvv
+Cedar.app` shows `Signature=adhoc` and no `TeamIdentifier`.
 
 Merging two independent ledgers row by row is not built. For one user it
 isn't worth it.

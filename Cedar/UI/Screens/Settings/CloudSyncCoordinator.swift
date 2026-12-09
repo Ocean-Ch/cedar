@@ -25,6 +25,9 @@ final class CloudSyncCoordinator {
     private(set) var appliedGeneration = 0
     /// The nudge the dashboard shows while sync is off, if any.
     private(set) var offer: Offer?
+    /// False in an unsigned build: it can't use the iCloud Keychain, so the
+    /// sync key never reaches it and sync can't be turned on here.
+    let canUseKeychain: Bool
 
     private let store: SyncStoreProtocol
     private let ledger: String
@@ -33,18 +36,31 @@ final class CloudSyncCoordinator {
     private let sharedServer: URL
     private var engine: LedgerSyncEngine?
     private var checkingOffer = false
+    /// Whether Cedar looks set up on another device, read when this device is
+    /// empty and has no key yet. Decides whether the hint card shows.
+    private let otherDeviceSignal: () -> Bool
+    /// While the hint is up, the next look for the key.
+    private var recheck: Task<Void, Never>?
+
+    /// How often the hint looks again for the key. Once the other device
+    /// turns sync on, the iCloud Keychain usually brings the key within a
+    /// minute, and the hint turns into "Use It" on its own.
+    private static let recheckInterval: Duration = .seconds(20)
 
     init(
         store: SyncStoreProtocol,
         ledger: String,
         serverOverride: URL? = PlaidEnvironment.syncServerOverride,
-        sharedServer: URL = PlaidEnvironment.sharedSyncServer
+        sharedServer: URL = PlaidEnvironment.sharedSyncServer,
+        otherDeviceSignal: @escaping () -> Bool = { false }
     ) {
         self.store = store
         self.ledger = ledger
         self.serverOverride = serverOverride
         self.sharedServer = sharedServer
+        self.otherDeviceSignal = otherDeviceSignal
         self.credentials = SyncCredentialStore(account: serverOverride == nil ? "ledger" : "ledger-debug-override")
+        self.canUseKeychain = credentials.isReachable
         self.isEnabled = ((try? store.loadState(key: Self.enabledKey)) ?? nil) != nil
     }
 
@@ -83,18 +99,27 @@ final class CloudSyncCoordinator {
         /// syncs one. Taking the synced one replaces this device's, so the
         /// card confirms first.
         case replaceWithSyncedLedger
+        /// This device is empty, has no key, and Cedar looks set up on
+        /// another device: point there. Nothing to accept; the turn-on
+        /// happens on the other device.
+        case setUpElsewhere
     }
 
-    /// Which offer fits. An empty device with no key yet gets none: it's
-    /// probably a second device whose key is still on its way through the
-    /// iCloud Keychain, and starting a new ledger there would replace the key
-    /// the first device uses.
-    nonisolated static func offer(hasLedger: Bool, hasKey: Bool, syncedLedgerExists: Bool) -> Offer? {
+    /// Which offer fits. An empty device with no key yet is never offered a
+    /// turn-on: it's probably a second device whose key is still on its way
+    /// through the iCloud Keychain, and starting a new ledger there would
+    /// replace the key the first device uses. When Cedar looks set up on
+    /// another device, it gets a hint that points there instead. With no
+    /// sign of another device it gets nothing: it's most likely someone's
+    /// first device, with nothing to sync yet.
+    nonisolated static func offer(
+        hasLedger: Bool, hasKey: Bool, syncedLedgerExists: Bool, otherDeviceLikely: Bool
+    ) -> Offer? {
         switch (hasLedger, hasKey) {
         case (true, false): return .turnOn
         case (false, true): return syncedLedgerExists ? .useSyncedLedger : nil
         case (true, true): return syncedLedgerExists ? .replaceWithSyncedLedger : nil
-        case (false, false): return nil
+        case (false, false): return otherDeviceLikely ? .setUpElsewhere : nil
         }
     }
 
@@ -112,23 +137,30 @@ final class CloudSyncCoordinator {
             turnOnWithThisDevice()
         case .useSyncedLedger, .replaceWithSyncedLedger:
             turnOnWithSyncedLedger()
-        case nil:
+        case .setUpElsewhere, nil:
             break
         }
     }
 
     /// "Not Now": this device doesn't offer again. Settings still has it all.
+    /// Dismissing the hint hides only the hint: when the key does arrive,
+    /// "Use It" still shows, since that one is a real choice.
     func dismissOffer() {
-        UserDefaults.standard.set(true, forKey: offerDismissedKey)
+        let key = offer == .setUpElsewhere ? hintDismissedKey : offerDismissedKey
+        UserDefaults.standard.set(true, forKey: key)
+        recheck?.cancel()
         offer = nil
     }
 
     private var offerDismissedKey: String { "cedar.sync.offerDismissed.\(ledger)" }
+    private var hintDismissedKey: String { "cedar.sync.hintDismissed.\(ledger)" }
 
     /// Works out the offer quietly: a failed check just shows nothing.
     private func refreshOffer() {
         guard !isEnabled, !isWorking, !checkingOffer else { return }
-        guard !UserDefaults.standard.bool(forKey: offerDismissedKey) else {
+        // An unsigned build can't sync at all: Settings says why, and the
+        // dashboard stays quiet rather than offering what can only fail.
+        guard canUseKeychain, !UserDefaults.standard.bool(forKey: offerDismissedKey) else {
             offer = nil
             return
         }
@@ -142,8 +174,26 @@ final class CloudSyncCoordinator {
                 let transport = makeTransport(server: saved.serverURL, secret: saved.secret)
                 syncedLedgerExists = ((try? await transport.epoch(ledger: ledger)) ?? nil) != nil
             }
+            let otherDeviceLikely = !hasLedger && saved == nil
+                && !UserDefaults.standard.bool(forKey: hintDismissedKey)
+                && otherDeviceSignal()
             guard !isEnabled else { return }
-            offer = Self.offer(hasLedger: hasLedger, hasKey: saved != nil, syncedLedgerExists: syncedLedgerExists)
+            offer = Self.offer(
+                hasLedger: hasLedger, hasKey: saved != nil,
+                syncedLedgerExists: syncedLedgerExists, otherDeviceLikely: otherDeviceLikely)
+            scheduleRecheck()
+        }
+    }
+
+    /// While the hint is up, keep looking for the key, so it turns into
+    /// "Use It" without a relaunch once the other device turns sync on.
+    private func scheduleRecheck() {
+        recheck?.cancel()
+        guard offer == .setUpElsewhere else { return }
+        recheck = Task { [weak self] in
+            try? await Task.sleep(for: Self.recheckInterval)
+            guard !Task.isCancelled else { return }
+            self?.refreshOffer()
         }
     }
 
@@ -170,6 +220,7 @@ final class CloudSyncCoordinator {
             try store.saveState(Data([1]), key: Self.enabledKey)
             isEnabled = true
             offer = nil
+            recheck?.cancel()
             startEngine()
         }
     }
@@ -192,6 +243,7 @@ final class CloudSyncCoordinator {
             try store.saveState(Data([1]), key: Self.enabledKey)
             isEnabled = true
             offer = nil
+            recheck?.cancel()
             appliedGeneration += 1
             startEngine()
         }

@@ -2018,7 +2018,8 @@ extension DebugServer {
             ledger: PlaidEnvironment.current.syncLedgerName,
             outbox: try container.syncStore.outboxEntries().count,
             appliedGeneration: sync.appliedGeneration,
-            offer: sync.offer?.rawValue)
+            offer: sync.offer?.rawValue,
+            canUseKeychain: sync.canUseKeychain)
     }
 
     /// The Settings → Sync buttons. They start work and return; poll
@@ -2049,6 +2050,8 @@ private struct CloudSyncDTO: Encodable {
     let outbox: Int
     let appliedGeneration: Int
     let offer: String?
+    /// False in an unsigned build, which can't reach the iCloud Keychain.
+    let canUseKeychain: Bool
 }
 
 // MARK: - Response DTOs

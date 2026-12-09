@@ -8,7 +8,10 @@ import SwiftUI
 //   • an empty device whose iCloud Keychain already brought a key: use the
 //     ledger the other device syncs;
 //   • a device with a ledger of its own and that key: use the synced ledger
-//     instead, after confirming, since it replaces this device's.
+//     instead, after confirming, since it replaces this device's;
+//   • an empty device with no key yet, while Cedar looks set up on another
+//     device: a hint pointing there, with nothing to tap but "Not Now". It
+//     turns into "Use It" by itself once the key arrives.
 // Nothing leaves the device until the tap. "Not Now" hides it for good on
 // this device; Settings → Sync keeps every option.
 
@@ -74,14 +77,16 @@ struct SyncOfferCard: View {
 
     private func buttons(_ offer: CloudSyncCoordinator.Offer) -> some View {
         HStack(spacing: AppSpacing.md) {
-            PillButton(icon: nil, label: sync.isWorking ? "Turning On…" : accept(offer), style: .primary) {
-                if offer == .replaceWithSyncedLedger {
-                    confirmReplace = true
-                } else {
-                    sync.acceptOffer()
+            if let accept = accept(offer) {
+                PillButton(icon: nil, label: sync.isWorking ? "Turning On…" : accept, style: .primary) {
+                    if offer == .replaceWithSyncedLedger {
+                        confirmReplace = true
+                    } else {
+                        sync.acceptOffer()
+                    }
                 }
+                .disabled(sync.isWorking)
             }
-            .disabled(sync.isWorking)
             Button("Not Now") { sync.dismissOffer() }
                 .buttonStyle(.plain)
                 .appLabelStyle()
@@ -96,6 +101,7 @@ struct SyncOfferCard: View {
         case .turnOn: "Use this ledger on your other devices too"
         case .useSyncedLedger: "Your ledger from your other device is ready"
         case .replaceWithSyncedLedger: "Your other device syncs its ledger"
+        case .setUpElsewhere: "Using Cedar on another device?"
         }
     }
 
@@ -107,13 +113,18 @@ struct SyncOfferCard: View {
             "Use it here to bring over your accounts, transactions and rules. Each device still fetches from your banks itself."
         case .replaceWithSyncedLedger:
             "Use it here too, so both stay the same from now on. It replaces this device's ledger."
+        case .setUpElsewhere:
+            "Turn on sync there, from its dashboard or Settings → Sync. Your ledger will show up here a minute or so later."
         }
     }
 
-    private func accept(_ offer: CloudSyncCoordinator.Offer) -> String {
+    /// The main button's label; nil for the hint, where the step happens on
+    /// the other device.
+    private func accept(_ offer: CloudSyncCoordinator.Offer) -> String? {
         switch offer {
         case .turnOn: "Turn On Sync"
         case .useSyncedLedger, .replaceWithSyncedLedger: "Use It"
+        case .setUpElsewhere: nil
         }
     }
 }

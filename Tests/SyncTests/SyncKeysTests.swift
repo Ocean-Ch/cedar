@@ -37,15 +37,24 @@ final class SyncKeysTests: XCTestCase {
 
     func test_syncOffer_onlyWhereATapIsSafe() {
         typealias C = CloudSyncCoordinator
-        XCTAssertEqual(C.offer(hasLedger: true, hasKey: false, syncedLedgerExists: false), .turnOn)
-        XCTAssertEqual(C.offer(hasLedger: false, hasKey: true, syncedLedgerExists: true), .useSyncedLedger)
-        // An empty device whose key hasn't arrived: starting a ledger there
-        // would replace the key the other device uses.
-        XCTAssertNil(C.offer(hasLedger: false, hasKey: false, syncedLedgerExists: false))
-        XCTAssertNil(C.offer(hasLedger: false, hasKey: true, syncedLedgerExists: false))
+        func offer(ledger: Bool, key: Bool, synced: Bool = false, other: Bool = false) -> C.Offer? {
+            C.offer(hasLedger: ledger, hasKey: key, syncedLedgerExists: synced, otherDeviceLikely: other)
+        }
+        XCTAssertEqual(offer(ledger: true, key: false), .turnOn)
+        XCTAssertEqual(offer(ledger: false, key: true, synced: true), .useSyncedLedger)
+        // An empty device whose key hasn't arrived is never offered a turn-on:
+        // starting a ledger there would replace the key the other device uses.
+        XCTAssertNil(offer(ledger: false, key: false))
+        XCTAssertNil(offer(ledger: false, key: true))
+        // ...but when Cedar looks set up elsewhere, it points there.
+        XCTAssertEqual(offer(ledger: false, key: false, other: true), .setUpElsewhere)
+        // The hint is only for empty devices without a key.
+        XCTAssertEqual(offer(ledger: true, key: false, other: true), .turnOn)
+        XCTAssertEqual(offer(ledger: false, key: true, synced: true, other: true), .useSyncedLedger)
         // A device with its own ledger and a key: offer the synced one (the
         // card confirms, since it replaces this device's).
-        XCTAssertEqual(C.offer(hasLedger: true, hasKey: true, syncedLedgerExists: true), .replaceWithSyncedLedger)
-        XCTAssertNil(C.offer(hasLedger: true, hasKey: true, syncedLedgerExists: false))
+        XCTAssertEqual(offer(ledger: true, key: true, synced: true), .replaceWithSyncedLedger)
+        XCTAssertEqual(offer(ledger: true, key: true, synced: true, other: true), .replaceWithSyncedLedger)
+        XCTAssertNil(offer(ledger: true, key: true, synced: false))
     }
 }

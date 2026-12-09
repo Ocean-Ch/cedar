@@ -61,7 +61,10 @@ class DependencyContainer {
     /// and Settings.
     @MainActor lazy var cloudSync: CloudSyncCoordinator = CloudSyncCoordinator(
         store: syncStore,
-        ledger: PlaidEnvironment.current.syncLedgerName
+        ledger: PlaidEnvironment.current.syncLedgerName,
+        // Bank tokens in the iCloud Keychain with an empty ledger here: Cedar
+        // is set up on another device.
+        otherDeviceSignal: { [plaidKeychain] in plaidKeychain.hasSyncedAccessTokens() }
     )
 
     #if DEBUG
