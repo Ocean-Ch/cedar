@@ -15,7 +15,10 @@
 	  other's items; this is the app's own default group, not cross-app
 	  Keychain Sharing.
 
-	  The iPhone app's entitlements. The Mac app has its own pair,
+	  The iPhone app's entitlements, and the Mac app's in the Test
+	  configuration: the unit-test host must not be sandboxed, or running the
+	  tests would move the real ledger into the sandbox container (see
+	  project.yml). The Mac app's Run and Release builds use their own pair,
 	  Cedar-macOS.entitlements and Cedar-macOS-Debug.entitlements, which add
 	  the App Sandbox and declare this same group. Declaring the group is also
 	  what makes Xcode attach a provisioning profile to the Mac build: macOS

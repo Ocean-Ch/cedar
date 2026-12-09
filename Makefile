@@ -10,6 +10,11 @@ XCODE_DEVELOPER_DIR ?= $(shell [ -d /Applications/Xcode.app/Contents/Developer ]
 # `devicectl`'s identifier is a CoreDevice UUID, not the UDID xcodebuild uses.
 PICK_IPHONE = xcrun devicectl list devices --json-output - 2>/dev/null | python3 -c "import json,sys;d=json.load(sys.stdin).get('result',{}).get('devices',[]);i=[x['identifier'] for x in d if x.get('hardwareProperties',{}).get('platform')=='iOS' and x.get('connectionProperties',{}).get('tunnelState')!='unavailable'];print(i[0] if len(i)==1 else '')"
 
+# This launches the sandboxed Debug build. On a Mac that has never run a
+# sandboxed Cedar, its first launch moves every database, the real
+# cedar.sqlite included, from ~/Library/Application Support/ into the sandbox
+# container (docs/mac-distribution.md).
+#
 # Builds and launches the Cedar-Mock scheme, which seeds synthetic
 # multi-currency (CAD + USD) demo data into the isolated cedar-mock.sqlite on
 # first launch (MockDataSeeder). Safe to re-run: seeding is a no-op once that

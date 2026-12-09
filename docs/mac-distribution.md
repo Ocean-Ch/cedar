@@ -49,7 +49,9 @@ The DMG stays for people who can't or won't use TestFlight.
 ## The App Sandbox
 
 TestFlight and the Mac App Store accept only sandboxed apps, so the `Cedar`
-target is sandboxed in every configuration:
+target is sandboxed when it runs from Xcode (Debug) and when it ships
+(Release). It isn't sandboxed in the Test configuration (see
+[Tests never move the ledger](#tests-never-move-the-ledger)).
 
 | Entitlement | Why | File |
 | --- | --- | --- |
@@ -61,7 +63,22 @@ target is sandboxed in every configuration:
 
 The Release file is `Config/Cedar-macOS.entitlements` and the Debug file is
 `Config/Cedar-macOS-Debug.entitlements`. `Config/Cedar.entitlements` is the
-iPhone app's.
+iPhone app's, and the Mac test host's.
+
+### Tests never move the ledger
+
+The unit tests run inside `Cedar.app`. If that host were sandboxed, the first
+`xcodebuild test` on a Mac would move the real ledger into the container
+without anyone noticing, and agents run the tests all the time. So
+`project.yml` has a third configuration, **Test**. It's a copy of Debug, with
+`DEBUG` and testability on, but the Mac app signs with
+`Config/Cedar.entitlements` (just the keychain group, no sandbox). Every
+scheme's test action uses it. Run stays on Debug and archive on Release, both
+sandboxed.
+
+A Test build behaves like the pre-sandbox app: it opens
+`~/Library/Application Support/`. The test schemes set
+`CEDAR_PLAID_ENV=mock`, so tests only ever touch `cedar-mock.sqlite`.
 
 ### Where the data lives now
 
@@ -130,8 +147,18 @@ this when Terminal is refused.
    `~/Library/Application Support/cedar.sqlite` and starts an empty one.
    Going back to the DMG isn't supported.
 
-On the maintainer's Mac, the first sandboxed launch, whether from Xcode,
-`xcodebuild test` or TestFlight, does the move.
+On a developer's Mac, the move comes from the first sandboxed launch, and
+there are three ways to get one:
+
+- **Run** in Xcode (Debug);
+- **`make mock`**, which builds and launches the Debug build;
+- installing the build from **TestFlight**.
+
+Running the tests never does it. Quit any unsandboxed Cedar first: the
+unsigned DMG, or an older build from before the sandbox. After the move, an
+unsandboxed build opens an empty ledger in the old place. Don't tap **Start
+with This Device** in that empty copy: it would replace the synced ledger on
+every device with an empty one.
 
 ### Mixing signatures
 
