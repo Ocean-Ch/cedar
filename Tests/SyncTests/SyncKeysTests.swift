@@ -51,8 +51,10 @@ final class SyncKeysTests: XCTestCase {
         // The hint is only for empty devices without a key.
         XCTAssertEqual(offer(ledger: true, key: false, other: true), .turnOn)
         XCTAssertEqual(offer(ledger: false, key: true, synced: true, other: true), .useSyncedLedger)
-        // A device with its own ledger and a key: choosing is Settings' job.
-        XCTAssertNil(offer(ledger: true, key: true, synced: true))
-        XCTAssertNil(offer(ledger: true, key: true, synced: true, other: true))
+        // A device with its own ledger and a key: offer the synced one (the
+        // card confirms, since it replaces this device's).
+        XCTAssertEqual(offer(ledger: true, key: true, synced: true), .replaceWithSyncedLedger)
+        XCTAssertEqual(offer(ledger: true, key: true, synced: true, other: true), .replaceWithSyncedLedger)
+        XCTAssertNil(offer(ledger: true, key: true, synced: false))
     }
 }

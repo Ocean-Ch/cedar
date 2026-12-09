@@ -95,6 +95,10 @@ final class CloudSyncCoordinator {
         case turnOn
         /// This device is empty, and another device already syncs a ledger.
         case useSyncedLedger
+        /// This device has a ledger of its own, and another device already
+        /// syncs one. Taking the synced one replaces this device's, so the
+        /// card confirms first.
+        case replaceWithSyncedLedger
         /// This device is empty, has no key, and Cedar looks set up on
         /// another device: point there. Nothing to accept; the turn-on
         /// happens on the other device.
@@ -107,25 +111,34 @@ final class CloudSyncCoordinator {
     /// replace the key the first device uses. When Cedar looks set up on
     /// another device, it gets a hint that points there instead. With no
     /// sign of another device it gets nothing: it's most likely someone's
-    /// first device, with nothing to sync yet. A device with a ledger and a
-    /// key (sync turned off, or a ledger of its own beside a synced one)
-    /// gets nothing either: choosing between two ledgers belongs in Settings.
+    /// first device, with nothing to sync yet.
     nonisolated static func offer(
         hasLedger: Bool, hasKey: Bool, syncedLedgerExists: Bool, otherDeviceLikely: Bool
     ) -> Offer? {
         switch (hasLedger, hasKey) {
         case (true, false): return .turnOn
         case (false, true): return syncedLedgerExists ? .useSyncedLedger : nil
+        case (true, true): return syncedLedgerExists ? .replaceWithSyncedLedger : nil
         case (false, false): return otherDeviceLikely ? .setUpElsewhere : nil
-        case (true, true): return nil
         }
     }
 
     func acceptOffer() {
         switch offer {
-        case .turnOn: turnOnWithThisDevice()
-        case .useSyncedLedger: turnOnWithSyncedLedger()
-        case .setUpElsewhere, nil: break
+        case .turnOn:
+            // The key may have arrived from another device since the card
+            // appeared. Starting with this device then would replace the
+            // ledger that device syncs, so look again instead.
+            if ((try? credentials.load()) ?? nil) != nil {
+                offer = nil
+                refreshOffer()
+                return
+            }
+            turnOnWithThisDevice()
+        case .useSyncedLedger, .replaceWithSyncedLedger:
+            turnOnWithSyncedLedger()
+        case .setUpElsewhere, nil:
+            break
         }
     }
 
@@ -157,7 +170,7 @@ final class CloudSyncCoordinator {
             guard let hasLedger = try? store.hasLedgerData() else { return }
             let saved = (try? credentials.load()) ?? nil
             var syncedLedgerExists = false
-            if !hasLedger, let saved {
+            if let saved {
                 let transport = makeTransport(server: saved.serverURL, secret: saved.secret)
                 syncedLedgerExists = ((try? await transport.epoch(ledger: ledger)) ?? nil) != nil
             }
@@ -236,7 +249,11 @@ final class CloudSyncCoordinator {
         }
     }
 
+    /// Also stops the dashboard offering sync again on this device: turning
+    /// it off was a choice.
     func turnOff() {
+        UserDefaults.standard.set(true, forKey: offerDismissedKey)
+        offer = nil
         let engine = self.engine
         self.engine = nil
         Task { await engine?.stop() }
