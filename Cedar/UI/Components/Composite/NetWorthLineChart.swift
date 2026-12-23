@@ -18,9 +18,10 @@ struct NetWorthDataPoint: Identifiable {
 //   The current total lives in the dashboard hero; hover surfaces specifics.
 // • Y-domain padded tightly around min/max instead of anchored to zero, so
 //   a flat 40k line doesn't hug the top of the card and read as empty.
-// • Crosshair on hover (macOS pointer): vertical line + filled dot at the
-//   nearest day, and the hovered point is published via `onHover` so the
-//   card header can swap its caption for a live amount + date readout.
+// • Crosshair on hover (macOS pointer) or a sideways finger drag (iOS):
+//   vertical line + filled dot at the nearest day, and the hovered point is
+//   published via `onHover` so the header can swap its caption for a live
+//   amount + date readout.
 
 struct NetWorthLineChart: View {
     let dataPoints: [NetWorthDataPoint]
@@ -100,27 +101,32 @@ struct NetWorthLineChart: View {
             let plot = geo[plotAnchor]
 
             ZStack(alignment: .topLeading) {
-                Color.clear
+                let capture = Color.clear
                     .contentShape(Rectangle())
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let location):
-                            let xInPlot = location.x - plot.minX
-                            guard xInPlot >= 0, xInPlot <= plot.width else {
-                                clearHover()
-                                return
-                            }
-                            if let date: Date = proxy.value(atX: xInPlot),
-                               let nearest = nearestPoint(to: date) {
-                                if nearest.id != hoveredPoint?.id {
-                                    hoveredPoint = nearest
-                                    onHover?(nearest)
-                                }
-                            }
+                            updateHover(atX: location.x, plot: plot, proxy: proxy, clampToPlot: false)
                         case .ended:
                             clearHover()
                         }
                     }
+
+                #if os(iOS)
+                // Touch: a sideways drag scrubs; lifting the finger clears,
+                // like the Stocks chart. Vertical swipes still scroll the page.
+                capture
+                    .gesture(HorizontalScrubGesture(
+                        onChanged: { location in
+                            updateHover(atX: location.x, plot: plot, proxy: proxy, clampToPlot: true)
+                        },
+                        onEnded: clearHover
+                    ))
+                    // Tick per day crossed; none when the finger lifts.
+                    .sensoryFeedback(.selection, trigger: hoveredPoint?.date) { _, new in new != nil }
+                #else
+                capture
+                #endif
 
                 if let point = hoveredPoint,
                    let xRel = proxy.position(forX: point.date),
@@ -155,6 +161,25 @@ struct NetWorthLineChart: View {
                 }
             }
         }
+    }
+
+    /// Moves the crosshair to the day nearest `x` (in the overlay's space).
+    /// A pointer leaving the plot clears the hover; a finger dragged past
+    /// either end pins to that end instead, so scrubbing never drops out.
+    private func updateHover(atX x: CGFloat, plot: CGRect, proxy: ChartProxy, clampToPlot: Bool) {
+        var xInPlot = x - plot.minX
+        if clampToPlot {
+            xInPlot = min(max(xInPlot, 0), plot.width)
+        } else if xInPlot < 0 || xInPlot > plot.width {
+            clearHover()
+            return
+        }
+        guard let date: Date = proxy.value(atX: xInPlot),
+              let nearest = nearestPoint(to: date),
+              nearest.id != hoveredPoint?.id
+        else { return }
+        hoveredPoint = nearest
+        onHover?(nearest)
     }
 
     private func clearHover() {

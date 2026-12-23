@@ -31,6 +31,7 @@ struct iPhoneDashboardView: View {
     var onNavigateToReview: () -> Void
 
     @State private var selectedChartRange: ChartRange = .allTime
+    @State private var scrubbedPoint: NetWorthDataPoint?
     @State private var editingTransaction: Transaction?
     @State private var pendingDelete: Transaction?
 
@@ -142,35 +143,26 @@ private extension iPhoneDashboardView {
     var trajectory: some View {
         let window = chartWindow
         return VStack(alignment: .leading, spacing: AppSpacing.md) {
-            // Range readout, trailing — the desktop card's idle readout.
+            // Trailing readout, as on the desktop card: the range delta when
+            // idle, the scrubbed day's amount + date while a finger drags the
+            // chart. Both stay laid out so the taller one reserves the height
+            // and scrubbing never nudges the chart down.
             HStack {
                 Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    if let delta = window.delta {
-                        HStack(spacing: 4) {
-                            Image(systemName: delta.isPositive ? "arrow.up.right" : "arrow.down.right")
-                                .font(.system(size: 9, weight: .semibold))
-                            Text(delta.label)
-                                .appLabelStyle()
-                                .monospacedDigit()
-                            Text("·")
-                                .appLabelStyle()
-                                .opacity(0.5)
-                            Text(selectedChartRange.contextLabel)
-                                .appLabelStyle()
-                        }
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                    }
-                    if let caption = window.trackingSinceCaption {
-                        Text(caption)
-                            .appLabelStyle()
-                            .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
-                    }
+                ZStack(alignment: .topTrailing) {
+                    scrubReadout
+                        .opacity(scrubbedPoint == nil ? 0 : 1)
+                    rangeReadout(window)
+                        .opacity(scrubbedPoint == nil ? 1 : 0)
                 }
             }
             .frame(minHeight: 14)
 
-            NetWorthLineChart(dataPoints: window.points, xDomain: window.domain)
+            NetWorthLineChart(
+                dataPoints: window.points,
+                xDomain: window.domain,
+                onHover: { scrubbedPoint = $0 }
+            )
                 .frame(height: 190)
 
             SegmentedPillPicker(
@@ -178,6 +170,49 @@ private extension iPhoneDashboardView {
                 selection: $selectedChartRange
             )
             .frame(maxWidth: .infinity, alignment: .center)
+        }
+        .onChange(of: selectedChartRange) { _, _ in
+            // A range switch redraws the line; a stale point can't linger.
+            scrubbedPoint = nil
+        }
+    }
+
+    var scrubReadout: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text((scrubbedPoint?.amount ?? 0).formatted(
+                .currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0))
+            ))
+                .font(.appHeadlineSm)
+                .foregroundStyle(Color.appPrimary)
+                .monospacedDigit()
+            Text((scrubbedPoint?.date ?? Date()).formatted(.dateTime.month(.abbreviated).day().year()))
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.9))
+        }
+    }
+
+    func rangeReadout(_ window: NetWorthChartWindow) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if let delta = window.delta {
+                HStack(spacing: 4) {
+                    Image(systemName: delta.isPositive ? "arrow.up.right" : "arrow.down.right")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(delta.label)
+                        .appLabelStyle()
+                        .monospacedDigit()
+                    Text("·")
+                        .appLabelStyle()
+                        .opacity(0.5)
+                    Text(selectedChartRange.contextLabel)
+                        .appLabelStyle()
+                }
+                .foregroundStyle(Color.appOnSurfaceVariant)
+            }
+            if let caption = window.trackingSinceCaption {
+                Text(caption)
+                    .appLabelStyle()
+                    .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.85))
+            }
         }
     }
 }
