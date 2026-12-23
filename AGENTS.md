@@ -178,5 +178,9 @@ curl -s http://127.0.0.1:8722/reports/networth # CAD balances converted into the
   screens actually render — not just raw rows.
 - DEBUG-only: `DebugServer.swift` / `DebugQueryService.swift` are wrapped in
   `#if DEBUG` and never ship in Release.
-- After editing `project.yml`, run `xcodegen generate` (the `.xcodeproj` is
-  generated and gitignored).
+- Run `xcodegen generate` after editing `project.yml` **and** after any change to
+  the set of files under `Cedar/` — including pulling someone else's commits.
+  `project.yml` globs the source directories, so a stale `.xcodeproj` silently
+  omits new files and the build fails with `cannot find type 'X' in scope`
+  (plus misleading argument-mismatch errors at call sites). The `.xcodeproj` is
+  generated and gitignored, so it drifts per-machine.
