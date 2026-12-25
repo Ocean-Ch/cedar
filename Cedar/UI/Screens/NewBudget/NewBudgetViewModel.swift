@@ -75,10 +75,12 @@ final class NewBudgetViewModel {
         return value
     }
 
-    /// 0.50 / 0.75 / 0.90 / 1.00 — the four picker stops on the alert
-    /// threshold. Kept narrow on purpose; power-user customization can come
-    /// later as a free-text override.
-    static let alertOptions: [Int] = [50, 75, 90, 100]
+    /// The picker stops for when a budget starts reading as nearly spent.
+    /// A stored value between the stops (set by an agent, or by an older
+    /// default) joins them, so an edit never opens with nothing selected.
+    var alertOptions: [Int] {
+        Set([50, 75, 90, 100, alertPercent]).sorted()
+    }
 
     // MARK: - Use Cases
 
@@ -109,6 +111,12 @@ final class NewBudgetViewModel {
         self.init(container: container)
         self.mode = .edit(budgetId: budget.id)
         self.pendingSeed = budget
+    }
+
+    /// A new budget for a category the user is already looking at.
+    convenience init(container: DependencyContainer, for categoryId: UUID) {
+        self.init(container: container)
+        self.selectedCategoryId = categoryId
     }
 
     // MARK: - Default category

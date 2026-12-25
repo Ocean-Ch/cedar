@@ -109,9 +109,10 @@ struct CategoryTaxonomyCard: View {
     /// "good"). Decreases swap. New/flat reads as a neutral variant.
     private func trendColor(for metric: CategorySpendMetric) -> Color {
         let isIncome = category.kind == .income
-        guard metric.percentChange != nil else {
+        guard let change = metric.percentChange else {
             return isIncome ? Color.appPrimary : Color.appOnSurfaceVariant
         }
+        if Int((change * 100).rounded()) == 0 { return Color.appOnSurfaceVariant }
         if metric.isIncrease {
             return isIncome ? Color.appPrimary : Color.appSecondary
         } else {

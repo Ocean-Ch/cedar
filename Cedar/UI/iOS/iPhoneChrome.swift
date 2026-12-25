@@ -243,7 +243,27 @@ extension View {
 // the page margin: no separator, a rounded tonal background inset from the
 // screen edges, and the row content inset within it.
 
+/// Where a row sits in its panel — decides which corners round, so a run of
+/// List rows reads as one surface.
+enum iPhoneRowPosition {
+    case only, first, middle, last
+
+    init(index: Int, count: Int) {
+        switch (index == 0, index == count - 1) {
+        case (true, true):   self = .only
+        case (true, false):  self = .first
+        case (false, true):  self = .last
+        case (false, false): self = .middle
+        }
+    }
+
+    var topRadius: CGFloat { self == .only || self == .first ? AppRadius.xl : 0 }
+    var bottomRadius: CGFloat { self == .only || self == .last ? AppRadius.xl : 0 }
+}
+
 struct iPhoneListRowChrome: ViewModifier {
+    var position: iPhoneRowPosition = .only
+
     func body(content: Content) -> some View {
         content
             .listRowInsets(EdgeInsets(
@@ -254,9 +274,14 @@ struct iPhoneListRowChrome: ViewModifier {
             ))
             .listRowSeparator(.hidden)
             .listRowBackground(
-                RoundedRectangle(cornerRadius: AppRadius.xl)
-                    .fill(Color.appSurfaceContainerLowest)
-                    .padding(.horizontal, iPhoneLayout.margin)
+                UnevenRoundedRectangle(
+                    topLeadingRadius: position.topRadius,
+                    bottomLeadingRadius: position.bottomRadius,
+                    bottomTrailingRadius: position.bottomRadius,
+                    topTrailingRadius: position.topRadius
+                )
+                .fill(Color.appSurfaceContainerLowest)
+                .padding(.horizontal, iPhoneLayout.margin)
             )
     }
 }
@@ -274,7 +299,9 @@ struct iPhoneListSectionChrome: ViewModifier {
 }
 
 extension View {
-    func iPhoneListRow() -> some View { modifier(iPhoneListRowChrome()) }
+    func iPhoneListRow(_ position: iPhoneRowPosition = .only) -> some View {
+        modifier(iPhoneListRowChrome(position: position))
+    }
     func iPhoneListSection(bottom: CGFloat = AppSpacing.sm) -> some View {
         modifier(iPhoneListSectionChrome(bottom: bottom))
     }

@@ -8,6 +8,8 @@ import SwiftUI
 struct CategorySpendSummary {
     let spent: Double
     let budgeted: Double
+    /// The budget's own "nearly spent" point, 0…1.
+    var nearAt: Double = 0.8
 
     var remaining: Double { budgeted - spent }
     var utilization: Double { budgeted > 0 ? spent / budgeted : 0 }
@@ -92,7 +94,7 @@ struct BudgetCard: View {
                     .fixedSize()
             }
 
-            BudgetProgressBar(spent: summary.spent, total: summary.budgeted)
+            BudgetProgressBar(spent: summary.spent, total: summary.budgeted, nearAt: summary.nearAt)
 
             HStack {
                 Text(utilizationLabel)

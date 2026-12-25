@@ -376,8 +376,7 @@ final class AccountDetailViewModel {
     }
 
     private func formatCurrency(_ value: Decimal) -> String {
-        NSDecimalNumber(decimal: value).doubleValue
-            .formatted(.currency(code: account.currency).precision(.fractionLength(0)))
+        MoneyFormat.single(value, currency: account.currency, fractionDigits: 0)
     }
 
     // MARK: - Holdings formatting

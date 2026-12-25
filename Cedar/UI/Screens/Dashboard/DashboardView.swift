@@ -409,18 +409,11 @@ private extension DashboardView {
             title: "Top Categories",
             items: viewModel.topCategories,
             totalLabel: "This Month",
-            totalFormatted: topCategoriesTotalFormatted,
+            totalFormatted: viewModel.totalSpendFormatted,
             emptyMessage: "Categorize a few transactions to surface your leading spend.",
             legendColumns: 2,
             onSelect: { viewingCategory = viewModel.categoryMap[$0.id] }
         )
-    }
-
-    /// Sum of the currently-surfaced top categories. Labeled "Tracked Total" so
-    /// it's not confused with the dashboard's headline net worth.
-    var topCategoriesTotalFormatted: String {
-        let total = viewModel.topCategories.reduce(0.0) { $0 + $1.amount }
-        return total.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 }
 

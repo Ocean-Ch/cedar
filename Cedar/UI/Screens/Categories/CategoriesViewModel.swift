@@ -67,9 +67,11 @@ enum CategorySortOption: String, CaseIterable, Identifiable {
 }
 
 // MARK: - CategoriesViewModel
-// Pure taxonomy view model: list of categories with their identity (name,
-// color, icon, kind) plus filter and edit/delete affordances. Budget data
-// lives on BudgetsViewModel now.
+// Categories with their identity (name, color, icon, kind), what each came to
+// in the selected month, and filter and edit/delete affordances. Backs the
+// Mac's Categories screen and the phone's Spending tab; `budgetOverview` is
+// for the latter, which shows limits beside the amounts. On the Mac budgets
+// have their own screen (BudgetsViewModel).
 
 @Observable
 final class CategoriesViewModel {
@@ -98,6 +100,14 @@ final class CategoriesViewModel {
     /// Pre-formatted month totals shown next to each panel header.
     var expenseTotalFormatted: String = "$0"
     var incomeTotalFormatted: String = "$0"
+    /// The same totals as parts, for a display-size figure.
+    var expenseTotalParts: [MoneyFormat.MoneyParts] = []
+    var incomeTotalParts: [MoneyFormat.MoneyParts] = []
+    /// How the selected month sits against the budgets that applied to it.
+    var budgetOverview: BudgetOverview = .empty
+    /// Whether any budget exists at all, including ones too new for the
+    /// month on screen.
+    var hasBudgets = false
     /// Start-of-month anchor for the period currently on screen. Defaults to the
     /// current month; the header's `MonthNavigator` moves it. All distribution
     /// queries derive their window from this.
@@ -154,6 +164,7 @@ final class CategoriesViewModel {
     private let restoreSystemCategoriesUseCase: RestoreSystemCategoriesUseCase
     private let getSpendingByCategoryUseCase: GetSpendingByCategoryUseCase
     private let getTransactionsUseCase: GetTransactionsUseCase
+    private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
     private let getTagsUseCase: GetTagsUseCase
     private let createTagUseCase: CreateTagUseCase
     private let updateTagUseCase: UpdateTagUseCase
@@ -169,6 +180,7 @@ final class CategoriesViewModel {
         self.restoreSystemCategoriesUseCase = container.restoreSystemCategories
         self.getSpendingByCategoryUseCase = container.getSpendingByCategory
         self.getTransactionsUseCase = container.getTransactions
+        self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
         self.getTagsUseCase = container.getTags
         self.createTagUseCase = container.createTag
         self.updateTagUseCase = container.updateTag
@@ -228,6 +240,14 @@ final class CategoriesViewModel {
 
     func makeEditViewModel(for category: Category) -> NewCategoryViewModel {
         NewCategoryViewModel(container: container, editing: category)
+    }
+
+    /// The budget form for a category: its budget when it has one, else new.
+    func makeBudgetViewModel(for category: Category) -> NewBudgetViewModel {
+        if let entry = budgetOverview.entries.first(where: { $0.budget.categoryId == category.id }) {
+            return NewBudgetViewModel(container: container, editing: entry.budget)
+        }
+        return NewBudgetViewModel(container: container, for: category.id)
     }
 
     /// The Rules sheet opened from the grid controls row — rules are
@@ -315,6 +335,7 @@ final class CategoriesViewModel {
             missingSystemCount = try restoreSystemCategoriesUseCase.missingCount()
             try refreshMonthBounds()
             try loadDistributions()
+            try loadBudgets()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -333,6 +354,14 @@ final class CategoriesViewModel {
             earliestDataMonth = currentMonth
         }
         selectedMonth = MonthWindow.clamp(selectedMonth, earliest: earliestDataMonth, latest: currentMonth)
+    }
+
+    @MainActor
+    private func loadBudgets() throws {
+        let asOf = BudgetOverview.reference(forMonthContaining: selectedMonth)
+        let summaries = try getAllBudgetSummariesUseCase.execute(.init(asOf: asOf))
+        hasBudgets = !summaries.isEmpty
+        budgetOverview = BudgetOverview(summaries: summaries, asOf: asOf)
     }
 
     @MainActor
@@ -374,12 +403,12 @@ final class CategoriesViewModel {
 
         // Roll up the per-currency composition so the totals convert (or break
         // out per currency) rather than summing mixed currencies as one unit.
-        expenseTotalFormatted = MoneyFormat.aggregate(
-            expenses.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
-        )
-        incomeTotalFormatted = MoneyFormat.aggregate(
-            incomes.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
-        )
+        let expenseTotal = expenses.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
+        let incomeTotal = incomes.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
+        expenseTotalFormatted = MoneyFormat.aggregate(expenseTotal)
+        incomeTotalFormatted = MoneyFormat.aggregate(incomeTotal)
+        expenseTotalParts = MoneyFormat.aggregateParts(expenseTotal)
+        incomeTotalParts = MoneyFormat.aggregateParts(incomeTotal)
     }
 
     /// Build the equivalent date range one month earlier. Clamps the end day
@@ -430,26 +459,7 @@ final class CategoriesViewModel {
     private func makeTopItems(
         from spending: [GetSpendingByCategoryUseCase.CategorySpending]
     ) -> [TopCategorySpend] {
-        let top = Array(spending.prefix(distributionLimit))
-        let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
-        let colors = TreeRingChart.defaultColors(for: top.count)
-        return zip(top, colors).map { item, color in
-            let amount = NSDecimalNumber(decimal: item.amount).doubleValue
-            let share: Double
-            if topTotal > 0 {
-                share = NSDecimalNumber(decimal: item.amount / topTotal).doubleValue
-            } else {
-                share = 0
-            }
-            return TopCategorySpend(
-                id: item.category.id,
-                name: item.category.name,
-                icon: item.category.icon,
-                color: color,
-                amount: amount,
-                share: share
-            )
-        }
+        TopCategorySpend.rows(from: Array(spending.prefix(distributionLimit)))
     }
 }
 

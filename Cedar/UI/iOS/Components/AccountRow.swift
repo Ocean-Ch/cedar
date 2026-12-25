@@ -15,6 +15,8 @@ struct AccountRow: View {
     /// Institution name when the account is bank-synced; nil for manual.
     var syncedInstitution: String? = nil
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         HStack(spacing: AppSpacing.md) {
             ZStack {
@@ -27,39 +29,18 @@ struct AccountRow: View {
                     .foregroundStyle(Color.appOnSurfaceVariant)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(account.name)
-                    .font(.appBody)
-                    .foregroundStyle(Color.appOnSurface)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .appLabelStyle()
-                    .foregroundStyle(Color.appOnSurfaceVariant)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: AppSpacing.sm)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                MoneyAmountText(
-                    parts: [MoneyFormat.singleParts(balance, currency: account.currency)],
-                    numeralFont: .appHeadlineSm,
-                    prefixFont: .appLabel,
-                    numeralColor: .appOnSurface,
-                    prefixColor: .appOnSurfaceVariant
-                )
-                .lineLimit(1)
-                .fixedSize()
-                if let periodChange {
-                    HStack(spacing: 3) {
-                        Image(systemName: periodChange.isPositive ? "arrow.up.right" : "arrow.down.right")
-                            .font(.system(size: 8, weight: .semibold))
-                        Text(periodChange.label)
-                            .appLabelStyle()
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(periodChange.isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
+            // Names need the width at accessibility sizes, so the balance
+            // drops below instead of squeezing them to an initial.
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    identity
+                    figures(alignment: .leading)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                identity
+                Spacer(minLength: AppSpacing.sm)
+                figures(alignment: .trailing)
             }
 
             Image(systemName: "chevron.right")
@@ -71,11 +52,50 @@ struct AccountRow: View {
         .contentShape(Rectangle())
     }
 
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(account.name)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurface)
+                .lineLimit(2)
+            Text(subtitle)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .lineLimit(1)
+        }
+    }
+
+    private func figures(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            MoneyAmountText(
+                parts: [MoneyFormat.singleParts(balance, currency: account.currency)],
+                numeralFont: .appHeadlineSm,
+                prefixFont: .appLabel,
+                numeralColor: .appOnSurface,
+                prefixColor: .appOnSurfaceVariant
+            )
+            .lineLimit(1)
+            .fixedSize()
+            if let periodChange {
+                HStack(spacing: 3) {
+                    Image(systemName: periodChange.isPositive ? "arrow.up.right" : "arrow.down.right")
+                        .font(.system(size: 8, weight: .semibold))
+                    Text(periodChange.label)
+                        .appLabelStyle()
+                        .monospacedDigit()
+                }
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(periodChange.isPositive ? Color.appPrimary : Color.appOnSecondaryContainer)
+            }
+        }
+    }
+
     private var subtitle: String {
         if let syncedInstitution {
-            return "\(account.type.displayTag) · \(syncedInstitution)"
+            return "\(account.type.formDisplayName) · \(syncedInstitution)"
         }
-        return account.type.displayTag
+        return account.type.formDisplayName
     }
 }
 #endif

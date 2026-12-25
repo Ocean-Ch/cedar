@@ -1,7 +1,8 @@
 import SwiftUI
 
 // MARK: - CategoryTransactionsView
-// Drill-in sheet for a category — from the Categories grid, the dashboard's
+// The Mac's drill-in sheet for a category (the phone pushes
+// `iPhoneCategoryView` instead) — from the Categories grid, the dashboard's
 // Top Categories, or a budget: its transactions for the period the user was
 // looking at (or all time), newest first. The one mutation offered here is removal —
 // hover a row to evict it from the category (with a brief undo window).
@@ -22,21 +23,11 @@ struct CategoryTransactionsView: View {
             header
             content
         }
-        // Desktop: a sized modal sheet. iPhone: pushed onto the Categories
-        // stack, so it takes the page surface and the navigation bar.
-        #if os(macOS)
         .frame(minWidth: 680, idealWidth: 720, minHeight: 520, idealHeight: 600)
         .background(Color.appSurfaceContainerLowest)
-        #else
-        .background(Color.appSurface)
-        .navigationTitle(viewModel.category.name)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
         .overlay(alignment: .bottom) { undoNotice }
         .animation(.snappy(duration: 0.3, extraBounce: 0), value: viewModel.pendingRemoval)
-        #if os(macOS)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
-        #endif
         .onAppear { viewModel.load() }
         .onChange(of: viewModel.showsAllTime) { _, _ in viewModel.load() }
     }
@@ -86,24 +77,6 @@ private extension CategoryTransactionsView {
         }
     }
 
-    #if os(iOS)
-    // Phone: the navigation bar carries the name, the summary line gets the
-    // full width, and the period switch drops below it. Sharing one row with
-    // the pill left the summary a column a few letters wide.
-    var header: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(spacing: AppSpacing.md) {
-                iconBadge
-                summaryLine
-                Spacer(minLength: 0)
-            }
-            periodPicker
-        }
-        .padding(.horizontal, iPhoneLayout.margin)
-        .padding(.top, AppSpacing.md)
-        .padding(.bottom, AppSpacing.sm)
-    }
-    #else
     var header: some View {
         HStack(alignment: .center, spacing: AppSpacing.md) {
             iconBadge
@@ -136,7 +109,6 @@ private extension CategoryTransactionsView {
         .padding(.top, AppSpacing.lg)
         .padding(.bottom, AppSpacing.md)
     }
-    #endif
 
     var iconBadge: some View {
         ZStack {
@@ -192,11 +164,7 @@ private extension CategoryTransactionsView {
                             showsDate: false
                         )
                 }
-                #if os(iOS)
-                .padding(.horizontal, iPhoneLayout.margin)
-                #else
                 .padding(.horizontal, AppSpacing.md)
-                #endif
                 .padding(.bottom, AppSpacing.lg)
             }
         }

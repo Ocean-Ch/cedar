@@ -13,10 +13,10 @@ import SwiftUI
 //      delta sits above-right, mirroring the desktop card's idle readout.
 //   3. Nudges — turning sync on (only while sync is off and there's
 //      something worth a tap), then new uncategorized rows to review.
-//   4. Budget Health — a compact rings + top-rows block that hands off to
-//      the Budgets tab.
-//   5. Top Categories — share bar + legend on the page surface.
-//   6. Recent Activity — the last few rows, "See all" → Activity tab.
+//   4. This Month — spent, what's left in budgets, and the three biggest
+//      categories. The same summary that heads the Spending tab, which it
+//      opens.
+//   5. Recent Activity — the last three rows, "See all" → Activity tab.
 //
 // Every section sits at the single page margin; sections separate by
 // whitespace and tone, never by nesting a card inside the margin.
@@ -26,7 +26,7 @@ struct iPhoneDashboardView: View {
     var sync: CloudSyncCoordinator
     var onOpenSettings: () -> Void
     var onNewTransaction: () -> Void
-    var onNavigateToBudgets: () -> Void
+    var onNavigateToSpending: () -> Void
     var onNavigateToActivity: () -> Void
     var onNavigateToReview: () -> Void
 
@@ -47,9 +47,8 @@ struct iPhoneDashboardView: View {
                     if viewModel.unseenUncategorizedCount > 0 {
                         reviewNudge
                     }
-                    budgetHealth
-                        .id("budgetHealth")
-                    topCategories
+                    thisMonth
+                        .id("thisMonth")
                     recentActivity
                 }
                 .padding(.horizontal, iPhoneLayout.margin)
@@ -60,7 +59,7 @@ struct iPhoneDashboardView: View {
             .onAppear {
                 if iPhoneDebugRoute.route == "scrolled" {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                        proxy.scrollTo("budgetHealth", anchor: .top)
+                        proxy.scrollTo("thisMonth", anchor: .top)
                     }
                 }
             }
@@ -124,7 +123,7 @@ private extension iPhoneDashboardView {
             if !viewModel.netWorthDelta.isEmpty {
                 DeltaPill(
                     label: viewModel.netWorthDelta,
-                    context: "MTD",
+                    context: "this month",
                     isPositive: viewModel.isDeltaPositive
                 )
             }
@@ -250,82 +249,52 @@ private extension iPhoneDashboardView {
     }
 }
 
-// MARK: - Budget Health
+// MARK: - This Month
 
 private extension iPhoneDashboardView {
-    var budgetHealth: some View {
+    var thisMonth: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            iPhoneSectionTitle("Budget Health") {
-                if viewModel.hasBudgets {
-                    iPhoneSectionLink(label: "Budgets", action: onNavigateToBudgets)
-                }
+            iPhoneSectionTitle("This Month") {
+                iPhoneSectionLink(label: "Spending", action: onNavigateToSpending)
             }
-
-            if viewModel.hasBudgets {
-                Button(action: onNavigateToBudgets) {
-                    HStack(alignment: .center, spacing: AppSpacing.lg) {
-                        BudgetHealthRings(
-                            slices: viewModel.budgetUtilizationSlices,
-                            centerLabel: viewModel.overallUtilizationFormatted,
-                            size: 156,
-                            mode: .utilization,
-                            centerSubLabel: "USED"
-                        )
-                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                            Text(viewModel.totalBudgetCaption)
-                                .appLabelStyle()
-                                .foregroundStyle(Color.appOnSurfaceVariant)
-                                .monospacedDigit()
-                            ForEach(viewModel.topBudgetRows.prefix(3)) { row in
-                                budgetRow(row)
-                            }
+            // One target: every figure in it leads to the same place.
+            Button(action: onNavigateToSpending) {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    MonthSpendSummary(
+                        label: "Spent",
+                        parts: viewModel.totalSpendParts,
+                        overview: viewModel.budgetOverview,
+                        shares: viewModel.topCategories,
+                        categoryName: { viewModel.categoryMap[$0]?.name }
+                    )
+                    if !viewModel.topCategories.isEmpty {
+                        VStack(spacing: AppSpacing.sm + 2) {
+                            ForEach(viewModel.topCategories.prefix(3)) { topRow($0) }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-            } else {
-                PillButton(icon: nil, label: "Set budget", style: .secondary, action: onNavigateToBudgets)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
     }
 
-    func budgetRow(_ row: BudgetUtilizationRow) -> some View {
+    func topRow(_ item: TopCategorySpend) -> some View {
         HStack(spacing: AppSpacing.sm) {
             Circle()
-                .fill(row.color)
+                .fill(item.categoryColor)
                 .frame(width: 8, height: 8)
-            Text(row.name)
-                .font(.appBody)
+            Text(item.name)
                 .foregroundStyle(Color.appOnSurface)
                 .lineLimit(1)
-            Spacer(minLength: AppSpacing.xs)
-            Text("\(row.utilizationPercent)%")
-                .appLabelStyle()
-                .foregroundStyle(row.isOverBudget ? Color.appError : Color.appOnSurfaceVariant)
+            Spacer(minLength: AppSpacing.sm)
+            Text(item.amountFormatted)
+                .foregroundStyle(Color.appOnSurface)
                 .monospacedDigit()
+                .lineLimit(1)
                 .fixedSize()
         }
-    }
-}
-
-// MARK: - Top Categories
-
-private extension iPhoneDashboardView {
-    var topCategories: some View {
-        CategoryShareSection(
-            title: "Top Categories",
-            items: viewModel.topCategories,
-            totalLabel: "Tracked",
-            totalFormatted: topCategoriesTotalFormatted,
-            emptyMessage: "Categorize a few transactions to surface your leading spend."
-        )
-    }
-
-    var topCategoriesTotalFormatted: String {
-        let total = viewModel.topCategories.reduce(0.0) { $0 + $1.amount }
-        return total.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
+        .font(.appBody)
     }
 }
 
@@ -346,7 +315,7 @@ private extension iPhoneDashboardView {
                     .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.75))
             } else {
                 iPhoneRowGroup {
-                    ForEach(viewModel.recentTransactions.prefix(5)) { txn in
+                    ForEach(viewModel.recentTransactions.prefix(3)) { txn in
                         let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                         Button {
                             editingTransaction = txn
