@@ -36,8 +36,8 @@ final class AppPreferences {
     }
 
     /// Mirrors `displayCurrency` as a process-wide value so plain structs
-    /// (e.g. `TopCategorySpend`, `BudgetUtilizationRow`) can format amounts
-    /// without an injected reference. Same pattern as `Theme.current`.
+    /// (e.g. `TopCategorySpend`) can format amounts without an injected
+    /// reference. Same pattern as `Theme.current`.
     /// Mutated only from the main actor via AppPreferences's didSet.
     nonisolated(unsafe) static var displayCurrencyCode: String = "USD"
 

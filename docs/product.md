@@ -34,7 +34,7 @@ The cultivation metaphor lives in the palette, typography, spacing, and the name
 
 ### Color follows data, not chrome
 
-Brand `primary` (forest green) anchors the app and active states. Beyond that, color enters the screen only when the user has data: category badges pull from `Category.color`, ring charts cycle through the brand palette, delta pills tint by direction. An empty Cedar is intentionally near-monochrome — color arrives as the ledger fills. This is what makes the app feel like it grows.
+Brand `primary` (forest green) anchors the app and active states. Beyond that, color enters the screen only when the user has data: category badges pull from `Category.color`, share bars cycle through the brand palette, delta pills tint by direction. An empty Cedar is intentionally near-monochrome — color arrives as the ledger fills. This is what makes the app feel like it grows.
 
 ### Lines are forbidden; tone does the work
 
@@ -101,7 +101,7 @@ A compact inventory. The live source of truth is `Cedar/UseCases/` and `Cedar/UI
 - **Accounts** — Add, edit, delete chequing / savings / credit / investment / cash accounts. View per-period composition, inflow/outflow, sparkline.
 - **Transactions** — Manually log; assign one category and any tags; attach a note. Edit and delete. Filter by date, category, tag.
 - **Categories** — System defaults seeded; create custom; assign color and icon; mark expense or income. System categories are deletable but not renameable. The same screen manages the tag vocabulary (create, rename, delete) and opens the auto-categorization Rules editor.
-- **Budgets** — Create, edit, and delete per-category budgets (weekly / monthly / custom range, with a configurable "nearly spent" point). On the Mac, live utilization is shown as rings and per-category cards. On iPhone, budgets and categories share the Spending tab, where each budget is a straight bar with a tick for today.
+- **Budgets** — Create, edit, and delete per-category budgets (weekly / monthly / custom range, with a configurable "nearly spent" point). Each budget is a straight bar (`BudgetMeter`): filled is spent, the tick is today, and past the limit the tick marks the limit and the excess is red. The Mac shows what's left of the monthly budgets together, then a card per budget; on iPhone, budgets and categories share the Spending tab.
 - **Net worth & insights** — Live net worth from accounts (assets + asset valuations − liabilities). Category distribution panels. Period-aware account trajectory.
 
 **Backend ready, no UI yet:** Assets, Liabilities, CSV import/export. These have use cases and repositories but have not been surfaced. They are next.

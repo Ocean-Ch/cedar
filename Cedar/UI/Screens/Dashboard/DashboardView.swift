@@ -282,36 +282,23 @@ private extension DashboardView {
 
     var budgetHealthCard: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            HStack(alignment: .top) {
-                cardHeader(title: "Budget Health")
-                Spacer()
-                if viewModel.hasBudgets {
-                    Text(viewModel.totalBudgetCaption)
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                        .monospacedDigit()
-                }
-            }
+            cardHeader(title: "Budget Health")
 
-            BudgetHealthRings(
-                slices: viewModel.budgetUtilizationSlices,
-                centerLabel: viewModel.hasBudgets ? viewModel.overallUtilizationFormatted : "0%",
-                size: 230,
-                mode: .utilization,
-                centerSubLabel: viewModel.hasBudgets ? "USED" : nil
-            )
-            .frame(maxWidth: .infinity, alignment: .center)
-
-            Spacer(minLength: AppSpacing.sm)
-
-            if !viewModel.hasBudgets {
-                budgetHealthEmptyState
-            } else {
-                VStack(spacing: AppSpacing.sm) {
+            if viewModel.hasBudgets {
+                BudgetTotalSummary(
+                    overview: viewModel.budgetOverview,
+                    size: .card,
+                    categoryName: { viewModel.categoryMap[$0]?.name }
+                )
+                VStack(spacing: AppSpacing.lg) {
                     ForEach(viewModel.topBudgetRows) { row in
-                        budgetUtilizationRow(row)
+                        budgetRow(row)
                     }
                 }
+            } else {
+                Spacer()
+                budgetHealthEmptyState
+                Spacer()
             }
         }
         .frame(maxWidth: .infinity, minHeight: topCardHeight, maxHeight: topCardHeight, alignment: .top)
@@ -320,48 +307,40 @@ private extension DashboardView {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.xl))
     }
 
-    /// Shown when no budgets exist. A single outlined pill in the same
-    /// vocabulary as the Budgets tab's empty state — replaces the older
-    /// instructional copy ("Set monthly limits from the Budgets tab.")
-    /// with a direct affordance that takes the user there.
-    /// Centered horizontally so it sits on the same vertical axis as the
-    /// rings above; left-aligned would orphan the CTA off the card's
-    /// gravitational anchor.
+    /// One short line, then the action, as on the Budgets screen.
     var budgetHealthEmptyState: some View {
-        PillButton(
-            icon: nil,
-            label: "Set budget",
-            style: .secondary
-        ) {
-            onNavigateToBudgets?()
+        VStack(spacing: AppSpacing.md) {
+            Text("Set a limit for a category to see what's left here.")
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+                .multilineTextAlignment(.center)
+            PillButton(
+                icon: nil,
+                label: "Set budget",
+                style: .secondary
+            ) {
+                onNavigateToBudgets?()
+            }
         }
         .frame(maxWidth: .infinity)
     }
 
-    func budgetUtilizationRow(_ row: BudgetUtilizationRow) -> some View {
-        HStack(spacing: AppSpacing.sm) {
-            Circle()
-                .fill(row.color)
-                .frame(width: 8, height: 8)
-            Text(row.name)
-                .font(.appBody)
-                .foregroundStyle(Color.appOnSurface)
-                .lineLimit(1)
-            Spacer(minLength: AppSpacing.xs)
-            Text("\(row.spentFormatted) / \(row.budgetedFormatted)")
-                .appLabelStyle()
-                .foregroundStyle(Color.appOnSurfaceVariant)
-                .monospacedDigit()
-            Text("\(row.utilizationPercent)%")
-                .appLabelStyle()
-                .foregroundStyle(row.isOverBudget ? Color.appError : Color.appOnSurfaceVariant)
-                .monospacedDigit()
-                .frame(minWidth: 36, alignment: .trailing)
+    func budgetRow(_ row: CategoryBudgetRow) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(row.category.name)
+                    .foregroundStyle(Color.appOnSurface)
+                    .lineLimit(1)
+                Spacer(minLength: AppSpacing.sm)
+                Text(row.entry.pace.headline)
+                    .foregroundStyle(row.entry.pace.state.textTint)
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+            .font(.appBody)
+            BudgetMeter(pace: row.entry.pace)
         }
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.vertical, AppSpacing.sm)
-        .background(Color.appSurfaceContainerLow)
-        .clipShape(RoundedRectangle(cornerRadius: AppRadius.lg))
+        .accessibilityElement(children: .combine)
     }
 
     var dashboardQuickActionsBar: some View {

@@ -32,7 +32,7 @@ struct SpendingRow: View {
                 if let entry {
                     BudgetMeter(pace: entry.pace)
                         .padding(.vertical, AppSpacing.xs)
-                    caption(detail(entry))
+                    caption(entry.detail)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,21 +92,6 @@ struct SpendingRow: View {
             .font(.appCaption)
             .foregroundStyle(Color.appOnSurfaceVariant)
             .monospacedDigit()
-    }
-
-    /// "US$249 of US$300", plus the window when it isn't the month, and the
-    /// warning in words: amber alone is a shade away from the normal bar.
-    private func detail(_ entry: BudgetOverview.Entry) -> String {
-        var text = entry.pace.spentOfLimit
-        switch entry.budget.period {
-        case .monthly: break
-        case .weekly:  text += " this week"
-        case .custom:
-            if let end = entry.budget.endDate {
-                text += " until \(end.formatted(.dateTime.month(.abbreviated).day()))"
-            }
-        }
-        return entry.pace.state == .near ? text + " · nearly spent" : text
     }
 }
 #endif
