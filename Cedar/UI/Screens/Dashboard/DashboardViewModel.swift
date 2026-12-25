@@ -107,6 +107,8 @@ final class DashboardViewModel {
     var topBudgetRows: [BudgetUtilizationRow] = []
     /// True when the user has at least one budget — drives empty-state copy.
     var hasBudgets: Bool = false
+    /// This month against its budgets, for the phone's "This Month" block.
+    var budgetOverview: BudgetOverview = .empty
     /// Top spending categories for the current month, descending by amount. Drives
     /// the Dashboard "Top Categories" card. Capped at `topCategoriesLimit`.
     var topCategories: [TopCategorySpend] = []
@@ -136,6 +138,10 @@ final class DashboardViewModel {
     /// hero display so the currency prefix can render smaller than the figure.
     var netWorthParts: [MoneyFormat.MoneyParts] {
         MoneyFormat.aggregateParts(netWorthBreakdown)
+    }
+
+    var totalSpendParts: [MoneyFormat.MoneyParts] {
+        MoneyFormat.aggregateParts(spendingTotalBreakdown)
     }
 
     var totalSpendFormatted: String {
@@ -319,8 +325,10 @@ final class DashboardViewModel {
     /// the user hasn't created any budgets yet.
     @MainActor
     private func loadBudgetHealth() throws {
-        let summaries = try getAllBudgetSummariesUseCase.execute(.init(asOf: Date()))
+        let now = Date()
+        let summaries = try getAllBudgetSummariesUseCase.execute(.init(asOf: now))
         hasBudgets = !summaries.isEmpty
+        budgetOverview = BudgetOverview(summaries: summaries, asOf: now, now: now)
 
         guard !summaries.isEmpty else {
             budgetUtilizationSlices = []

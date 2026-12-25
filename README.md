@@ -33,7 +33,7 @@ There's also a step-by-step setup guide written for AI assistants: [`skills/ceda
 - **Accounts:** chequing, savings, credit, investment, and cash, each in its own currency. Totals convert into one display currency.
 - **Transactions:** entered by hand, imported from CSV, or synced from your bank. One category and any number of tags each.
 - **Categories and rules:** built-in categories plus your own. Rules categorize or tag transactions by merchant automatically.
-- **Budgets:** weekly, monthly, or custom-range limits per category, with alerts and optional rollover.
+- **Budgets:** weekly, monthly, or custom-range limits per category, showing what's left and what's over.
 - **Net worth:** calculated from your accounts, with a chart over time.
 - **Bank sync (optional):** Plaid, on your own API keys.
 

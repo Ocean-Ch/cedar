@@ -68,7 +68,7 @@ If a layout feels slightly crowded, double the padding. Hero numbers offset left
 
 The global "New Transaction" pill lives in the top-right toolbar of the app shell. Every screen sees the same button in the same place. Screen-specific "+ Add X" affordances (Add Account, Add Category, Set Budget) are rendered as outlined secondary pills inside the relevant surface — same silhouette as the global CTA, less visual weight. This makes navigation predictable without making every screen look the same.
 
-On iPhone the same rule reads the iOS way: each tab's navigation-bar "+" creates that tab's own thing (a transaction on Dashboard and Activity, an account on Accounts, a budget on Budgets, a category on Categories). See `docs/ios-migration.md`.
+On iPhone the same rule reads the iOS way: each tab's navigation-bar "+" creates that tab's own thing (a transaction on Dashboard and Activity, an account on Accounts, a budget or a category on Spending). See `docs/ios-migration.md`.
 
 ### Pills start flows; rectangles commit them
 
@@ -101,7 +101,7 @@ A compact inventory. The live source of truth is `Cedar/UseCases/` and `Cedar/UI
 - **Accounts** — Add, edit, delete chequing / savings / credit / investment / cash accounts. View per-period composition, inflow/outflow, sparkline.
 - **Transactions** — Manually log; assign one category and any tags; attach a note. Edit and delete. Filter by date, category, tag.
 - **Categories** — System defaults seeded; create custom; assign color and icon; mark expense or income. System categories are deletable but not renameable. The same screen manages the tag vocabulary (create, rename, delete) and opens the auto-categorization Rules editor.
-- **Budgets** — Create, edit, and delete per-category budgets (weekly / monthly / custom range, configurable alert threshold, optional rollover). Live utilization rendered as ring visualizations and per-category cards.
+- **Budgets** — Create, edit, and delete per-category budgets (weekly / monthly / custom range, with a configurable "nearly spent" point). On the Mac, live utilization is shown as rings and per-category cards. On iPhone, budgets and categories share the Spending tab, where each budget is a straight bar with a tick for today.
 - **Net worth & insights** — Live net worth from accounts (assets + asset valuations − liabilities). Category distribution panels. Period-aware account trajectory.
 
 **Backend ready, no UI yet:** Assets, Liabilities, CSV import/export. These have use cases and repositories but have not been surfaced. They are next.

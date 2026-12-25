@@ -185,6 +185,7 @@ final class CategoryTransactionsViewModel {
             )
             guard let index = transactions.firstIndex(where: { $0.id == transaction.id }) else { return }
             pendingRemoval = PendingRemoval(transaction: transactions.remove(at: index), index: index)
+            try loadBudget()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -201,6 +202,7 @@ final class CategoryTransactionsViewModel {
             )
             transactions.insert(pending.transaction, at: min(pending.index, transactions.count))
             pendingRemoval = nil
+            try loadBudget()
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -119,7 +119,7 @@ private extension iPhoneCategoryView {
 
     func budgetBlock(_ pace: BudgetPace) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            BudgetMeter(pace: pace)
+            BudgetMeter(pace: pace, labelsTick: true)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline) {
                     budgetHeadline(pace)
@@ -137,10 +137,23 @@ private extension iPhoneCategoryView {
     }
 
     func budgetHeadline(_ pace: BudgetPace) -> some View {
-        Text("\(pace.headline) \(pace.state == .over ? "the" : "of the") \(BudgetPace.money(pace.limit)) budget")
+        // "US$90 over the US$100 budget" / "US$51 left of the US$300 budget"
+        let isLeft = pace.state != .over && pace.daysLeft > 0
+        return Text("\(pace.headline) \(isLeft ? "of the" : "the") \(BudgetPace.money(pace.limit)) \(budgetName)")
             .font(.appBody)
             .foregroundStyle(pace.state.textTint)
             .monospacedDigit()
+    }
+
+    /// Says so when the budget's window isn't the month on screen.
+    var budgetName: String {
+        switch viewModel.budget?.period {
+        case .weekly: return "weekly budget"
+        case .custom:
+            guard let end = viewModel.budget?.endDate else { return "budget" }
+            return "budget to \(end.formatted(.dateTime.month(.abbreviated).day()))"
+        case .monthly, nil: return "budget"
+        }
     }
 
     @ViewBuilder

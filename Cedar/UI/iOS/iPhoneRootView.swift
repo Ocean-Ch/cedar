@@ -7,16 +7,17 @@ import SwiftUI
 // below the UI — DependencyContainer, use cases, GRDB — is shared verbatim;
 // only the shell and the per-screen layout differ.
 //
-// Five tabs, one per money-facing screen: Dashboard · Accounts · Activity ·
-// Budgets · Categories. Categories is a core screen (it's where the user
-// answers "where does my money go?"), so it earns a tab rather than a spot
-// under "More". Settings is reached from a gear on the Dashboard — the
-// same place Apple's own Fitness and Health apps keep their profile entry.
+// Four tabs: Dashboard · Accounts · Activity · Spending. Each answers one
+// question: how am I doing, what do I have, what happened, where did it go
+// and what's left. Budgets and categories share Spending because they are
+// the same categories over the same month. Settings is reached from a gear
+// on the Dashboard — the same place Apple's own Fitness and Health apps keep
+// their profile entry.
 //
 // Each tab's navigation-bar "+" creates that tab's own thing (a transaction
-// on Dashboard and Activity, an account on Accounts, a budget on Budgets, a
-// category on Categories) — the iOS convention, and the phone's version of
-// the product rule "one primary action per screen, in one place".
+// on Dashboard and Activity, an account on Accounts, a budget or a category
+// on Spending) — the iOS convention, and the phone's version of the product
+// rule "one primary action per screen, in one place".
 
 struct iPhoneRootView: View {
     private let container: DependencyContainer
@@ -30,7 +31,6 @@ struct iPhoneRootView: View {
     @State private var dashboardViewModel: DashboardViewModel
     @State private var accountsViewModel: AccountsViewModel
     @State private var transactionsViewModel: TransactionsViewModel
-    @State private var budgetsViewModel: BudgetsViewModel
     @State private var categoriesViewModel: CategoriesViewModel
     @State private var settingsViewModel: SettingsViewModel
     @State private var newTransactionViewModel: NewTransactionViewModel
@@ -46,7 +46,7 @@ struct iPhoneRootView: View {
 
     // Named AppTab (not Tab) so it can't shadow SwiftUI's `Tab` inside `body`.
     enum AppTab: Hashable {
-        case dashboard, accounts, transactions, budgets, categories
+        case dashboard, accounts, transactions, spending
     }
 
     init(container: DependencyContainer) {
@@ -56,7 +56,6 @@ struct iPhoneRootView: View {
         _dashboardViewModel      = State(initialValue: DashboardViewModel(container: container))
         _accountsViewModel       = State(initialValue: AccountsViewModel(container: container))
         _transactionsViewModel   = State(initialValue: TransactionsViewModel(container: container))
-        _budgetsViewModel        = State(initialValue: BudgetsViewModel(container: container))
         _categoriesViewModel     = State(initialValue: CategoriesViewModel(container: container))
         _settingsViewModel       = State(initialValue: SettingsViewModel(container: container))
         _newTransactionViewModel = State(initialValue: NewTransactionViewModel(container: container))
@@ -69,8 +68,7 @@ struct iPhoneRootView: View {
         switch iPhoneDebugRoute.tab {
         case "accounts":   _selection = State(initialValue: .accounts)
         case "activity":   _selection = State(initialValue: .transactions)
-        case "budgets":    _selection = State(initialValue: .budgets)
-        case "categories": _selection = State(initialValue: .categories)
+        case "spending":   _selection = State(initialValue: .spending)
         default: break
         }
         #endif
@@ -87,11 +85,8 @@ struct iPhoneRootView: View {
             Tab("Activity", systemImage: "list.bullet.rectangle", value: AppTab.transactions) {
                 transactionsTab
             }
-            Tab("Budgets", systemImage: "chart.pie", value: AppTab.budgets) {
-                budgetsTab
-            }
-            Tab("Categories", systemImage: "tag", value: AppTab.categories) {
-                categoriesTab
+            Tab("Spending", systemImage: "chart.pie", value: AppTab.spending) {
+                spendingTab
             }
         }
         .tint(Color.appPrimary)
@@ -127,7 +122,6 @@ struct iPhoneRootView: View {
             dashboardViewModel.load()
             accountsViewModel.load()
             transactionsViewModel.load()
-            budgetsViewModel.load()
             categoriesViewModel.load()
             settingsViewModel.bankSync.refreshConnections()
         }
@@ -160,7 +154,7 @@ struct iPhoneRootView: View {
                 sync: container.cloudSync,
                 onOpenSettings: { showSettings = true },
                 onNewTransaction: { showNewTransaction = true },
-                onNavigateToBudgets: { selection = .budgets },
+                onNavigateToSpending: { selection = .spending },
                 onNavigateToActivity: { selection = .transactions },
                 onNavigateToReview: {
                     // Arm the filter before switching so the Activity screen
@@ -200,18 +194,10 @@ struct iPhoneRootView: View {
         }
     }
 
-    private var budgetsTab: some View {
-        NavigationStack {
-            iPhoneBudgetsView(
-                viewModel: budgetsViewModel,
-                onAddBudget: { showNewBudget = true }
-            )
-        }
-    }
-
-    private var categoriesTab: some View {
-        iPhoneCategoriesView(
+    private var spendingTab: some View {
+        iPhoneSpendingView(
             viewModel: categoriesViewModel,
+            onAddBudget: { showNewBudget = true },
             onAddCategory: { showNewCategory = true }
         )
     }
@@ -223,7 +209,6 @@ struct iPhoneRootView: View {
         dashboardViewModel.load()
         transactionsViewModel.load()
         accountsViewModel.load()
-        budgetsViewModel.load()
         categoriesViewModel.load()
         newTransactionViewModel.reset()
     }
@@ -238,13 +223,12 @@ struct iPhoneRootView: View {
     private func reloadAfterCategory() {
         guard newCategoryViewModel.didSave else { return }
         categoriesViewModel.load()
-        budgetsViewModel.load()
         newCategoryViewModel.reset()
     }
 
     private func reloadAfterBudget() {
         guard newBudgetViewModel.didSave else { return }
-        budgetsViewModel.load()
+        categoriesViewModel.load()
         dashboardViewModel.load()
         newBudgetViewModel.reset()
     }

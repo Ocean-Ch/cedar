@@ -25,7 +25,7 @@ A label that classifies *what* a transaction was. Carries a color and SF Symbol 
 A freeform, user-created label applied to transactions. Many-to-many with Transaction. Tags do not affect budgets or category totals — they exist purely for cross-cutting filters (Subscription, Joint, Business, Reimbursable, etc.).
 
 ### Budget
-A spending limit scoped to a category for a period (weekly, monthly, or custom date range). Carries an alert threshold and an optional rollover flag. One budget per category per period is the current model.
+A spending limit scoped to a category for a period (weekly, monthly, or custom date range). Carries an alert threshold (where its bar turns amber) and a rollover flag that is stored but has no effect yet. One budget per category per period is the current model.
 
 ### Rule
 A condition/action pair that auto-categorizes or auto-tags a transaction at creation or import time. Condition and action are stored as structured JSON (`RuleCondition`, `RuleAction` enums on the Swift side) so the vocabulary can grow without schema migrations. Priority resolves conflicts when multiple rules match. One action, `transferToAccount`, isn't applied by `RuleEngine` (it adds a second row) — see contribution legs above.
