@@ -86,14 +86,20 @@ struct TransactionRow: View {
     var showsDate: Bool = true
 
     @State private var showingTransferPopover = false
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
 
     private var isIncome: Bool {
         transaction.amount > 0
     }
 
     private var formattedAmount: String {
-        let value = NSDecimalNumber(decimal: transaction.amount).doubleValue
-        let formatted = abs(value).formatted(.currency(code: currencyCode ?? AppPreferences.displayCurrencyCode))
+        // Through `MoneyFormat`, so a CAD row reads "CA$60.24" like its
+        // account's balance does, not a bare "$" above a "US$" row.
+        let formatted = MoneyFormat.single(
+            abs(transaction.amount), currency: currencyCode ?? AppPreferences.displayCurrencyCode
+        )
         return isIncome ? "+\(formatted)" : "-\(formatted)"
     }
 
@@ -103,12 +109,17 @@ struct TransactionRow: View {
     private var originalDenomination: String? {
         guard let originalAmount = transaction.originalAmount,
               let code = transaction.originalCurrency else { return nil }
-        return abs(NSDecimalNumber(decimal: originalAmount).doubleValue)
-            .formatted(.currency(code: code))
+        return MoneyFormat.single(abs(originalAmount), currency: code)
     }
 
     private var formattedDate: String {
         if let relative = relativeTimestamp { return relative }
+        #if os(iOS)
+        // This year goes without saying, and the width belongs to the merchant.
+        if Calendar.current.isDate(transaction.date, equalTo: Date(), toGranularity: .year) {
+            return transaction.date.formatted(.dateTime.month(.abbreviated).day())
+        }
+        #endif
         return transaction.date.formatted(date: .abbreviated, time: .omitted)
     }
 
@@ -187,6 +198,16 @@ struct TransactionRow: View {
                     }
                     #endif
                 }
+
+                #if os(iOS)
+                if stacksAmount {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) { amountAndDate }
+                        VStack(alignment: .leading, spacing: 2) { amountAndDate }
+                    }
+                    .lineLimit(1)
+                }
+                #endif
             }
 
             Spacer(minLength: 0)
@@ -195,27 +216,11 @@ struct TransactionRow: View {
             // truncates instead. On the narrow iPhone canvas they stack so the
             // row fits without squeezing either figure.
             #if os(iOS)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(formattedAmount)
-                    .font(.appBody)
-                    .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
-                if let original = originalDenomination {
-                    Text(original)
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
-                }
-                if transaction.isPending {
-                    Text("Pending")
-                        .appLabelStyle()
-                        .foregroundStyle(Color.appWarning)
-                } else {
-                    Text(formattedDate)
-                        .font(.appBody)
-                        .foregroundStyle(Color.appOnSurfaceVariant)
-                }
+            if !stacksAmount {
+                VStack(alignment: .trailing, spacing: 2) { amountAndDate }
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            .lineLimit(1)
-            .fixedSize()
             #else
             if showsDate {
                 Text(formattedDate)
@@ -257,6 +262,33 @@ struct TransactionRow: View {
             transferPair: transaction.transferPairId
         )
     }
+
+    #if os(iOS)
+    /// At accessibility text sizes the figure and the merchant can't share a
+    /// line — the figure drops under it instead of pushing the row off-screen.
+    private var stacksAmount: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    @ViewBuilder
+    private var amountAndDate: some View {
+        Text(formattedAmount)
+            .font(.appBody)
+            .foregroundStyle(isIncome ? Color.appPrimary : Color.appOnSurface)
+        if let original = originalDenomination {
+            Text(original)
+                .appLabelStyle()
+                .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.7))
+        }
+        if transaction.isPending {
+            Text("Pending")
+                .appLabelStyle()
+                .foregroundStyle(Color.appWarning)
+        } else if showsDate {
+            Text(formattedDate)
+                .font(.appBody)
+                .foregroundStyle(Color.appOnSurfaceVariant)
+        }
+    }
+    #endif
 
     private var hoverItems: [HoverActionItem] {
         var items: [HoverActionItem] = []

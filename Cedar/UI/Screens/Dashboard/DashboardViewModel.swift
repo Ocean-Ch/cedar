@@ -9,12 +9,31 @@ struct TopCategorySpend: Identifiable {
     let name: String
     let icon: String
     let color: Color
+    /// The category's own colour — the one its badge wears everywhere else.
+    /// `color` is the panel's rank palette, which can't be matched to a badge.
+    var categoryColor: Color = .appPrimary
     let amount: Double
-    /// share of the spending shown in the card (0…1).
+    /// Share of the whole period's total (0…1), not just of the rows shown:
+    /// "59%" has to mean 59% of the figure printed beside it.
     let share: Double
 
     var amountFormatted: String {
         amount.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
+    }
+
+    /// Rows for the leading categories, in the order given.
+    static func rows(from spending: [GetSpendingByCategoryUseCase.CategorySpending]) -> [TopCategorySpend] {
+        zip(spending, TreeRingChart.defaultColors(for: spending.count)).map { item, color in
+            TopCategorySpend(
+                id: item.category.id,
+                name: item.category.name,
+                icon: item.category.icon,
+                color: color,
+                categoryColor: Color.from(categoryColor: item.category.color),
+                amount: NSDecimalNumber(decimal: item.amount).doubleValue,
+                share: NSDecimalNumber(decimal: item.percentOfTotal).doubleValue
+            )
+        }
     }
 
     var sharePercent: Int { Int((share * 100).rounded()) }
@@ -292,25 +311,7 @@ final class DashboardViewModel {
         categoryMap = Dictionary(uniqueKeysWithValues: allCategories.map { ($0.id, $0) })
 
         let top = Array(spending.prefix(topCategoriesLimit))
-        let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
-        let topColors = TreeRingChart.defaultColors(for: top.count)
-        topCategories = zip(top, topColors).map { item, color in
-            let amount = NSDecimalNumber(decimal: item.amount).doubleValue
-            let share: Double
-            if topTotal > 0 {
-                share = NSDecimalNumber(decimal: item.amount / topTotal).doubleValue
-            } else {
-                share = 0
-            }
-            return TopCategorySpend(
-                id: item.category.id,
-                name: item.category.name,
-                icon: item.category.icon,
-                color: color,
-                amount: amount,
-                share: share
-            )
-        }
+        topCategories = TopCategorySpend.rows(from: top)
     }
 
     /// Pulls every budget summary, derives utilization slices for the dashboard

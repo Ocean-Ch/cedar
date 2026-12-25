@@ -41,7 +41,8 @@ struct iPhoneAccountDetailView: View {
             loadMoreSection
         }
         .listStyle(.plain)
-        .listRowSpacing(AppSpacing.sm)
+        .listRowSpacing(0)
+        .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .background(Color.appSurface)
         .navigationTitle(viewModel.account.name)
@@ -89,7 +90,7 @@ private extension iPhoneAccountDetailView {
                     Image(systemName: viewModel.account.type.sfSymbol)
                         .imageScale(.small)
                         .fontWeight(.thin)
-                    Text(viewModel.account.type.displayTag)
+                    Text(viewModel.account.type.formDisplayName)
                         .appLabelStyle()
                 }
                 .foregroundStyle(Color.appOnSurfaceVariant)
@@ -162,9 +163,9 @@ private extension iPhoneAccountDetailView {
     var holdingsSection: some View {
         let summary = viewModel.holdingsSummary
         return Section {
-            ForEach(viewModel.holdingDisplays) { holding in
+            ForEach(Array(viewModel.holdingDisplays.enumerated()), id: \.element.id) { index, holding in
                 holdingRow(holding)
-                    .iPhoneListRow()
+                    .iPhoneListRow(.init(index: index, count: viewModel.holdingDisplays.count))
             }
         } header: {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
@@ -262,7 +263,7 @@ private extension iPhoneAccountDetailView {
                         scopeMenu
                     }
                     Spacer()
-                    Text("\(viewModel.totalCount) entries")
+                    Text(viewModel.totalCount == 1 ? "1 entry" : "\(viewModel.totalCount) entries")
                         .appLabelStyle()
                         .foregroundStyle(Color.appOnSurfaceVariant)
                 }
@@ -316,7 +317,7 @@ private extension iPhoneAccountDetailView {
             }
         } else {
             Section {
-                ForEach(viewModel.displayedTransactions) { txn in
+                iPhoneLedgerRows(transactions: viewModel.displayedTransactions) { txn in
                     let category = txn.categoryId.flatMap { viewModel.categoryMap[$0] }
                     Button { editingTransaction = txn } label: {
                         TransactionRow(
@@ -325,11 +326,11 @@ private extension iPhoneAccountDetailView {
                             categoryName: category?.name,
                             categoryIcon: category?.icon,
                             categoryColor: category?.color,
-                            accountName: nil
+                            accountName: nil,
+                            showsDate: false
                         )
                     }
                     .buttonStyle(.plain)
-                    .iPhoneListRow()
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) { pendingDelete = txn } label: {
                             Label("Delete", systemImage: "trash")

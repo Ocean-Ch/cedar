@@ -9,14 +9,15 @@ import SwiftUI
 //   2. Utilization rings, centered, full width.
 //   3. This Month · Pace, side by side.
 //   4. Allocation — a two-column grid of compact tiles, one per budgeted
-//      category, so several budgets read at a glance. Tap → edit;
-//      long-press → Edit / Delete.
+//      category, so several budgets read at a glance. Tap → what
+//      the budget was spent on; long-press → Edit / Delete.
 
 struct iPhoneBudgetsView: View {
     var viewModel: BudgetsViewModel
     var onAddBudget: () -> Void
 
     @State private var editingRow: CategoryBudgetRow?
+    @State private var viewingRow: CategoryBudgetRow?
     @State private var pendingDelete: CategoryBudgetRow?
 
     var body: some View {
@@ -36,6 +37,9 @@ struct iPhoneBudgetsView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("New Budget", systemImage: "plus", action: onAddBudget)
             }
+        }
+        .navigationDestination(item: $viewingRow) { row in
+            iPhoneCategoryView(viewModel: viewModel.makeCategoryTransactionsViewModel(for: row))
         }
         .onAppear { viewModel.load() }
         .refreshable { viewModel.load() }
@@ -156,7 +160,7 @@ private extension iPhoneBudgetsView {
                 let columns = [GridItem(.flexible(), spacing: AppSpacing.sm + 4), GridItem(.flexible(), spacing: AppSpacing.sm + 4)]
                 LazyVGrid(columns: columns, spacing: AppSpacing.sm + 4) {
                     ForEach(viewModel.categoryRows) { row in
-                        Button { editingRow = row } label: {
+                        Button { viewingRow = row } label: {
                             BudgetTile(category: row.category, summary: row.summary)
                         }
                         .buttonStyle(.plain)

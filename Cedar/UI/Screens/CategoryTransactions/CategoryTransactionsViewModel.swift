@@ -37,6 +37,12 @@ final class CategoryTransactionsViewModel {
     var showsAllTime: Bool = false
     var transactions: [Transaction] = []
     var accountMap: [UUID: Account] = [:]
+    /// The category's budget as it stood in `period` — nil without one, or
+    /// for a month before the budget existed.
+    var budget: Budget? = nil
+    var budgetPace: BudgetPace? = nil
+    /// Same-kind categories, A–Z: where a row can be moved to.
+    var otherCategories: [Category] = []
     var errorMessage: String? = nil
     var pendingRemoval: PendingRemoval? = nil
 
@@ -45,6 +51,9 @@ final class CategoryTransactionsViewModel {
     private let getTransactionsUseCase: GetTransactionsUseCase
     private let getAccountsUseCase: GetAccountsUseCase
     private let updateTransactionUseCase: UpdateTransactionUseCase
+    private let getCategoriesUseCase: GetCategoriesUseCase
+    private let getAllBudgetSummariesUseCase: GetAllBudgetSummariesUseCase
+    private let container: DependencyContainer
 
     // MARK: - Init
 
@@ -60,6 +69,21 @@ final class CategoryTransactionsViewModel {
         self.getTransactionsUseCase = container.getTransactions
         self.getAccountsUseCase = container.getAccounts
         self.updateTransactionUseCase = container.updateTransaction
+        self.getCategoriesUseCase = container.getCategories
+        self.getAllBudgetSummariesUseCase = container.getAllBudgetSummaries
+        self.container = container
+    }
+
+    // MARK: - Editors
+
+    func makeEditViewModel(for transaction: Transaction) -> NewTransactionViewModel {
+        NewTransactionViewModel(container: container, editing: transaction)
+    }
+
+    /// The category's budget form: its budget if it has one, else a new one.
+    func makeBudgetViewModel() -> NewBudgetViewModel {
+        if let budget { return NewBudgetViewModel(container: container, editing: budget) }
+        return NewBudgetViewModel(container: container, for: category.id)
     }
 
     // MARK: - Header summary
@@ -73,6 +97,18 @@ final class CategoryTransactionsViewModel {
             currencyByAccount: accountMap.mapValues(\.currency)
         ) { $0.amount }
         return MoneyFormat.aggregate(breakdown)
+    }
+
+    /// The same total as parts for a display-size figure, unsigned: under a
+    /// "Spent" or "Received" label the direction is already said. A category
+    /// that nets the other way (refunds beat spending) keeps its sign.
+    var totalParts: [MoneyFormat.MoneyParts] {
+        let direction: Decimal = category.kind == .expense ? -1 : 1
+        let breakdown = MoneyBreakdown.from(
+            transactions.filter { $0.transferPairId == nil },
+            currencyByAccount: accountMap.mapValues(\.currency)
+        ) { $0.amount * direction }
+        return MoneyFormat.aggregateParts(breakdown)
     }
 
     var emptyMessage: String {
@@ -100,6 +136,37 @@ final class CategoryTransactionsViewModel {
             )
             let accounts = try getAccountsUseCase.execute()
             accountMap = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+            otherCategories = try getCategoriesUseCase
+                .execute(.init(includeSystem: true, parentId: nil, kind: category.kind))
+                .filter { $0.id != category.id }
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            try loadBudget()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func loadBudget() throws {
+        let now = Date()
+        // The last moment of the period on screen, never later than now.
+        let asOf = min(now, period?.end.addingTimeInterval(-1) ?? now)
+        let summary = try getAllBudgetSummariesUseCase.execute(.init(asOf: asOf))
+            .first { $0.budget.categoryId == category.id }
+        budget = summary?.budget
+        budgetPace = summary.flatMap {
+            BudgetSummaryCalculator.applies($0.budget, asOf: asOf, now: now)
+                ? BudgetPace(summary: $0, now: now, asOf: asOf) : nil
+        }
+    }
+
+    // MARK: - Move
+
+    @MainActor
+    func move(_ transaction: Transaction, to categoryId: UUID) {
+        do {
+            _ = try updateTransactionUseCase.execute(.init(id: transaction.id, categoryId: categoryId))
+            load()
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -31,6 +31,20 @@ enum BudgetSummaryCalculator {
         }
     }
 
+    /// Whether a budget has anything to say about the month containing
+    /// `asOf`. This month, always. Looking back, only a monthly budget lines
+    /// up with a calendar month, and only from the month it was set in: a
+    /// limit chosen in December wasn't broken in June.
+    static func applies(
+        _ budget: Budget, asOf: Date, now: Date = Date(),
+        calendar: Calendar = AppPreferences.preferredCalendar
+    ) -> Bool {
+        if calendar.isDate(asOf, equalTo: now, toGranularity: .month) { return true }
+        guard budget.period == .monthly else { return false }
+        return MonthWindow.startOfMonth(budget.startDate, calendar: calendar)
+            <= MonthWindow.startOfMonth(asOf, calendar: calendar)
+    }
+
     /// Converted net spend (display currency) for a category's transactions
     /// within a window — the multi-currency replacement for the old SQL
     /// `sumSpending`. Each row is converted by its account's currency before

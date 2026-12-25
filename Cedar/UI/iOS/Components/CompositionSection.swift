@@ -46,40 +46,14 @@ struct CompositionSection: View {
     }
 
     private var bar: some View {
-        GeometryReader { geo in
-            if totalMass > 0 {
-                HStack(spacing: 2) {
-                    side(slices: assetSlices, width: geo.size.width * share(assetsTotal, of: totalMass))
-                    side(slices: liabilitySlices, width: geo.size.width * share(liabilitiesTotal, of: totalMass))
-                }
-            } else {
-                RoundedRectangle(cornerRadius: 3)
-                    .fill(Color.appOutlineVariant.opacity(0.4))
-                    .frame(height: 10)
-            }
-        }
-        .frame(height: 10)
+        ShareBar(segments: (assetSlices + liabilitySlices).map {
+            .init(id: $0.id, color: $0.color, share: share($0.amount, of: totalMass))
+        })
     }
 
-    @ViewBuilder
-    private func side(slices: [BalanceCompositionSlice], width: CGFloat) -> some View {
-        let total = slices.reduce(Decimal.zero) { $0 + $1.amount }
-        if total > 0, width > 0 {
-            HStack(spacing: 1) {
-                ForEach(slices) { slice in
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(slice.color)
-                        .frame(width: max(4, width * share(slice.amount, of: total)))
-                }
-            }
-        } else {
-            Color.clear.frame(width: 0)
-        }
-    }
-
-    private func share(_ part: Decimal, of whole: Decimal) -> CGFloat {
+    private func share(_ part: Decimal, of whole: Decimal) -> Double {
         guard whole > 0 else { return 0 }
-        return CGFloat(NSDecimalNumber(decimal: part / whole).doubleValue)
+        return NSDecimalNumber(decimal: part / whole).doubleValue
     }
 
     /// One line per group; assets lead, liabilities trail, mirroring the bar.

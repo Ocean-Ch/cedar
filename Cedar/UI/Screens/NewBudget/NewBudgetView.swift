@@ -3,8 +3,8 @@ import SwiftUI
 // MARK: - NewBudgetView
 // Presented as a .sheet modal from the Budgets screen. Same form vocabulary
 // as the other modal sheets: FormSheet chrome, FormField for date triggers,
-// SearchableSinglePicker for category, SegmentedPillPicker for period /
-// alert threshold / rollover, HeroAmountField for the budget amount.
+// SearchableSinglePicker for category, SegmentedPillPicker for period and
+// the nearly-spent threshold, HeroAmountField for the budget amount.
 //
 // Edit mode locks the category and the date boundaries (UpdateBudgetUseCase
 // does not accept them); a small caption surfaces them read-only so the
@@ -39,15 +39,16 @@ struct NewBudgetView: View {
                 categorySection
                 amountSection
                 periodSection
-                if viewModel.isEditing {
-                    boundaryCaption
-                } else if viewModel.period == .custom {
-                    customDatesSection
-                } else {
-                    startDateSection
+                // Weekly and monthly budgets always follow the calendar, so
+                // dates only exist to choose (or to show) on a custom one.
+                if viewModel.period == .custom {
+                    if viewModel.isEditing {
+                        boundaryCaption
+                    } else {
+                        customDatesSection
+                    }
                 }
-                alertSection
-                rolloverSection
+                nearlySpentSection
             }
         }
         .tint(Color.appPrimary)
@@ -124,13 +125,6 @@ private extension NewBudgetView {
 // MARK: - Dates
 
 private extension NewBudgetView {
-    var startDateSection: some View {
-        HStack(alignment: .top, spacing: AppSpacing.md) {
-            startDateField
-            Spacer()
-        }
-    }
-
     var customDatesSection: some View {
         HStack(alignment: .top, spacing: AppSpacing.md) {
             startDateField
@@ -197,49 +191,30 @@ private extension NewBudgetView {
 
     var boundaryCaptionText: String {
         let start = viewModel.startDate.formatted(.dateTime.month(.abbreviated).day().year())
-        if viewModel.period == .custom {
-            let end = viewModel.endDate.formatted(.dateTime.month(.abbreviated).day().year())
-            return "Started \(start) · Ends \(end)"
-        }
-        return "Started \(start)"
+        let end = viewModel.endDate.formatted(.dateTime.month(.abbreviated).day().year())
+        return "Started \(start) · Ends \(end)"
     }
 }
 
-// MARK: - Alert threshold
+// MARK: - Nearly spent
+// Where the budget's bar turns amber. Not called an alert: Cedar sends none.
 
 private extension NewBudgetView {
-    var alertSection: some View {
+    var nearlySpentSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Alert At")
+            Text("Nearly Spent At")
                 .appLabelStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
             SegmentedPillPicker<Int>(
-                segments: NewBudgetViewModel.alertOptions.map {
+                segments: viewModel.alertOptions.map {
                     .init(label: "\($0)%", value: $0)
                 },
                 selection: $viewModel.alertPercent
             )
             .frame(maxWidth: 360, alignment: .leading)
-        }
-    }
-}
-
-// MARK: - Rollover
-
-private extension NewBudgetView {
-    var rolloverSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Roll Over Unspent")
-                .appLabelStyle()
+            Text("The budget's bar turns amber from here.")
+                .appCaptionStyle()
                 .foregroundStyle(Color.appOnSurfaceVariant)
-            SegmentedPillPicker<Bool>(
-                segments: [
-                    .init(label: "Off", value: false),
-                    .init(label: "On",  value: true),
-                ],
-                selection: $viewModel.rollover
-            )
-            .frame(maxWidth: 240, alignment: .leading)
         }
     }
 }

@@ -67,7 +67,13 @@ extension View {
     /// Lays a tiled grain texture across the receiver at the given intensity.
     /// Non-interactive — passes hits straight through.
     func grainOverlay(_ intensity: Double) -> some View {
+        #if os(iOS)
+        // To the physical edges: stopping at the safe area left a smooth,
+        // darker plate behind the status bar and under the tab bar.
+        overlay(GrainOverlay(intensity: intensity).ignoresSafeArea())
+        #else
         overlay(GrainOverlay(intensity: intensity))
+        #endif
     }
 }
 

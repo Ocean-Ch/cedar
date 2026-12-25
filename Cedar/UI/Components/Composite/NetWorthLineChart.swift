@@ -72,7 +72,7 @@ struct NetWorthLineChart: View {
         .chartXAxis {
             AxisMarks(values: .stride(by: axis.strideComponent, count: axis.strideCount)) { value in
                 AxisValueLabel {
-                    if let date = value.as(Date.self) {
+                    if let date = value.as(Date.self), hasRoomForLabel(at: date) {
                         Text(axis.label(for: date))
                             .font(.appLabel)
                             .foregroundStyle(Color.appOnSurfaceVariant.opacity(0.9))
@@ -81,6 +81,10 @@ struct NetWorthLineChart: View {
             }
         }
         .chartYAxis(.hidden)
+        #if os(iOS)
+        // Axis marks sit at fixed positions; larger type only overlaps.
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        #endif
         .chartPlotStyle { plot in
             plot.background(Color.clear)
                 .clipped()
@@ -90,6 +94,14 @@ struct NetWorthLineChart: View {
                 hoverLayer(proxy: proxy, geo: geo)
             }
         }
+    }
+
+    /// A mark near the trailing edge has its label cut mid-word ("D" for
+    /// "Dec 26"); better no label than a letter of one.
+    private func hasRoomForLabel(at date: Date) -> Bool {
+        let span = xDomain.upperBound.timeIntervalSince(xDomain.lowerBound)
+        guard span > 0 else { return true }
+        return xDomain.upperBound.timeIntervalSince(date) / span > 0.08
     }
 
     // MARK: - Hover layer

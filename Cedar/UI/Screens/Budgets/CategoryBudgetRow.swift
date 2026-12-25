@@ -11,3 +11,9 @@ struct CategoryBudgetRow: Identifiable {
     let summary: CategorySpendSummary
     let budget: Budget
 }
+
+// Identity is the row's category, so a row can be a navigation value.
+extension CategoryBudgetRow: Hashable {
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}

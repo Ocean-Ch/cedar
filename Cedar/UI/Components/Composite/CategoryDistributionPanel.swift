@@ -69,16 +69,7 @@ struct CategoryDistributionPanel: View {
     }
 
     private var stackedShareBar: some View {
-        GeometryReader { geo in
-            HStack(spacing: 2) {
-                ForEach(items) { item in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(item.color)
-                        .frame(width: max(6, geo.size.width * item.share))
-                }
-            }
-        }
-        .frame(height: 12)
+        ShareBar(segments: items.map { .init(id: $0.id, color: $0.color, share: $0.share) }, height: 12)
     }
 
     private var legendGrid: some View {

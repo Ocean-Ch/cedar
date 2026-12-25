@@ -244,7 +244,7 @@ struct iPhoneTransfersView: View {
 
     var body: some View {
         List {
-            ForEach(viewModel.transfers) { txn in
+            iPhoneLedgerRows(transactions: viewModel.transfers) { txn in
                 let account = viewModel.accountMap[txn.accountId]
                 Button { editingTransaction = txn } label: {
                     TransactionRow(
@@ -254,11 +254,10 @@ struct iPhoneTransfersView: View {
                         categoryIcon: nil,
                         categoryColor: nil,
                         accountName: account?.name,
-                        relativeTimestamp: viewModel.relativeTimestamp(for: txn)
+                        showsDate: false
                     )
                 }
                 .buttonStyle(.plain)
-                .iPhoneListRow()
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                     Button(role: .destructive) { pendingDelete = txn } label: {
                         Label("Delete", systemImage: "trash")
@@ -274,7 +273,8 @@ struct iPhoneTransfersView: View {
             }
         }
         .listStyle(.plain)
-        .listRowSpacing(AppSpacing.sm)
+        .listRowSpacing(0)
+        .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .background(Color.appSurface)
         .iPhoneSoftEdge()

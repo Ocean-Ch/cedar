@@ -430,26 +430,7 @@ final class CategoriesViewModel {
     private func makeTopItems(
         from spending: [GetSpendingByCategoryUseCase.CategorySpending]
     ) -> [TopCategorySpend] {
-        let top = Array(spending.prefix(distributionLimit))
-        let topTotal = top.reduce(Decimal(0)) { $0 + $1.amount }
-        let colors = TreeRingChart.defaultColors(for: top.count)
-        return zip(top, colors).map { item, color in
-            let amount = NSDecimalNumber(decimal: item.amount).doubleValue
-            let share: Double
-            if topTotal > 0 {
-                share = NSDecimalNumber(decimal: item.amount / topTotal).doubleValue
-            } else {
-                share = 0
-            }
-            return TopCategorySpend(
-                id: item.category.id,
-                name: item.category.name,
-                icon: item.category.icon,
-                color: color,
-                amount: amount,
-                share: share
-            )
-        }
+        TopCategorySpend.rows(from: Array(spending.prefix(distributionLimit)))
     }
 }
 

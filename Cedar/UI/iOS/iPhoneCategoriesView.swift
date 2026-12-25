@@ -70,7 +70,10 @@ struct iPhoneCategoriesView: View {
             }
         }
         .navigationDestination(for: Category.self) { category in
-            CategoryTransactionsView(viewModel: viewModel.makeCategoryTransactionsViewModel(for: category))
+            iPhoneCategoryView(
+                viewModel: viewModel.makeCategoryTransactionsViewModel(for: category),
+                onEditCategory: category.isSystem ? nil : { editingCategory = category }
+            )
         }
         .onAppear {
             // The phone has no "All" — the grid always shows one kind.

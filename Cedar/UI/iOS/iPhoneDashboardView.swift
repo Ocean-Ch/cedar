@@ -124,7 +124,7 @@ private extension iPhoneDashboardView {
             if !viewModel.netWorthDelta.isEmpty {
                 DeltaPill(
                     label: viewModel.netWorthDelta,
-                    context: "MTD",
+                    context: "this month",
                     isPositive: viewModel.isDeltaPositive
                 )
             }
@@ -317,15 +317,10 @@ private extension iPhoneDashboardView {
         CategoryShareSection(
             title: "Top Categories",
             items: viewModel.topCategories,
-            totalLabel: "Tracked",
-            totalFormatted: topCategoriesTotalFormatted,
+            totalLabel: "This month",
+            totalFormatted: viewModel.totalSpendFormatted,
             emptyMessage: "Categorize a few transactions to surface your leading spend."
         )
-    }
-
-    var topCategoriesTotalFormatted: String {
-        let total = viewModel.topCategories.reduce(0.0) { $0 + $1.amount }
-        return total.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
     }
 }
 

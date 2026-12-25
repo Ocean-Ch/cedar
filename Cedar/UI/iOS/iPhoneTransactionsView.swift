@@ -6,11 +6,12 @@ import SwiftUI
 //
 //   1. No page title (the tab bar names the screen); "+" logs a transaction.
 //      Search lives in the navigation bar, scoped to merchants.
-//   2. In / Out for the active filter scope — a quiet tonal strip.
-//   3. Filter chips in a horizontal rail: date, category, tag, and the
+//   2. Filter chips in a horizontal rail: date, category, tag, and the
 //      Uncategorized review toggle (only while something needs review).
+//   3. In / Out for the active scope — only while a filter or a search
+//      narrows the list; that's when "how much, in total?" is the question.
 //   4. While reviewing: New / Seen buckets and Mark All as Seen.
-//   5. Rows. The macOS hover actions become the iOS trio — tap to open,
+//   5. Rows, one panel per day. The macOS hover actions become the iOS trio — tap to open,
 //      swipe to edit or delete, long-press for the full action set (set
 //      category, mark seen, mark as transfer, always-categorize rule).
 //      Infinite scroll instead of a Load More button.
@@ -26,8 +27,10 @@ struct iPhoneTransactionsView: View {
 
     var body: some View {
         List {
-            summarySection
             filterSection
+            if hasActiveScope {
+                summarySection
+            }
             if viewModel.isReviewFilterActive {
                 reviewSection
             }
@@ -35,7 +38,8 @@ struct iPhoneTransactionsView: View {
             loadMoreSection
         }
         .listStyle(.plain)
-        .listRowSpacing(AppSpacing.sm)
+        .listRowSpacing(0)
+        .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .background(Color.appSurface)
         .iPhoneSoftEdge()
@@ -86,6 +90,14 @@ struct iPhoneTransactionsView: View {
 // MARK: - Summary + filters
 
 private extension iPhoneTransactionsView {
+    /// Anything narrowing the list. Unfiltered, the strip could only say
+    /// "all time", a figure nobody opens the ledger for.
+    var hasActiveScope: Bool {
+        viewModel.isDateFilterActive || viewModel.isCategoryFilterActive
+            || viewModel.isTagFilterActive || viewModel.isReviewFilterActive
+            || !viewModel.searchText.isEmpty
+    }
+
     var summarySection: some View {
         Section {
             HStack(spacing: AppSpacing.sm) {
@@ -223,7 +235,7 @@ private extension iPhoneTransactionsView {
             }
         } else {
             Section {
-                ForEach(viewModel.displayedTransactions) { txn in
+                iPhoneLedgerRows(transactions: viewModel.displayedTransactions) { txn in
                     row(for: txn)
                 }
             }
@@ -253,11 +265,11 @@ private extension iPhoneTransactionsView {
                 categoryName: category?.name,
                 categoryIcon: category?.icon,
                 categoryColor: category?.color,
-                accountName: account?.name
+                accountName: account?.name,
+                showsDate: false
             )
         }
         .buttonStyle(.plain)
-        .iPhoneListRow()
         // Trailing swipe → destructive delete, behind the same confirmation
         // the macOS trash icon triggers (financial data doesn't delete on a slip).
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {

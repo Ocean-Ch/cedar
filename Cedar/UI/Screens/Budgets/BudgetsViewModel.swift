@@ -123,7 +123,8 @@ final class BudgetsViewModel {
                 category: category,
                 summary: CategorySpendSummary(
                     spent: NSDecimalNumber(decimal: summary.spent).doubleValue,
-                    budgeted: NSDecimalNumber(decimal: summary.budget.amount).doubleValue
+                    budgeted: NSDecimalNumber(decimal: summary.budget.amount).doubleValue,
+                    nearAt: NSDecimalNumber(decimal: summary.budget.alertThreshold).doubleValue
                 ),
                 budget: summary.budget
             )

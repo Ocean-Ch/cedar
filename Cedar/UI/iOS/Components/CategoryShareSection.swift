@@ -32,11 +32,31 @@ struct CategoryShareSection: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .font(.appHeadlineSm)
-                .foregroundStyle(Color.appPrimary)
-            Spacer(minLength: AppSpacing.md)
+        // The figure never breaks mid-number: at large text sizes it takes
+        // its own line under the title.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                titleText
+                Spacer(minLength: AppSpacing.md)
+                headerAccessory
+            }
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                titleText
+                headerAccessory
+            }
+        }
+        .lineLimit(1)
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.appHeadlineSm)
+            .foregroundStyle(Color.appPrimary)
+    }
+
+    @ViewBuilder
+    private var headerAccessory: some View {
+        Group {
             if !items.isEmpty, let label = totalLabel, let value = totalFormatted {
                 HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xs) {
                     Text(label)
@@ -54,16 +74,7 @@ struct CategoryShareSection: View {
     }
 
     private var shareBar: some View {
-        GeometryReader { geo in
-            HStack(spacing: 2) {
-                ForEach(items) { item in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(item.color)
-                        .frame(width: max(6, geo.size.width * item.share))
-                }
-            }
-        }
-        .frame(height: 10)
+        ShareBar(segments: items.map { .init(id: $0.id, color: $0.categoryColor, share: $0.share) })
     }
 
     private var legend: some View {
@@ -71,7 +82,7 @@ struct CategoryShareSection: View {
             ForEach(items) { item in
                 HStack(spacing: AppSpacing.sm) {
                     Circle()
-                        .fill(item.color)
+                        .fill(item.categoryColor)
                         .frame(width: 8, height: 8)
                     Text(item.name)
                         .font(.appBody)
