@@ -53,7 +53,7 @@ Cedar/
     ├── DesignSystem/   ← AppColors, AppFonts, AppSpacing — single source of truth for tokens
     ├── Components/
     │   ├── Atomic/     ← single-purpose pieces (AppButton, PillButton, FilterPill…)
-    │   └── Composite/  ← assembled pieces (TransactionRow, AccountCard, TreeRingChart…)
+    │   └── Composite/  ← assembled pieces (TransactionRow, AccountCard, BudgetMeter…)
     ├── Modifiers/      ← reusable view modifiers (HoverRevealActions)
     ├── Shell/          ← SidebarView and other chrome
     └── Screens/        ← one folder per screen, each with View + ViewModel

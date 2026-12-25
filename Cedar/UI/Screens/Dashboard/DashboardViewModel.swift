@@ -23,7 +23,7 @@ struct TopCategorySpend: Identifiable {
 
     /// Rows for the leading categories, in the order given.
     static func rows(from spending: [GetSpendingByCategoryUseCase.CategorySpending]) -> [TopCategorySpend] {
-        zip(spending, TreeRingChart.defaultColors(for: spending.count)).map { item, color in
+        zip(spending, ChartPalette.colors(for: spending.count)).map { item, color in
             TopCategorySpend(
                 id: item.category.id,
                 name: item.category.name,
@@ -46,31 +46,9 @@ struct TopCategorySpend: Identifiable {
     }
 }
 
-// MARK: - BudgetUtilizationRow
-// Row data for the dashboard "Budget Health" card legend. One per budgeted
-// category, ordered by descending utilization.
-
-struct BudgetUtilizationRow: Identifiable {
-    let id: UUID
-    let name: String
-    let color: Color
-    let spent: Double
-    let budgeted: Double
-    let utilization: Double
-    let isOverBudget: Bool
-
-    var spentFormatted: String {
-        spent.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
-    }
-    var budgetedFormatted: String {
-        budgeted.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0)))
-    }
-    var utilizationPercent: Int { Int((utilization * 100).rounded()) }
-}
-
 // MARK: - DashboardViewModel
 // Owns the use cases for aggregate net worth, recent transactions,
-// and category spending (Budget Health ring + Spending tab bar chart).
+// category spending, and budget progress.
 
 @Observable
 final class DashboardViewModel {
@@ -88,27 +66,19 @@ final class DashboardViewModel {
     /// Resolves each recent row's account so its amount formats in the
     /// account's own currency (amounts are denominated per account).
     var accountMap: [UUID: Account] = [:]
-    /// Distribution slices for screens that read "where money goes." Retained
-    /// on the view model in case future surfaces need it; the dashboard's own
-    /// Budget Health card now uses `budgetUtilizationSlices` instead.
-    var categorySlices: [TreeRingSlice] = []
     /// Per-currency composition of this month's total spend, for the
     /// per-currency inline breakdown on the total-spent figure.
     var spendingTotalBreakdown = MoneyBreakdown()
-    /// Per-category utilization (spent / budgeted) for the dashboard "Budget
-    /// Health" ring. Empty when the user hasn't created any budgets.
-    var budgetUtilizationSlices: [TreeRingSlice] = []
-    /// Headline shown inside the rings — overall budget consumption, e.g. "73%".
-    var overallUtilizationFormatted: String = "0%"
-    /// Caption above the ring with absolute totals, e.g. "$3,210 of $4,500".
-    var totalBudgetCaption: String = ""
-    /// Top-3 budget summaries (highest utilization), used for the legend rows
-    /// under the dashboard ring.
-    var topBudgetRows: [BudgetUtilizationRow] = []
     /// True when the user has at least one budget — drives empty-state copy.
     var hasBudgets: Bool = false
-    /// This month against its budgets, for the phone's "This Month" block.
+    /// This month against its budgets: the Mac's Budget Health card and the
+    /// phone's "This Month" block.
     var budgetOverview: BudgetOverview = .empty
+    /// The most used budgets, for the rows of the Budget Health card. As many
+    /// as fit the card; the Budgets screen has them all.
+    var topBudgetRows: [CategoryBudgetRow] {
+        Array(CategoryBudgetRow.rows(for: budgetOverview, categories: categoryMap).prefix(4))
+    }
     /// Top spending categories for the current month, descending by amount. Drives
     /// the Dashboard "Top Categories" card. Capped at `topCategoriesLimit`.
     var topCategories: [TopCategorySpend] = []
@@ -305,7 +275,6 @@ final class DashboardViewModel {
         let spending = try getSpendingByCategoryUseCase.execute(
             .init(interval: interval, includeSubcategories: false)
         )
-        categorySlices = TreeRingChart.makeSlices(from: spending)
         spendingTotalBreakdown = spending.reduce(into: MoneyBreakdown()) { $0.add($1.breakdown) }
         // Map needs *every* category so the Recent Activity rows can resolve
         // their icon — income categories and zero-spend expense categories
@@ -320,65 +289,12 @@ final class DashboardViewModel {
         topCategories = TopCategorySpend.rows(from: top)
     }
 
-    /// Pulls every budget summary, derives utilization slices for the dashboard
-    /// ring, and builds the top-3 legend rows. Empty arrays + 0% headline when
-    /// the user hasn't created any budgets yet.
     @MainActor
     private func loadBudgetHealth() throws {
         let now = Date()
         let summaries = try getAllBudgetSummariesUseCase.execute(.init(asOf: now))
         hasBudgets = !summaries.isEmpty
         budgetOverview = BudgetOverview(summaries: summaries, asOf: now, now: now)
-
-        guard !summaries.isEmpty else {
-            budgetUtilizationSlices = []
-            topBudgetRows = []
-            overallUtilizationFormatted = "0%"
-            totalBudgetCaption = ""
-            return
-        }
-
-        let nameResolver: (UUID) -> String = { [categoryMap] id in
-            categoryMap[id]?.name ?? "Uncategorized"
-        }
-        budgetUtilizationSlices = TreeRingChart.makeUtilizationSlices(
-            from: summaries,
-            nameResolver: nameResolver
-        )
-
-        // Overall consumption — informative when budgets cover different
-        // amounts (a 50% category and a 90% category don't average to 70%).
-        let totalBudget = summaries.reduce(Decimal(0)) { $0 + $1.budget.amount }
-        let totalSpent = summaries.reduce(Decimal(0)) { $0 + $1.spent }
-        let budgetDbl = NSDecimalNumber(decimal: totalBudget).doubleValue
-        let spentDbl = NSDecimalNumber(decimal: totalSpent).doubleValue
-        if budgetDbl > 0 {
-            let pct = Int(((spentDbl / budgetDbl) * 100).rounded())
-            overallUtilizationFormatted = "\(pct)%"
-        } else {
-            overallUtilizationFormatted = "0%"
-        }
-        let fmt: (Double) -> String = { $0.formatted(.currency(code: AppPreferences.displayCurrencyCode).precision(.fractionLength(0))) }
-        totalBudgetCaption = "\(fmt(spentDbl)) of \(fmt(budgetDbl))"
-
-        // Legend mirrors the ring order — outer ring = most-burdened budget.
-        let sorted = summaries.sorted { lhs, rhs in
-            NSDecimalNumber(decimal: lhs.percentUsed).doubleValue >
-            NSDecimalNumber(decimal: rhs.percentUsed).doubleValue
-        }
-        let colors = TreeRingChart.defaultColors(for: sorted.count)
-        topBudgetRows = Array(zip(sorted, colors).prefix(3)).map { summary, color in
-            let isOver = summary.isOverBudget
-            return BudgetUtilizationRow(
-                id: summary.budget.categoryId,
-                name: nameResolver(summary.budget.categoryId),
-                color: isOver ? .appError : color,
-                spent: NSDecimalNumber(decimal: summary.spent).doubleValue,
-                budgeted: NSDecimalNumber(decimal: summary.budget.amount).doubleValue,
-                utilization: NSDecimalNumber(decimal: summary.percentUsed).doubleValue,
-                isOverBudget: isOver
-            )
-        }
     }
 
     /// Rebuilds the daily net-worth series via `NetWorthHistoryCalculator`, then
@@ -445,13 +361,6 @@ extension DashboardViewModel {
                 receiptImagePath: nil, isRecurring: false, recurrenceRule: nil,
                 transferPairId: nil, isPending: false
             ),
-        ]
-        vm.categorySlices = [
-            TreeRingSlice(label: "Housing",       value: 1850, color: .indigo),
-            TreeRingSlice(label: "Groceries",     value: 640,  color: .green),
-            TreeRingSlice(label: "Dining Out",    value: 410,  color: .orange),
-            TreeRingSlice(label: "Transport",     value: 280,  color: .blue),
-            TreeRingSlice(label: "Entertainment", value: 175,  color: .purple),
         ]
         vm.topCategories = [
             TopCategorySpend(id: UUID(), name: "Housing",       icon: "house",       color: .indigo, amount: 1850, share: 0.54),

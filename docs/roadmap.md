@@ -23,7 +23,7 @@ Domain model, architecture pattern (use cases + thin repositories), folder layou
 Full schema and migrations. Repository protocols and GRDB implementations for every entity. Every documented use case implemented and wired into `DependencyContainer`.
 
 ### 1B — Core UI ✅
-Design system (tokens for color, typography, spacing, radius). Atomic and composite component libraries. Five screens shipped and reachable from the sidebar: Dashboard, Accounts (titled "Holdings"), Transactions, Categories, Budgets. Create/edit flows for Transaction, Account, Category. Hover-reveal action vocabulary. Net worth chart with range selector. Budget utilization rings. Category distribution panels.
+Design system (tokens for color, typography, spacing, radius). Atomic and composite component libraries. Five screens shipped and reachable from the sidebar: Dashboard, Accounts (titled "Holdings"), Transactions, Categories, Budgets. Create/edit flows for Transaction, Account, Category. Hover-reveal action vocabulary. Net worth chart with range selector. Budget bars. Category distribution panels.
 
 ### 1C — Assets, Liabilities, Rules UI — next
 Surface backend work that already exists. Net-worth-relevant entities (Asset, Liability) need creation, list, and valuation flows. Rules need a management screen so users can express auto-categorization without code. (Budget creation / editing shipped earlier in the cycle.)

@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 // MARK: - BudgetMeter
@@ -135,4 +134,39 @@ extension BudgetPace {
         MoneyFormat.single(amount, currency: AppPreferences.displayCurrencyCode, fractionDigits: 0)
     }
 }
-#endif
+
+extension BudgetOverview.Entry {
+    /// "US$249 of US$300", plus the window when it isn't the month, and the
+    /// warning in words: amber alone is a shade away from the normal bar.
+    var detail: String {
+        var text = pace.spentOfLimit
+        switch budget.period {
+        case .monthly: break
+        case .weekly:  text += " this week"
+        case .custom:
+            if let end = budget.endDate {
+                text += " until \(end.formatted(.dateTime.month(.abbreviated).day()))"
+            }
+        }
+        return pace.state == .near ? text + " · nearly spent" : text
+    }
+}
+
+// MARK: - Preview
+
+#Preview("BudgetMeter") {
+    let now = Date()
+    let month = Calendar.current.dateInterval(of: .month, for: now)!
+    VStack(alignment: .leading, spacing: AppSpacing.lg) {
+        ForEach([Decimal(40), 90, 104, 190], id: \.self) { spent in
+            let pace = BudgetPace(spent: spent, limit: 100, nearAt: 0.8, window: month, now: now)
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                Text(pace.headline).font(.appBody).foregroundStyle(pace.state.textTint)
+                BudgetMeter(pace: pace, labelsTick: true)
+            }
+        }
+    }
+    .padding(AppSpacing.xl)
+    .frame(width: 400)
+    .background(Color.appSurface)
+}

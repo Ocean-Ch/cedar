@@ -24,7 +24,9 @@ Plaid keys and bank connection tokens are not in that file. They live in your Ke
 | **Budgets** | Monthly, weekly, or custom-range limits per category, and the point where its bar turns amber (**Nearly spent at**). |
 | **Settings** | Theme, display currency, week start, bank sync, CSV import/export, reset. |
 
-The iPhone app has the same data in four tabs: Dashboard, Accounts, Activity, Spending. Spending is the Mac's Budgets and Categories in one: each category once, with what's left of its budget if it has one. On a budget's bar, the tick is today; past the limit, the tick marks the limit and the excess is red. Settings is the gear on the Dashboard.
+On a budget's bar, the tick is today; past the limit, the tick marks the limit and the excess is red.
+
+The iPhone app has the same data in four tabs: Dashboard, Accounts, Activity, Spending. Spending is the Mac's Budgets and Categories in one: each category once, with what's left of its budget if it has one. Settings is the gear on the Dashboard.
 
 ## Core ideas
 
